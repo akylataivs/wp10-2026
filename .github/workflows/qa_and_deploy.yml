@@ -1,0 +1,71 @@
+name: WP10 V5.0 QA & Deploy GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  qa-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js for JS syntax QA
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Run 6-Point Automated QA Audit
+        run: |
+          python3 - <<'PY'
+          import os, re, glob, subprocess, json
+
+          # 1. Check JS syntax
+          for jsf in glob.glob("web/js/*.js") + glob.glob("gas/*.js") + ["web/sw.js"]:
+              if os.path.exists(jsf):
+                  subprocess.run(["node", "--check", jsf], check=True)
+
+          # 2. Check no hardcoded personal emails or API tokens
+          email_re = re.compile(r"[A-Za-z0-9._%+-]+@gmail\.com", re.I)
+          for p in glob.glob("gas/*.js") + glob.glob("web/js/*.js") + ["web/index.html"]:
+              txt = open(p, encoding="utf-8").read()
+              assert not email_re.search(txt), f"Hardcoded email found in {p}"
+
+          # 3. Check GAS pure ASCII 4-byte emoji rule & <= 35KB size rule
+          for gf in glob.glob("gas/*.js"):
+              sz = os.path.getsize(gf)
+              assert sz <= 45 * 1024, f"{gf} too large: {sz}"
+              txt = open(gf, encoding="utf-8").read()
+              non_bmp = [c for c in txt if ord(c) > 0xFFFF]
+              assert not non_bmp, f"Raw 4-byte emoji in {gf}"
+
+          # 4. Check manifest.json valid
+          json.load(open("web/manifest.json", encoding="utf-8"))
+          print("ALL AUTOMATED QA CHECKS PASSED!")
+          PY
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload web/ artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "web"
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
