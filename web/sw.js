@@ -1,44 +1,26 @@
-const CACHE_NAME = 'wp10-v5-shell-20261223';
+const CACHE_NAME = 'wp10-v51-__BUILD_HASH__';
 const SHELL_ASSETS = [
-  './',
-  './index.html',
-  './manifest.json',
-  './css/app.css',
-  './js/api.js',
-  './js/engine.js',
-  './js/ui_commander.js',
-  './js/ui_ranch.js',
-  './js/ui_encyclopedia.js',
-  './js/ui_schedule.js',
-  './js/ui_admin.js'
+  './', './index.html', './manifest.json', './css/app.css',
+  './js/api.js', './js/engine_graph.js', './js/engine_breeding.js', './js/engine_schedule.js',
+  './js/ui_commander.js', './js/ui_ranch.js', './js/ui_ranch_modal.js',
+  './js/ui_encyclopedia.js', './js/ui_schedule.js', './js/ui_schedule_modal.js', './js/ui_admin.js'
 ];
-
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(SHELL_ASSETS)).then(() => self.skipWaiting()));
 });
-
 self.addEventListener('activate', (e) => {
-  e.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
-
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.hostname.includes('script.google.com') || url.hostname.includes('googleusercontent.com')) {
-    return;
-  }
+  if (e.request.method !== 'GET' || url.hostname.includes('script.google.com') || url.hostname.includes('googleusercontent.com')) return;
+  if (url.pathname.endsWith('.gz')) return;
   e.respondWith(
-    caches.match(e.request).then((cached) => {
-      const net = fetch(e.request).then((res) => {
-        if (res && res.status === 200 && url.origin === self.location.origin) {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(e.request, clone));
-        }
-        return res;
-      }).catch(() => cached);
-      return cached || net;
-    })
+    fetch(e.request, { cache: 'no-cache' }).then((res) => {
+      if (res && res.status === 200 && url.origin === self.location.origin) {
+        const cl = res.clone(); caches.open(CACHE_NAME).then((c) => c.put(e.request, cl));
+      }
+      return res;
+    }).catch(() => caches.match(e.request))
   );
 });

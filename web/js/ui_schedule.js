@@ -1,393 +1,221 @@
 /**
- * WP10 2026 V5.0 PWA — 分頁 4：🏆 19 槽零撞場現役排程＆PS5 ローテーション
- * 修正重點：補齊「🔥魔改異質種馬」四波次定位、2 歲未核准/出道週門檻攔截、
- *           始祖三洲 G1 (5/5/5) 配額條、稀有毛色 🌈熱潮主力標記、一鍵複製 PS5 登錄表
+ * WP10 2026 V5.1 — 分頁 4：🏆 19 槽零撞場現役排程＆52 週月尺甘特圖
+ * 完整還原：掃盤儀表板、鍋底錯峰雷達、07套裝總覽、🚀零撞場艦隊入座、⚡四波次田忌、
+ *           52週1-12月甘特圖、8格六角條、單馬三冠/實質G1/跨洲/賞金、🧱積木換場、📋複製PS5ローテ
  */
 
 import { APP, gasCall, toast } from './api.js';
-import { escHtml, normKey, getSchedParam, parseCoatInfo, renderCoatBadgesHtml } from './engine.js';
+import { escHtml, normKey, parseCoatInfo, renderCoatBadgesHtml, renderHexStripHtml } from './engine_graph.js';
+import {
+  autoScheduleFourWaves, autoSeatZeroCollisionFleet, buildGantt52Weeks,
+  calcHorseScheduleStats, calcPotBottomStaggeredRetire, calcFleetDashboardStats,
+  buildPs5RotationCopyText
+} from './engine_schedule.js';
+import { openBrickScheduleModal, openActiveHorseModal } from './ui_schedule_modal.js';
 
-const S_STATE = {
+const SC = {
   filterAge: 'ALL',
-  showRetired: false
+  showRetired: false,
+  useTendency: true,
+  g1Only: true,
+  show07Gallery: false,
+  tplAgeFilter: 'ALL'
 };
-
-const ROLE_WAVE = {
-  '👑主力王牌': 1,
-  '🔥魔改異質種馬': 2,
-  '💎魔改史實母馬': 3,
-  '🛡️次等支線': 4,
-  '💰賺錢提款': 4,
-  '🌱育成養生': 5
-};
-
-function parseWeekStr(str) {
-  const m = String(str || '').match(/(\d+)\s*月\s*(\d+)\s*週/);
-  if (!m) return 0;
-  return (parseInt(m[1], 10) - 1) * 4 + parseInt(m[2], 10);
-}
 
 function getCoatForActive(h) {
-  const match = (APP.ranch || []).find((r) => normKey(r.nameJp) === normKey(h.nameJp) && Number(r.birthYear) === Number(h.birthYear));
-  return match ? (match.coat || '') : '';
+  const m = (APP.ranch || []).find((r) => normKey(r.nameJp) === normKey(h.nameJp) && Number(r.birthYear) === Number(h.birthYear));
+  return m ? (m.coat || '') : '';
 }
 
-function isHorseEligibleForRace(horse, race) {
-  const age = Number(horse.age) || 3;
-  const ageStr = String(race.ageStr || '');
-  // 2 歲出道門檻檢核（修正 V4.5.3 未攔截 2 歲未核准／早於出道週問題）
-  if (age === 2) {
-    if (!horse.debut2yoApproved) return false;
-    const defWeek = (horse.origin === 'JP')
-      ? getSchedParam('DEBUT_2YO_DEFAULT_JP', '6月3週')
-      : getSchedParam('DEBUT_2YO_DEFAULT_US_EU', '9月2週');
-    const minAbs = parseWeekStr(horse.debut2yoWeek || defWeek) || 23;
-    if (race.absWeek < minAbs) return false;
-    if (!ageStr.includes('2')) return false;
-  } else if (age === 3) {
-    if (ageStr.includes('2歳') || ageStr === '2') return false;
-    if (ageStr.includes('4上') || ageStr === '4') return false;
-  } else {
-    if (ageStr.includes('2') || ageStr === '3' || ageStr === '3歳' || ageStr === '3牡' || ageStr === '3牝') return false;
-  }
-
-  if (ageStr.includes('牝') && horse.sex !== '牝') return false;
-  if (ageStr.includes('牡') && horse.sex !== '牡') return false;
-
-  const minD = Number(horse.minDist) || 1200;
-  const maxD = Number(horse.maxDist) || 3200;
-  if (race.distance < minD - 100 || race.distance > maxD + 100) return false;
-
-  const isDirt = race.track === 'ダ' || race.track.includes('ダ');
-  const fit = isDirt ? (horse.dirt || '×') : (horse.turf || '◎');
-  if (fit === '×') return false;
-  return true;
-}
-
-function hasWeekConflict(schedRaces, candidateRace, horse) {
-  const allow2Consec = Boolean(getSchedParam('ALLOW_2_CONSECUTIVE_RUNS', getSchedParam('ALLOW_CONSECUTIVE_2_RACES', true)));
-  const density = horse.density || '一般';
-  const minDomGap = density === '最密集' ? 1 : (density === '寬鬆' ? 3 : 2);
-  const minOvGap = density === '寬鬆' ? 3 : 2;
-
-  for (const r of schedRaces) {
-    const diff = Math.abs(r.absWeek - candidateRace.absWeek);
-    if (diff === 0) return true;
-    const crossRegion = r.region !== candidateRace.region;
-    const reqGap = crossRegion ? minOvGap : minDomGap;
-    if (diff < reqGap) {
-      if (!crossRegion && allow2Consec && diff === 1 && density !== '寬鬆') {
-        // 禁止 3 連闘：檢查是否已有相鄰第 3 場
-        const streak = schedRaces.filter((x) => Math.abs(x.absWeek - candidateRace.absWeek) <= 2);
-        if (streak.length >= 2) return true;
-      } else {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-function autoScheduleFourWaves() {
-  const raceMap = new Map((APP.races || []).map((r) => [r.name, r]));
-  const g1Only = Boolean(getSchedParam('AUTO_SCHEDULE_G1_ONLY', getSchedParam('AUTO_FILL_G1_ONLY', true)));
-  const usedRaceNames = new Set();
-
-  // 先把已鎖定馬匹占用的賽事記錄下來
-  (APP.activeHorses || []).forEach((h) => {
-    if (String(h.role || '').includes('已退役')) return;
-    if (h.locked) {
-      (h.schedule || []).forEach((s) => usedRaceNames.add(typeof s === 'string' ? s : s.name));
-    }
-  });
-
-  // 依四波次排序未鎖定馬匹
-  const unlocked = (APP.activeHorses || [])
-    .filter((h) => !h.locked && !String(h.role || '').includes('已退役'))
-    .sort((a, b) => (ROLE_WAVE[a.role] || 4) - (ROLE_WAVE[b.role] || 4) || (Number(b.age) - Number(a.age)));
-
-  const candidatePool = (APP.races || [])
-    .filter((r) => !g1Only || r.grade === 'G1' || r.grade === 'Jpn1')
-    .sort((a, b) => (b.eligible3C ? 1 : 0) - (a.eligible3C ? 1 : 0) || (b.prize - a.prize));
-
-  unlocked.forEach((h) => {
-    const maxR = h.age === 2
-      ? Number(getSchedParam('FLEET_SWEEP_MAX_2YO', 6))
-      : (h.age === 3 ? Number(getSchedParam('FLEET_SWEEP_MAX_3YO', 14)) : Number(getSchedParam('FLEET_SWEEP_MAX_4YO', 12)));
-    const picked = [];
-
-    // 若已指定 07 表 PS5 範本，優先嘗試填入範本內未撞場賽事
-    if (h.templateId) {
-      const tpl = (APP.ps5Templates || []).find((t) => t.id === h.templateId);
-      if (tpl) {
-        (tpl.races || []).forEach((rn) => {
-          const r = raceMap.get(rn);
-          if (r && !usedRaceNames.has(r.name) && isHorseEligibleForRace(h, r) && !hasWeekConflict(picked, r, h)) {
-            picked.push(r);
-            usedRaceNames.add(r.name);
-          }
-        });
-      }
-    }
-
-    for (const r of candidatePool) {
-      if (picked.length >= maxR) break;
-      if (usedRaceNames.has(r.name)) continue;
-      if (!isHorseEligibleForRace(h, r)) continue;
-      if (hasWeekConflict(picked, r, h)) continue;
-      picked.push(r);
-      usedRaceNames.add(r.name);
-    }
-
-    picked.sort((a, b) => a.absWeek - b.absWeek);
-    h.schedule = picked.map((r) => ({ name: r.name, absWeek: r.absWeek, month: r.month, week: r.week, grade: r.grade, region: r.region, distance: r.distance }));
-  });
-}
-
-function buildPs5RotationCopyText(horse) {
-  const raceMap = new Map((APP.races || []).map((r) => [r.name, r]));
-  const items = (horse.schedule || []).map((s) => {
-    const rn = typeof s === 'string' ? s : s.name;
-    return raceMap.get(rn) || s;
-  }).filter((r) => r && r.name).sort((a, b) => (a.absWeek || 0) - (b.absWeek || 0));
-
-  const lines = [
-    `【PS5 ローテーション登錄表】${horse.nameJp} (${horse.age}歲${horse.sex}・${horse.origin}・${horse.role})`,
-    `距離帶：${horse.minDist}-${horse.maxDist}m｜場地：芝${horse.turf} ダ${horse.dirt}｜共 ${items.length} 戰`,
-    '----------------------------------------'
-  ];
-  let prev = null;
-  items.forEach((r, idx) => {
-    if (prev && (r.absWeek - prev.absWeek) >= Number(getSchedParam('AUTO_GRAZE_EMPTY_GAP_MIN', 4))) {
-      lines.push('   🌿 建議空檔放牧（回復疲勞／調子）');
-    }
-    const fly = (r.region && r.region !== horse.origin && (!prev || prev.region !== r.region)) ? '✈️海外遠征 ' : '';
-    const c3 = r.eligible3C ? ' 🏆3冠' : '';
-    lines.push(`${String(idx + 1).padStart(2, '0')}. ${r.month || '?'}月${r.week || '?'}週｜${fly}${r.name} [${r.grade}/${r.region}/${r.distance}m]${c3}`);
-    prev = r;
-  });
-  return lines.join('\n');
-}
-
-function openActiveModal(horse, idx) {
-  const modal = document.getElementById('editModal');
-  const body = document.getElementById('editModalBody');
-  const tpls = APP.ps5Templates || [];
-
-  body.innerHTML = `
-    <div class="card-hd">
-      <div class="card-title">✏️ 編輯現役馬：${escHtml(horse.nameJp)}</div>
-      <button class="btn sm" id="amClose">✕</button>
-    </div>
-    <div class="grid-3">
-      <div class="field"><label>定位（含🔥魔改異質種馬）</label>
-        <select id="amRole">${['👑主力王牌','🔥魔改異質種馬','💎魔改史實母馬','🛡️次等支線','💰賺錢提款','🌱育成養生','🎓已退役'].map((r) => `<option ${horse.role===r?'selected':''}>${r}</option>`).join('')}</select>
-      </div>
-      <div class="field"><label>廄舍國別</label>
-        <select id="amOrig">${['JP','EU','US'].map((o) => `<option ${horse.origin===o?'selected':''}>${o}</option>`).join('')}</select>
-      </div>
-      <div class="field"><label>出賽密度</label>
-        <select id="amDens">${['最密集','一般','寬鬆'].map((d) => `<option ${horse.density===d?'selected':''}>${d}</option>`).join('')}</select>
-      </div>
-      <div class="field"><label>最短 / 最長距離</label>
-        <div style="display:flex;gap:4px">
-          <input type="number" id="amMinD" value="${horse.minDist||1600}">
-          <input type="number" id="amMaxD" value="${horse.maxDist||2400}">
-        </div>
-      </div>
-      <div class="field"><label>芝 / ダ 適性</label>
-        <div style="display:flex;gap:4px">
-          <select id="amTurf">${['◎','○','▲','△','×'].map((x) => `<option ${horse.turf===x?'selected':''}>${x}</option>`).join('')}</select>
-          <select id="amDirt">${['◎','○','▲','△','×'].map((x) => `<option ${horse.dirt===x?'selected':''}>${x}</option>`).join('')}</select>
-        </div>
-      </div>
-      <div class="field"><label>已贏 G1 勝數</label><input type="number" id="amG1" value="${horse.g1Wins||0}"></div>
-      <div class="field"><label>套用 07 表 PS5 範本 (${tpls.length} 套)</label>
-        <select id="amTpl">
-          <option value="">不指定（全自動）</option>
-          ${tpls.map((t) => `<option value="${escHtml(t.id)}" ${horse.templateId===t.id?'selected':''}>${escHtml(t.id)} - ${escHtml(t.name)}</option>`).join('')}
-        </select>
-      </div>
-      <div class="field"><label>2 歲新馬核准 / 出道週</label>
-        <div style="display:flex;gap:6px;align-items:center">
-          <input type="checkbox" id="am2yo" ${horse.debut2yoApproved?'checked':''} style="width:auto">
-          <input type="text" id="am2wk" value="${escHtml(horse.debut2yoWeek||'6月3週')}" placeholder="如 6月3週">
-        </div>
-      </div>
-      <div class="field"><label>鎖定排程</label>
-        <label style="display:flex;align-items:center;gap:6px;padding:7px;background:var(--bg);border:1px solid var(--border);border-radius:8px">
-          <input type="checkbox" id="amLock" ${horse.locked?'checked':''} style="width:auto"> 鎖定不被重排覆蓋
-        </label>
-      </div>
-    </div>
-    <div class="field" style="margin-top:8px"><label>備註</label><input type="text" id="amNote" value="${escHtml(horse.note||'')}"></div>
-    <div class="ctl-row" style="margin-top:12px;justify-content:flex-end">
-      <button class="btn warn" id="amRetire">🎓 退役並轉入 01 繁殖庫</button>
-      <button class="btn primary" id="amSave">💾 儲存並同步 05/01 表</button>
-    </div>
-  `;
-  modal.classList.add('open');
-
-  body.querySelector('#amClose').addEventListener('click', () => modal.classList.remove('open'));
-  body.querySelector('#amSave').addEventListener('click', async () => {
-    Object.assign(APP.activeHorses[idx], {
-      role: body.querySelector('#amRole').value,
-      origin: body.querySelector('#amOrig').value,
-      density: body.querySelector('#amDens').value,
-      minDist: Number(body.querySelector('#amMinD').value) || 1600,
-      maxDist: Number(body.querySelector('#amMaxD').value) || 2400,
-      turf: body.querySelector('#amTurf').value,
-      dirt: body.querySelector('#amDirt').value,
-      g1Wins: Number(body.querySelector('#amG1').value) || 0,
-      templateId: body.querySelector('#amTpl').value,
-      debut2yoApproved: body.querySelector('#am2yo').checked,
-      debut2yoWeek: body.querySelector('#am2wk').value.trim(),
-      locked: body.querySelector('#amLock').checked,
-      note: body.querySelector('#amNote').value.trim()
-    });
-    modal.classList.remove('open');
-    try {
-      const r = await gasCall('saveActive', { activeList: APP.activeHorses, syncHorse: APP.activeHorses[idx] });
-      if (r.ranch) APP.ranch = r.ranch;
-      APP.emit('active');
-      toast(`✅ 已更新 ${horse.nameJp}`);
-    } catch (err) { toast('❌ 儲存失敗：' + err.message); }
-  });
-
-  body.querySelector('#amRetire').addEventListener('click', async () => {
-    if (!confirm(`確定讓 ${horse.nameJp} 退役並自動轉入 01 繁殖庫（在籍中）？`)) return;
-    modal.classList.remove('open');
-    try {
-      const r = await gasCall('retireActive', { horse: APP.activeHorses[idx] });
-      if (r.ranch) APP.ranch = r.ranch;
-      if (r.activeHorses) APP.activeHorses = r.activeHorses;
-      APP.emit('all');
-      toast(`🎓 ${horse.nameJp} 已退役並轉入 01 表繁殖庫！`);
-    } catch (err) { toast('❌ 退役轉入失敗：' + err.message); }
-  });
+function renderGanttTableHtml(horse, idx, races) {
+  const months = buildGantt52Weeks(horse, races, APP);
+  return `<div class="gantt-wrap"><table class="gantt-tbl">
+    <thead><tr>${months.map((m) => `<th>${m.month}月</th>`).join('')}</tr></thead>
+    <tbody><tr>${months.map((m) => `<td>${m.entries.map((en) => {
+      if (en.type === 'fly') return `<span class="g-pill fly">${escHtml(en.label)}</span>`;
+      if (en.type === 'graze') return `<span class="g-pill graze">${escHtml(en.label)}</span>`;
+      const r = en.race;
+      const cls = r.eligible3C ? 'g3c' : (r.grade === 'G1' || r.grade === 'Jpn1' ? 'g1' : '');
+      return `<span class="g-pill ${cls}" title="${r.month}月${r.week}週 ${escHtml(r.name)} (${r.grade}/${r.region}/${r.distance}m/${r.prize}萬)">
+        <span class="xbtn sc-del-r" data-idx="${idx}" data-nm="${escHtml(r.name)}" title="刪除此賽">✕</span>
+        <span class="pbtn sc-pin-r" data-idx="${idx}" data-nm="${escHtml(r.name)}" title="釘選/解釘">${en.pinned ? '📌' : '·'}</span>
+        ${r.week}w ${r.eligible3C ? '🏆' : ''}${escHtml(r.name)}
+      </span>`;
+    }).join('')}</td>`).join('')}</tr></tbody>
+  </table></div>`;
 }
 
 export function renderSchedule() {
   const pane = document.getElementById('pane-schedule');
   if (!pane) return;
-
-  const raceMap = new Map((APP.races || []).map((r) => [r.name, r]));
-  const targetG1 = Number(getSchedParam('ANCESTOR_REGION_G1_TARGET', 5)) || 5;
-  const regCounts = { JP: 0, EU: 0, US: 0 };
-
-  (APP.activeHorses || []).forEach((h) => {
-    if (String(h.role || '').includes('已退役')) return;
-    (h.schedule || []).forEach((s) => {
-      const r = raceMap.get(typeof s === 'string' ? s : s.name);
-      if (r && (r.grade === 'G1' || r.grade === 'Jpn1') && regCounts[r.region] !== undefined) regCounts[r.region]++;
-    });
-  });
+  const races = APP.races || [];
+  const dash = calcFleetDashboardStats(APP);
+  const pot = calcPotBottomStaggeredRetire(APP.activeHorses || [], races, APP);
 
   const list = (APP.activeHorses || []).map((h, i) => ({ h, idx: i })).filter(({ h }) => {
-    if (!S_STATE.showRetired && String(h.role || '').includes('已退役')) return false;
-    if (S_STATE.filterAge !== 'ALL') {
-      if (S_STATE.filterAge === '4+' && Number(h.age) < 4) return false;
-      if (S_STATE.filterAge !== '4+' && Number(h.age) !== Number(S_STATE.filterAge)) return false;
-    }
+    if (!SC.showRetired && String(h.role || '').includes('已退役')) return false;
+    if (SC.filterAge === '4+') return Number(h.age) >= 4;
+    if (SC.filterAge !== 'ALL') return Number(h.age) === Number(SC.filterAge);
     return true;
+  });
+
+  const tplsFiltered = (APP.ps5Templates || []).filter((t) => {
+    if (SC.tplAgeFilter === 'ALL') return true;
+    if (SC.tplAgeFilter === '4+') return t.age.includes('4');
+    return t.age.startsWith(SC.tplAgeFilter);
   });
 
   pane.innerHTML = `
     <div class="card">
       <div class="card-hd">
-        <div class="card-title">🏆 19 槽零撞場現役排程（${list.length} 匹・07 表 ${APP.ps5Templates.length} 套範本）</div>
+        <div class="card-title">📊 19 槽參數化艦隊掃盤儀表板（07表 ${APP.ps5Templates.length} 套・現役 ${dash.activeCount} 匹）</div>
         <div class="ctl-row" style="margin:0">
-          <button class="btn primary" id="scAutoBtn">⚡ 四波次零撞場自動排滿</button>
-          <button class="btn success" id="scSaveBtn">💾 回寫 05 現役表</button>
+          <button class="btn sm primary" id="scSeatBtn">🚀 零撞場艦隊自動入座(07表)</button>
+          <button class="btn sm warn" id="scAutoBtn">⚡ 四波次田忌補滿</button>
+          <button class="btn sm" id="scAddActive">➕ 手動新增現役馬</button>
+          <button class="btn sm success" id="scSaveBtn">💾 回寫 05 表(樂觀鎖)</button>
         </div>
       </div>
-      <div class="grid-3" style="margin-bottom:10px">
+      <div class="grid-4" style="margin-bottom:8px">
+        <div class="prog-box"><div class="muted">07艦隊 G1 覆蓋率</div><div style="font-size:17px;font-weight:800;color:var(--accent)">${dash.tplCoveredCount}/${dash.g1Total} (${dash.tplCoveragePct}%)</div></div>
+        <div class="prog-box"><div class="muted">05實排不重複賽數</div><div style="font-size:17px;font-weight:800;color:var(--green)">${dash.liveCoveredCount} <span class="muted" style="font-size:11px">場</span></div></div>
+        <div class="prog-box"><div class="muted">已組 +4 官方三冠</div><div style="font-size:17px;font-weight:800;color:var(--gold)">${dash.total3C} <span class="muted" style="font-size:11px">座</span></div></div>
+        <div class="prog-box"><div class="muted">本季預估總賞金</div><div style="font-size:17px;font-weight:800;color:var(--orange)">${dash.totalPrizeYi} <span class="muted" style="font-size:11px">億</span></div></div>
+      </div>
+      <div class="grid-3" style="margin-bottom:8px">
         ${[['JP','🇯🇵 JP'],['EU','🇪🇺 EU'],['US','🇺🇸 US']].map(([k, lbl]) => {
-          const c = regCounts[k], pct = Math.min(100, Math.round((c / targetG1) * 100));
-          return `<div class="prog-box"><div style="display:flex;justify-content:space-between;font-size:12px"><span>始祖 ${lbl} G1</span><span class="badge ${c>=targetG1?'b-ok':'b-warn'}">${c}/${targetG1}</span></div><div class="prog-track"><div class="prog-fill ${c>=targetG1?'done':''}" style="width:${pct}%"></div></div></div>`;
+          const c = dash.regG1[k], pct = Math.min(100, Math.round((c / dash.targetG1) * 100));
+          return `<div class="prog-box"><div style="display:flex;justify-content:space-between;font-size:11.5px"><span>始祖 ${lbl} G1</span><span class="badge ${c>=dash.targetG1?'b-ok':'b-warn'}">${c}/${dash.targetG1}</span></div><div class="prog-track"><div class="prog-fill ${c>=dash.targetG1?'done':''}" style="width:${pct}%"></div></div></div>`;
         }).join('')}
       </div>
-      <div class="chip-bar">
-        ${[['ALL','全部年齡'],['2','2歲新馬'],['3','3歲主力'],['4+','4歲以上']].map(([k, lbl]) => `<button class="chip ${S_STATE.filterAge===k?'active':''}" data-sa="${k}">${lbl}</button>`).join('')}
-        <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;margin-left:8px"><input type="checkbox" id="scShowRet" ${S_STATE.showRetired?'checked':''} style="width:auto">顯示已退役</label>
+      ${pot.soleRetire ? `<div class="prog-box" style="border-color:var(--gold);margin-bottom:8px;font-size:12px">
+        💎 <strong>鍋底錯峰退役雷達（已贏＋本季排程實質G1）：</strong>
+        <span class="badge b-ok">👑 今年唯一退役搶雙因子：${escHtml(pot.soleRetire.horse.nameJp)} (${pot.soleRetire.prevG1}+${pot.soleRetire.schedEffG1}=${pot.soleRetire.totalEffG1}勝)</span>
+        ${pot.deferList.length ? `｜⏳ 延退避讓：${pot.deferList.map((d) => `${escHtml(d.horse.nameJp)}(${d.totalEffG1}勝)`).join('、')}` : ''}
+      </div>` : ''}
+      <div class="ctl-row" style="margin-bottom:0">
+        ${[['ALL','全齡'],['2','2歲'],['3','3歲'],['4+','4歲+']].map(([k,l])=>`<button class="chip ${SC.filterAge===k?'active':''}" data-sa="${k}">${l}</button>`).join('')}
+        <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center"><input type="checkbox" id="scTend" ${SC.useTendency?'checked':''} style="width:auto">賽道傾向加權(瞬/持/消)</label>
+        <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center"><input type="checkbox" id="scG1Only" ${SC.g1Only?'checked':''} style="width:auto">嚴格只排G1/Jpn1</label>
+        <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center"><input type="checkbox" id="scShowRet" ${SC.showRetired?'checked':''} style="width:auto">顯示已退役</label>
+        <button class="btn sm" id="scToggle07">📚 ${SC.show07Gallery ? '收合' : '展開'} 07 艦隊套裝總覽 (${APP.ps5Templates.length})</button>
       </div>
     </div>
 
+    ${SC.show07Gallery ? `<div class="card">
+      <div class="card-hd">
+        <div class="card-title">📚 07_PS5套裝範本庫總覽</div>
+        <div class="chip-bar" style="margin:0">${[['ALL','全部'],['2','2歲'],['3','3歲'],['4+','古馬4+']].map(([k,l])=>`<button class="chip ${SC.tplAgeFilter===k?'active':''}" data-ta="${k}">${l}</button>`).join('')}</div>
+      </div>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>編號</th><th>範本名稱</th><th>齡/性/場</th><th>區域</th><th>適用定位</th><th>賽事數＆清單</th></tr></thead>
+        <tbody>${tplsFiltered.map((t) => `<tr>
+          <td><strong>${escHtml(t.id)}</strong></td>
+          <td>${escHtml(t.name)}</td>
+          <td>${escHtml(t.age)}歲/${escHtml(t.sex)}/${escHtml(t.track)}</td>
+          <td><span class="badge b-sp">${escHtml(t.region)}</span></td>
+          <td>${escHtml(t.role)}</td>
+          <td style="font-size:11px"><strong>${t.races.length}場</strong>：${escHtml(t.races.join(' → '))}</td>
+        </tr>`).join('')}</tbody>
+      </table></div>
+    </div>` : ''}
+
     ${list.map(({ h, idx }) => {
+      const st = calcHorseScheduleStats(h, races);
       const coatStr = getCoatForActive(h);
-      const ci = parseCoatInfo(coatStr);
-      const sched = Array.isArray(h.schedule) ? h.schedule : [];
+      const ci = parseCoatInfo(coatStr, APP);
       return `<div class="card">
-        <div class="card-hd">
+        <div class="card-hd" style="margin-bottom:4px">
           <div>
-            <strong>${escHtml(h.nameJp)}</strong>
+            <strong style="font-size:15px">${escHtml(h.nameJp)}</strong>
             <span class="badge b-sp">${h.age}歲${h.sex}</span>
             <span class="badge ${String(h.role||'').includes('異質')?'b-warn':'b-ok'}">${escHtml(h.role)}</span>
-            <span class="badge" style="background:#1e293b">${escHtml(h.origin)}｜${h.minDist}-${h.maxDist}m｜芝${h.turf} ダ${h.dirt}</span>
-            ${ci.isRare ? `${renderCoatBadgesHtml(coatStr)} <span class="badge b-coat-flashy">🌈熱潮主力</span>` : ''}
-            ${h.locked ? '<span class="badge b-warn">🔒已鎖定</span>' : ''}
+            <span class="badge" style="background:#1e293b">${escHtml(h.origin)}｜${h.minDist}-${h.maxDist}m｜芝${h.turf} ダ${h.dirt}｜${escHtml(h.growth)}</span>
+            ${h.templateId ? `<span class="badge b-purple">範本:${escHtml(h.templateId)}</span>` : ''}
+            ${ci.isRare ? `${renderCoatBadgesHtml(coatStr, false, APP)} <span class="badge b-coat-flashy">🌈熱潮主力</span>` : ''}
+            ${h.locked ? '<span class="badge b-warn">🔒鎖定</span>' : ''}
             ${h.age === 2 && !h.debut2yoApproved ? '<span class="badge b-danger">⛔2歲未核准出道</span>' : ''}
           </div>
-          <div style="display:flex;gap:5px;flex-wrap:wrap">
-            <button class="btn sm sc-copy" data-idx="${idx}">📋 複製PS5ローテ</button>
-            <button class="btn sm sc-edit" data-idx="${idx}">✏️ 編輯</button>
+          <div style="display:flex;gap:4px;flex-wrap:wrap">
+            <button class="btn sm primary sc-brick" data-idx="${idx}">🧱積木/換場</button>
+            <button class="btn sm sc-copy" data-idx="${idx}">📋複製ローテ</button>
+            <button class="btn sm sc-edit" data-idx="${idx}">✏️六角</button>
+            ${!String(h.role||'').includes('已退役') ? `<button class="btn sm warn sc-retire" data-idx="${idx}">🎓退役轉01</button>` : ''}
           </div>
         </div>
-        <div style="margin-top:4px">
-          ${sched.length === 0
-            ? '<span class="muted" style="font-size:12px">尚未排賽（點上方「⚡ 四波次零撞場自動排滿」或於編輯套用 07 表範本）。</span>'
-            : sched.map((s, si) => {
-                const rn = typeof s === 'string' ? s : s.name;
-                const r = raceMap.get(rn) || s;
-                return `<span class="race-pill ${r.grade==='G1'||r.grade==='Jpn1'?'g1':''}">
-                  ${r.month||'?'}月${r.week||'?'}週 <strong>${escHtml(rn)}</strong> (${r.region||''}/${r.distance||''}m)
-                  <span class="xbtn sc-del-r" data-idx="${idx}" data-si="${si}" title="刪除此賽">✕</span>
-                </span>`;
-              }).join('')
-          }
+        ${renderHexStripHtml(h)}
+        <div style="display:flex;flex-wrap:wrap;gap:5px;margin:4px 0;font-size:11.5px">
+          <span class="badge b-ok">共 ${st.count} 戰（G1:${st.g1} / Jpn1:${st.jpn1} → 實質 ${st.effG1} 勝）</span>
+          <span class="badge b-sp">跨 ${st.regions.length} 洲 (${st.regions.join('/') || '-'})</span>
+          <span class="badge b-warn">預估 ${st.totalPrizeYi} 億</span>
+          ${st.achieved3C.map((tc) => `<span class="badge b-coat-flaxen">👑達成:${escHtml(tc)}</span>`).join('')}
+          ${st.progress3C.map((tc) => `<span class="badge b-purple">⏳${escHtml(tc)}</span>`).join('')}
         </div>
+        ${renderGanttTableHtml(h, idx, races)}
       </div>`;
-    }).join('') || '<div class="card muted">目前 05 現役表無符合條件之馬匹。</div>'}
+    }).join('') || '<div class="card muted">目前 05 現役表無符合條件馬匹。</div>'}
   `;
 
-  pane.querySelectorAll('[data-sa]').forEach((b) => b.addEventListener('click', () => { S_STATE.filterAge = b.dataset.sa; renderSchedule(); }));
-  pane.querySelector('#scShowRet')?.addEventListener('change', (e) => { S_STATE.showRetired = e.target.checked; renderSchedule(); });
+  pane.querySelectorAll('[data-sa]').forEach((b) => b.addEventListener('click', () => { SC.filterAge = b.dataset.sa; renderSchedule(); }));
+  pane.querySelectorAll('[data-ta]').forEach((b) => b.addEventListener('click', () => { SC.tplAgeFilter = b.dataset.ta; renderSchedule(); }));
+  pane.querySelector('#scTend')?.addEventListener('change', (e) => { SC.useTendency = e.target.checked; });
+  pane.querySelector('#scG1Only')?.addEventListener('change', (e) => { SC.g1Only = e.target.checked; });
+  pane.querySelector('#scShowRet')?.addEventListener('change', (e) => { SC.showRetired = e.target.checked; renderSchedule(); });
+  pane.querySelector('#scToggle07')?.addEventListener('click', () => { SC.show07Gallery = !SC.show07Gallery; renderSchedule(); });
+  pane.querySelector('#scAddActive')?.addEventListener('click', () => openActiveHorseModal(null, -1));
 
-  pane.querySelector('#scAutoBtn')?.addEventListener('click', () => {
-    autoScheduleFourWaves();
+  pane.querySelector('#scSeatBtn')?.addEventListener('click', () => {
+    const r = autoSeatZeroCollisionFleet(APP.activeHorses, races, APP.ps5Templates, APP);
     renderSchedule();
-    toast('⚡ 已完成四波次零撞場排程！滿意請點「💾 回寫 05 現役表」');
+    toast(`🚀 零撞場艦隊入座完成（已對號入座 ${r.seated} 匹），滿意請點「💾 回寫 05 表」`);
   });
-
+  pane.querySelector('#scAutoBtn')?.addEventListener('click', () => {
+    autoScheduleFourWaves(APP.activeHorses, races, { g1Only: SC.g1Only, useTendency: SC.useTendency }, APP);
+    renderSchedule();
+    toast('⚡ 四波次田忌零撞場排程完成！滿意請點「💾 回寫 05 表」');
+  });
   pane.querySelector('#scSaveBtn')?.addEventListener('click', async () => {
     try {
-      await gasCall('saveActive', { activeList: APP.activeHorses });
+      await gasCall('saveActive', { activeList: APP.activeHorses, expectedRev: APP.revisions.active });
       APP.emit('active');
-      toast('✅ 05 現役賽馬與排程已全部寫回雲端試算表');
-    } catch (err) { toast('❌ 回寫失敗：' + err.message); }
+      toast('✅ 05 現役賽程已寫回試算表（通過 Revision 樂觀鎖）');
+    } catch (err) { toast('❌ ' + err.message, 5000); }
   });
 
-  pane.querySelectorAll('.sc-edit').forEach((b) => b.addEventListener('click', () => {
-    const idx = Number(b.dataset.idx);
-    openActiveModal(APP.activeHorses[idx], idx);
-  }));
-
+  pane.querySelectorAll('.sc-brick').forEach((b) => b.addEventListener('click', () => openBrickScheduleModal(Number(b.dataset.idx), renderSchedule)));
+  pane.querySelectorAll('.sc-edit').forEach((b) => b.addEventListener('click', () => { const i = Number(b.dataset.idx); openActiveHorseModal(APP.activeHorses[i], i); }));
   pane.querySelectorAll('.sc-copy').forEach((b) => b.addEventListener('click', async () => {
     const h = APP.activeHorses[Number(b.dataset.idx)];
-    const txt = buildPs5RotationCopyText(h);
-    await navigator.clipboard.writeText(txt).catch(() => {});
-    toast(`📋 已複製 ${h.nameJp} 的 PS5 ローテーション登錄清單！`);
+    await navigator.clipboard.writeText(buildPs5RotationCopyText(h, races, APP)).catch(() => {});
+    toast(`📋 已複製 ${h.nameJp} 的 PS5 ローテーション純文字登錄表！`);
   }));
-
+  pane.querySelectorAll('.sc-retire').forEach((b) => b.addEventListener('click', async () => {
+    const h = APP.activeHorses[Number(b.dataset.idx)];
+    if (!confirm(`確定讓 ${h.nameJp} 退役並轉入 01 繁殖庫？`)) return;
+    try {
+      const r = await gasCall('retireActive', { horse: h });
+      if (r.ranch) APP.ranch = r.ranch;
+      if (r.activeHorses) APP.activeHorses = r.activeHorses;
+      APP.emit('all');
+      toast(`🎓 ${h.nameJp} 已退役並轉入 01 繁殖庫`);
+    } catch (err) { toast('❌ ' + err.message); }
+  }));
   pane.querySelectorAll('.sc-del-r').forEach((el) => el.addEventListener('click', () => {
-    const idx = Number(el.dataset.idx), si = Number(el.dataset.si);
-    APP.activeHorses[idx].schedule.splice(si, 1);
+    const idx = Number(el.dataset.idx), nm = el.dataset.nm;
+    APP.activeHorses[idx].schedule = (APP.activeHorses[idx].schedule || []).filter((s) => (typeof s === 'string' ? s : s.name) !== nm);
+    renderSchedule();
+  }));
+  pane.querySelectorAll('.sc-pin-r').forEach((el) => el.addEventListener('click', () => {
+    const idx = Number(el.dataset.idx), nm = el.dataset.nm;
+    APP.activeHorses[idx].schedule = (APP.activeHorses[idx].schedule || []).map((s) => {
+      const o = typeof s === 'string' ? { name: s, absWeek: 0, pinned: false } : Object.assign({}, s);
+      if (o.name === nm) o.pinned = !o.pinned;
+      return o;
+    });
     renderSchedule();
   }));
 }
 
 APP.onChange((reason) => {
-  if (reason === 'all' || reason === 'bootstrap' || reason === 'active' || reason === 'tab:schedule') {
-    renderSchedule();
-  }
+  if (['all', 'bootstrap', 'active', 'tab:schedule'].includes(reason)) renderSchedule();
 });
