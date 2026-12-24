@@ -46,7 +46,13 @@ jobs:
           PY
 
       - name: Run 21-Group Golden Regression Test Suite (Node.js)
-        run: node tests/golden_test.mjs
+        run: |
+          if [ ! -f "tests/golden_test.mjs" ]; then
+            echo "ERROR: 找不到 tests/golden_test.mjs！請確認已將 tests/ 資料夾上傳至倉庫根目錄（勿包在子資料夾內）。"
+            ls -la
+            exit 1
+          fi
+          node tests/golden_test.mjs
 
       - name: Inject Commit Hash into Service Worker (Network-First Cache Busting)
         run: |
