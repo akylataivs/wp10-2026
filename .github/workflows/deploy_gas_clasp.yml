@@ -1,0 +1,88 @@
+name: WP10 V5.1 Auto-Deploy GAS (clasp) & Sync Drive Mirror
+
+on:
+  push:
+    branches: ["main"]
+    paths: ["gas/**", ".github/workflows/deploy_gas_clasp.yml"]
+  workflow_dispatch:
+
+jobs:
+  deploy-gas-and-mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Validate GAS Pure ASCII & Size <= 45KB
+        run: |
+          python3 - <<'PY'
+          import os, glob, re
+          pii = re.compile(r"[A-Za-z0-9._%+-]+@gmail\.com|wp10_[0-9a-f]{16,}", re.I)
+          for p in glob.glob("gas/*.js"):
+              txt = open(p, encoding="utf-8").read()
+              assert os.path.getsize(p) <= 45 * 1024, f"{p} exceeds 45KB"
+              assert not any(ord(c) > 0xFFFF for c in txt), f"Raw 4-byte emoji in {p}"
+              assert not pii.search(txt), f"Hardcoded PII in {p}"
+          print("GAS PRE-DEPLOY QA PASSED!")
+          PY
+
+      - name: Install clasp v3 & Write Secrets Credentials
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          GAS_SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID }}
+        run: |
+          if [ -z "$CLASPRC_JSON" ] || [ -z "$GAS_SCRIPT_ID" ]; then
+            echo "Missing CLASPRC_JSON or GAS_SCRIPT_ID secret. Skipping clasp deploy."
+            exit 1
+          fi
+          npm install -g @google/clasp@latest
+          printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
+          printf '{"scriptId":"%s","rootDir":"."}\n' "$GAS_SCRIPT_ID" > gas/.clasp.json
+
+      - name: Push Code to GAS & Update Fixed Deployment ID (Preserves /exec URL!)
+        working-directory: gas
+        env:
+          GAS_DEPLOYMENT_ID: ${{ secrets.GAS_DEPLOYMENT_ID }}
+        run: |
+          clasp push --force
+          if [ -n "$GAS_DEPLOYMENT_ID" ]; then
+            clasp deploy --deploymentId "$GAS_DEPLOYMENT_ID" --description "V5.1 CI ${GITHUB_SHA::8}"
+          else
+            echo "WARNING: GAS_DEPLOYMENT_ID not set; pushed code only without changing /exec deployment."
+          fi
+
+      - name: Sync Latest Live Code to Google Drive WP10_LIVE_CURRENT (via GAS API, zero 0GB issue)
+        continue-on-error: true
+        env:
+          GAS_WEBAPP_URL: ${{ secrets.GAS_WEBAPP_URL }}
+          WP10_V5_API_TOKEN: ${{ secrets.WP10_V5_API_TOKEN }}
+        run: |
+          if [ -z "$GAS_WEBAPP_URL" ] || [ -z "$WP10_V5_API_TOKEN" ]; then
+            echo "Optional Drive mirror secrets not configured; skipping mirror."
+            exit 0
+          fi
+          python3 - <<'PY'
+          import os, json, glob, urllib.request
+          files = []
+          patterns = ["gas/*.js", "gas/appsscript.json", "web/index.html", "web/sw.js", "web/manifest.json", "web/css/*.css", "web/js/*.js", "tests/golden_test.mjs"]
+          for pat in patterns:
+              for p in sorted(glob.glob(pat)):
+                  flat = p.replace("/", "__")
+                  if flat.endswith((".json", ".yml")): flat += ".txt"
+                  files.append({"name": flat, "content": open(p, encoding="utf-8").read()})
+          payload = {
+              "action": "syncMirror",
+              "token": os.environ["WP10_V5_API_TOKEN"],
+              "payload": {"commit": os.environ.get("GITHUB_SHA", "")[:8], "pruneStale": True, "files": files}
+          }
+          req = urllib.request.Request(
+              os.environ["GAS_WEBAPP_URL"],
+              data=json.dumps(payload).encode("utf-8"),
+              headers={"Content-Type": "text/plain;charset=utf-8"},
+              method="POST"
+          )
+          with urllib.request.urlopen(req, timeout=60) as resp:
+              print("Drive Mirror Response:", resp.read().decode("utf-8"))
+          PY

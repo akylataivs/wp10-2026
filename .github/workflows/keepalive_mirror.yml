@@ -1,0 +1,46 @@
+name: WP10 V5.1 Monthly OAuth Keepalive & Drive Mirror Sync
+
+on:
+  schedule:
+    - cron: "0 3 1 * *"
+  workflow_dispatch:
+
+jobs:
+  keepalive-and-mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Keep clasp OAuth refresh_token active
+        continue-on-error: true
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          GAS_SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID }}
+        run: |
+          if [ -z "$CLASPRC_JSON" ] || [ -z "$GAS_SCRIPT_ID" ]; then exit 0; fi
+          npm install -g @google/clasp@latest
+          printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
+          printf '{"scriptId":"%s","rootDir":"."}\n' "$GAS_SCRIPT_ID" > gas/.clasp.json
+          cd gas && clasp status | head -n 20
+      - name: Sync WP10_LIVE_CURRENT Mirror to Drive
+        continue-on-error: true
+        env:
+          GAS_WEBAPP_URL: ${{ secrets.GAS_WEBAPP_URL }}
+          WP10_V5_API_TOKEN: ${{ secrets.WP10_V5_API_TOKEN }}
+        run: |
+          if [ -z "$GAS_WEBAPP_URL" ] || [ -z "$WP10_V5_API_TOKEN" ]; then exit 0; fi
+          python3 - <<'PY'
+          import os, json, glob, urllib.request
+          files = []
+          for pat in ["gas/*.js", "gas/appsscript.json", "web/index.html", "web/sw.js", "web/manifest.json", "web/css/*.css", "web/js/*.js", "tests/golden_test.mjs"]:
+              for p in sorted(glob.glob(pat)):
+                  flat = p.replace("/", "__")
+                  if flat.endswith((".json", ".yml")): flat += ".txt"
+                  files.append({"name": flat, "content": open(p, encoding="utf-8").read()})
+          body = {"action": "syncMirror", "token": os.environ["WP10_V5_API_TOKEN"], "payload": {"commit": "scheduled", "pruneStale": True, "files": files}}
+          req = urllib.request.Request(os.environ["GAS_WEBAPP_URL"], data=json.dumps(body).encode("utf-8"), headers={"Content-Type": "text/plain;charset=utf-8"}, method="POST")
+          with urllib.request.urlopen(req, timeout=60) as resp:
+              print("Mirror Result:", resp.read().decode("utf-8"))
+          PY

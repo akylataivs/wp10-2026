@@ -1,0 +1,62 @@
+name: WP10 V5.1 QA, Golden Tests & Deploy GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+    paths: ["web/**", "tests/**", ".github/workflows/deploy_pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "wp10-pages"
+  cancel-in-progress: false
+
+jobs:
+  qa-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Static QA (Syntax, Size, Zero PII, Zero Raw 4-Byte GAS Emoji)
+        run: |
+          python3 - <<'PY'
+          import os, re, glob, subprocess, json
+          email_re = re.compile(r"[A-Za-z0-9._%+-]+@gmail\.com|wp10_[0-9a-f]{16,}", re.I)
+          for p in glob.glob("gas/*.js") + glob.glob("web/js/*.js") + ["web/index.html", "web/sw.js"]:
+              if not os.path.exists(p): continue
+              txt = open(p, encoding="utf-8").read()
+              assert not email_re.search(txt), f"Hardcoded PII/Token in {p}"
+              sz = os.path.getsize(p)
+              cap = 45 * 1024 if p.startswith("gas/") else 38 * 1024
+              assert sz <= cap, f"{p} size {sz} > {cap}"
+              if p.startswith("gas/"):
+                  assert not any(ord(c) > 0xFFFF for c in txt), f"Raw 4-byte emoji in {p}"
+          json.load(open("web/manifest.json", encoding="utf-8"))
+          print("STATIC QA PASSED!")
+          PY
+
+      - name: Run 21-Group Golden Regression Test Suite (Node.js)
+        run: node tests/golden_test.mjs
+
+      - name: Inject Commit Hash into Service Worker (Network-First Cache Busting)
+        run: |
+          SHORT_SHA="${GITHUB_SHA::8}"
+          sed -i "s/__BUILD_HASH__/${SHORT_SHA}/g" web/sw.js
+          echo "Injected SW cache build hash: ${SHORT_SHA}"
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: "web"
+      - id: deployment
+        uses: actions/deploy-pages@v4
