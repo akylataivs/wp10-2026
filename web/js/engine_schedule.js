@@ -42,7 +42,7 @@ export function buildTripleCrownGroups(races = []) {
   map.forEach((g) => {
     g.races.sort((a, b) => a.absWeek - b.absWeek);
     // 歐洲 3 歲牡/牝一哩三冠為 4 選 3（英/愛/法 2000/1000 ギニー 擇二 + St James/Coronation）
-    g.needCount = (g.races.length >= 4 && g.name.includes('マイル3冠')) ? 3 : g.races.length;
+    g.needCount = (g.races.length >= 4 && g.name.includes('マイル3冠')) ? 3 : Math.max(3, g.races.length);
     list.push(g);
   });
   return list.sort((a, b) => (b.eligible3C ? 1 : 0) - (a.eligible3C ? 1 : 0) || a.name.localeCompare(b.name, 'ja'));
