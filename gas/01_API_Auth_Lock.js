@@ -1,18 +1,18 @@
 /**
  * ============================================================================
- * WP10 2026 V5.1 滿血永續版微後端 — 檔案 1/2：01_API_Auth_Lock.js
+ * WP10 2026 V5.2 滿血永續版微後端 — 檔案 1/3：01_API_Auth_Lock.js
  * 職責：
- *   1. doGet 僅保留無敏 health 存活檢測；所有資料讀寫嚴格走 doPost + Token
- *   2. ScriptProperties API 金鑰常數時間比對（程式碼零硬編碼個資）
- *   3. LockService 併發原子鎖 ＋ Revision 樂觀鎖（防網頁覆蓋速錄新馬）
- *   4. syncMirror：以本人權限將 GitHub 最新實碼同步至 WP10_LIVE_CURRENT（零 0GB 地雷）
- *   5. 雙輪 CP1252+Latin1 亂碼根治器與三層智慧 Drive 尋檔
+ * 1. doGet 僅保留無敏 health 存活檢測；所有資料讀寫嚴格走 doPost + Token
+ * 2. ScriptProperties API 金鑰常數時間比對（程式碼零硬編碼個資）
+ * 3. LockService 併發原子鎖 ＋ Revision 樂觀鎖 ＋ MD5 內容雜湊指紋（極速熱同步）
+ * 4. syncMirror、區域雙向同步、封殺名單儲存、09 幼駒完整 CRUD
+ * 5. 雙輪 CP1252+Latin1 亂碼根治器與三層智慧 Drive 尋檔
  * ============================================================================
  */
 
 const CONFIG = {
-  VERSION: 'V5.1.0 PWA-Clasp',
-  SCHEMA_VERSION: 51,
+  VERSION: 'V5.2.0 PWA-Clasp',
+  SCHEMA_VERSION: 52,
   SHEET_RANCH: '01_我的牧場_繁殖母馬',
   SHEET_SYSTEMS: '02_動態系統確立控制表',
   SHEET_ANCESTORS: '03_古典始祖修正字典',
@@ -61,10 +61,6 @@ const ACTIVE_HEADERS_V51 = [
   '固有特性', '已贏G1數', '排定賽程JSON', '備註'
 ];
 
-// ============================================================================
-// 1. Fail-Closed Token 安全驗證、LockService 與 Revision 樂觀鎖
-// ============================================================================
-
 function getStoredApiToken_() {
   return String(PropertiesService.getScriptProperties().getProperty(CONFIG.PROP_API_TOKEN) || '').trim();
 }
@@ -76,62 +72,67 @@ function generateSecureToken_() {
 
 function verifyApiToken_(incomingToken) {
   const expected = getStoredApiToken_();
-  if (!expected) {
-    throw new Error('尚未初始化 API 存取金鑰，請先於試算表選單點「產生／檢視 API 存取金鑰」。');
-  }
+  if (!expected) throw new Error('尚未初始化 API 存取金鑰，請先於試算表選單點「產生／檢視 API 存取金鑰」。');
   const actual = String(incomingToken || '').trim();
-  if (!actual || actual.length !== expected.length) {
-    throw new Error('API 存取金鑰驗證失敗 (403)。');
-  }
+  if (!actual || actual.length !== expected.length) throw new Error('API 存取金鑰驗證失敗 (403)。');
   let diff = 0;
-  for (let i = 0; i < expected.length; i++) {
-    diff |= expected.charCodeAt(i) ^ actual.charCodeAt(i);
-  }
+  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ actual.charCodeAt(i);
   if (diff !== 0) throw new Error('API 存取金鑰驗證失敗 (403)。');
   return true;
 }
 
 function withDocLock_(fn) {
   const lock = LockService.getDocumentLock();
-  if (!lock.tryLock(15000)) {
-    throw new Error('試算表正由其他視窗或速錄工具寫入中，請 3 秒後重試（LockService 保護）。');
-  }
-  try {
-    return fn();
-  } finally {
-    try { lock.releaseLock(); } catch (ignore) {}
-  }
+  if (!lock.tryLock(15000)) throw new Error('試算表正由其他視窗或速錄工具寫入中，請 3 秒後重試（LockService 保護）。');
+  try { return fn(); } finally { try { lock.releaseLock(); } catch (ignore) {} }
 }
 
-function computeSheetSignature_(ss, sheetName) {
+function computeSheetDigest_(ss, sheetName) {
   const sh = ss.getSheetByName(sheetName);
-  if (!sh) return '0_0';
+  if (!sh) return 'missing';
   const rows = sh.getLastRow();
   const cols = sh.getLastColumn();
-  if (rows < 2) return rows + '_' + cols + '_empty';
-  const firstName = String(sh.getRange(2, 1).getValue() || '').trim();
-  const lastName = String(sh.getRange(rows, 1).getValue() || '').trim();
-  return rows + '_' + cols + '_' + firstName.length + '_' + lastName.length;
+  if (rows < 2 || cols < 1) return rows + '_' + cols + '_empty';
+  const maxC = Math.min(cols, 42);
+  const vals = sh.getRange(2, 1, rows - 1, maxC).getDisplayValues();
+  let flat = rows + '|' + maxC + '|';
+  for (let i = 0; i < vals.length; i++) flat += vals[i].join('\t') + '\n';
+  const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, flat, Utilities.Charset.UTF_8);
+  let hex = '';
+  for (let j = 0; j < digest.length; j++) {
+    const v = (digest[j] < 0 ? digest[j] + 256 : digest[j]).toString(16);
+    hex += (v.length === 1 ? '0' : '') + v;
+  }
+  return rows + '_' + hex.slice(0, 12);
+}
+
+function getHotDigests_(ss) {
+  return {
+    ranch: computeSheetDigest_(ss, CONFIG.SHEET_RANCH),
+    systems: computeSheetDigest_(ss, CONFIG.SHEET_SYSTEMS),
+    active: computeSheetDigest_(ss, CONFIG.SHEET_ACTIVE),
+    foals: computeSheetDigest_(ss, CONFIG.SHEET_FOALS)
+  };
 }
 
 function getRevisionToken_(ss, propKey, sheetName) {
   const props = PropertiesService.getScriptProperties();
   const rev = String(props.getProperty(propKey) || '1');
-  return rev + ':' + computeSheetSignature_(ss, sheetName);
+  return rev + ':' + computeSheetDigest_(ss, sheetName);
 }
 
 function bumpRevisionToken_(ss, propKey, sheetName) {
   const props = PropertiesService.getScriptProperties();
   const next = (parseInt(props.getProperty(propKey) || '1', 10) || 1) + 1;
   props.setProperty(propKey, String(next));
-  return next + ':' + computeSheetSignature_(ss, sheetName);
+  return next + ':' + computeSheetDigest_(ss, sheetName);
 }
 
 function checkOptimisticRevision_(ss, propKey, sheetName, clientRev, forceOverwrite) {
   if (forceOverwrite || !clientRev) return;
   const currentRev = getRevisionToken_(ss, propKey, sheetName);
   if (String(clientRev) !== String(currentRev)) {
-    throw new Error('REV_CONFLICT: 雲端「' + sheetName + '」已被其他視窗或速錄工具更新（本地版本 ' + clientRev + ' != 雲端 ' + currentRev + '），請先點「\uD83D\uDD04 同步」載入最新資料再存檔！');
+    throw new Error('REV_CONFLICT: 雲端「' + sheetName + '」已被其他視窗或速錄工具更新（本地版本 ' + clientRev + ' != 雲端 ' + currentRev + '），請先點「\u26A1」同步再存檔！');
   }
 }
 
@@ -139,34 +140,22 @@ function jsonOut_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
-// ============================================================================
-// 2. HTTP 入口（doGet 僅開放無敏 health；全部讀寫走 doPost）
-// ============================================================================
-
 function doGet(e) {
   const p = (e && e.parameter) ? e.parameter : {};
   const action = String(p.action || 'health').trim();
   if (action === 'health') {
     return jsonOut_({
-      ok: true,
-      version: CONFIG.VERSION,
-      schemaVersion: CONFIG.SCHEMA_VERSION,
-      tokenConfigured: Boolean(getStoredApiToken_()),
-      serverTime: new Date().toISOString()
+      ok: true, version: CONFIG.VERSION, schemaVersion: CONFIG.SCHEMA_VERSION,
+      tokenConfigured: Boolean(getStoredApiToken_()), serverTime: new Date().toISOString()
     });
   }
-  return jsonOut_({
-    ok: false,
-    error: 'V5.1 安全策略：為防止金鑰外洩至瀏覽器歷史紀錄，除 ?action=health 外一律禁止 GET 傳遞金鑰，請使用 POST JSON API。'
-  });
+  return jsonOut_({ ok: false, error: 'V5.2 安全策略：除 ?action=health 外一律禁止 GET，請使用 POST JSON API。' });
 }
 
 function doPost(e) {
   try {
     let body = {};
-    if (e && e.postData && e.postData.contents) {
-      body = JSON.parse(e.postData.contents);
-    }
+    if (e && e.postData && e.postData.contents) body = JSON.parse(e.postData.contents);
     const action = String(body.action || '').trim();
     const token = String(body.token || '').trim();
     const payload = body.payload || {};
@@ -180,16 +169,14 @@ function doPost(e) {
 function dispatchApiAction_(action, payload) {
   switch (action) {
     case 'ping':
-      return {
-        ok: true,
-        version: CONFIG.VERSION,
-        schemaVersion: CONFIG.SCHEMA_VERSION,
-        sheetName: SpreadsheetApp.getActiveSpreadsheet().getName(),
-        masterFileInfo: getMasterFileMeta_()
-      };
+      return { ok: true, version: CONFIG.VERSION, schemaVersion: CONFIG.SCHEMA_VERSION, sheetName: SpreadsheetApp.getActiveSpreadsheet().getName(), masterFileInfo: getMasterFileMeta_() };
     case 'bootstrap':
     case 'syncSheets':
       return apiLoadBootstrap_();
+    case 'checkSyncDigest':
+      return apiCheckSyncDigest_();
+    case 'syncHot':
+      return apiSyncHot_(payload.clientDigests || {});
     case 'getMasterChunk':
       return apiGetMasterChunk_(payload.chunkIndex, payload.chunkSize, payload.forceRaw);
     case 'saveRanch':
@@ -197,17 +184,25 @@ function dispatchApiAction_(action, payload) {
     case 'upsertRanchHorse':
       return apiUpsertRanchHorse_(payload.horse, payload.originalKey);
     case 'deleteRanchHorse':
-      return apiDeleteRanchHorse_(payload.nameJp, payload.birthYear);
+      return apiDeleteRanchHorse_(payload.nameJp, payload.birthYear, payload.alsoDeleteActive);
+    case 'updateRanchRegion':
+      return apiUpdateHorseRegion_(payload.nameJp, payload.birthYear, payload.region);
+    case 'renameHorseCascade':
+      return apiRenameHorseCascade_(payload);
     case 'saveSystems':
       return apiSaveSystems_(payload.systemsList);
     case 'addAncestor':
       return apiAddAncestor_(payload.ancestor);
     case 'saveParams':
       return apiSaveParams_(payload.breedingParams, payload.scheduleParams);
+    case 'saveBannedHorses':
+      return apiSaveBannedHorses_(payload.bannedList);
     case 'saveActive':
       return apiSaveActive_(payload.activeList, payload.syncHorse, payload.expectedRev, payload.force);
     case 'upsertActiveHorse':
       return apiUpsertActiveHorse_(payload.horse, payload.originalKey, payload.syncToRanch);
+    case 'deleteActiveHorse':
+      return apiDeleteActiveHorse_(payload.nameJp, payload.birthYear, payload.alsoDeleteRanch);
     case 'savePs5Templates':
       return apiSavePs5Templates_(payload.templatesList);
     case 'syncActiveByYear':
@@ -216,6 +211,12 @@ function dispatchApiAction_(action, payload) {
       return apiRetireActiveHorse_(payload.horse);
     case 'promoteFoal':
       return apiPromoteFoalToRanch_(payload.foal);
+    case 'upsertFoal':
+      return apiUpsertFoal_(payload.foal, payload.rowIndex);
+    case 'deleteFoal':
+      return apiDeleteFoal_(payload.rowIndex, payload.foal);
+    case 'purgeDiscardedFoals':
+      return apiPurgeDiscardedFoals_(payload.birthYear);
     case 'runRepair':
       return runV51MigrationAndRepair();
     case 'saveCustomCsv':
@@ -227,9 +228,36 @@ function dispatchApiAction_(action, payload) {
   }
 }
 
-// ============================================================================
-// 3. Drive 單一最新鏡像同步 (WP10_LIVE_CURRENT，走本人權限零 0GB 地雷)
-// ============================================================================
+function apiCheckSyncDigest_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  return {
+    ok: true, version: CONFIG.VERSION, digests: getHotDigests_(ss),
+    revisions: {
+      ranch: getRevisionToken_(ss, CONFIG.PROP_REV_RANCH, CONFIG.SHEET_RANCH),
+      active: getRevisionToken_(ss, CONFIG.PROP_REV_ACTIVE, CONFIG.SHEET_ACTIVE)
+    },
+    serverTime: new Date().toISOString()
+  };
+}
+
+function apiSyncHot_(clientDigests) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const cur = getHotDigests_(ss);
+  const changed = [];
+  const out = {
+    ok: true, version: CONFIG.VERSION, digests: cur,
+    revisions: {
+      ranch: getRevisionToken_(ss, CONFIG.PROP_REV_RANCH, CONFIG.SHEET_RANCH),
+      active: getRevisionToken_(ss, CONFIG.PROP_REV_ACTIVE, CONFIG.SHEET_ACTIVE)
+    },
+    changed: changed
+  };
+  if (!clientDigests || clientDigests.ranch !== cur.ranch) { out.ranch = readRanchSheet_(ss); changed.push('ranch'); }
+  if (!clientDigests || clientDigests.systems !== cur.systems) { out.systems = readSystemsSheet_(ss); changed.push('systems'); }
+  if (!clientDigests || clientDigests.active !== cur.active) { out.activeHorses = readActiveHorsesSheet_(ss); changed.push('active'); }
+  if (!clientDigests || clientDigests.foals !== cur.foals) { out.foals = readFoalsSheet_(ss); changed.push('foals'); }
+  return out;
+}
 
 function getParentFolder_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -239,20 +267,12 @@ function getParentFolder_() {
 }
 
 function getFileFolderName_(file) {
-  try {
-    const p = file.getParents();
-    return p.hasNext() ? p.next().getName() : 'My Drive';
-  } catch (e) {
-    return 'Unknown';
-  }
+  try { const p = file.getParents(); return p.hasNext() ? p.next().getName() : 'My Drive'; } catch (e) { return 'Unknown'; }
 }
 
 function getOrCreateSubFolder_(parent, name) {
   const it = parent.getFoldersByName(name);
-  if (it.hasNext()) {
-    const f = it.next();
-    if (!f.isTrashed()) return f;
-  }
+  if (it.hasNext()) { const f = it.next(); if (!f.isTrashed()) return f; }
   return parent.createFolder(name);
 }
 
@@ -264,60 +284,32 @@ function apiSyncDriveMirror_(payload) {
     const mirrorRoot = getOrCreateSubFolder_(base, CONFIG.MIRROR_FOLDER_NAME);
     const keepNames = new Set();
     let written = 0;
-
     files.forEach(function(item) {
       const safeName = String(item.name || '').replace(/[\\/:*?"<>|]/g, '_').trim();
       if (!safeName) return;
       keepNames.add(safeName);
       const content = String(item.content || '');
       const it = mirrorRoot.getFilesByName(safeName);
-      if (it.hasNext()) {
-        const f = it.next();
-        f.setContent(content);
-      } else {
-        mirrorRoot.createFile(safeName, content, MimeType.PLAIN_TEXT);
-      }
+      if (it.hasNext()) it.next().setContent(content);
+      else mirrorRoot.createFile(safeName, content, MimeType.PLAIN_TEXT);
       written++;
     });
-
     if (payload.pruneStale === true) {
       const allIt = mirrorRoot.getFiles();
-      while (allIt.hasNext()) {
-        const f = allIt.next();
-        if (!keepNames.has(f.getName())) f.setTrashed(true);
-      }
+      while (allIt.hasNext()) { const f = allIt.next(); if (!keepNames.has(f.getName())) f.setTrashed(true); }
     }
-
-    return {
-      ok: true,
-      folder: CONFIG.MIRROR_FOLDER_NAME,
-      written: written,
-      commit: String(payload.commit || ''),
-      syncedAt: new Date().toISOString()
-    };
+    return { ok: true, folder: CONFIG.MIRROR_FOLDER_NAME, written: written, commit: String(payload.commit || ''), syncedAt: new Date().toISOString() };
   });
 }
-
-// ============================================================================
-// 4. 三層智慧 Drive 尋檔、雙輪 CP1252+Latin1 亂碼根治器與主庫讀取
-// ============================================================================
 
 function resolveDriveFileSmart_(filename, propKey) {
   const props = PropertiesService.getScriptProperties();
   const folder = getParentFolder_();
   const sameIt = folder.getFilesByName(filename);
-  if (sameIt.hasNext()) {
-    const f = sameIt.next();
-    if (!f.isTrashed()) { if (propKey) props.setProperty(propKey, f.getId()); return f; }
-  }
+  if (sameIt.hasNext()) { const f = sameIt.next(); if (!f.isTrashed()) { if (propKey) props.setProperty(propKey, f.getId()); return f; } }
   if (propKey) {
     const cid = props.getProperty(propKey);
-    if (cid) {
-      try {
-        const cf = DriveApp.getFileById(cid);
-        if (cf && !cf.isTrashed() && cf.getName() === filename) return cf;
-      } catch (ignore) {}
-    }
+    if (cid) { try { const cf = DriveApp.getFileById(cid); if (cf && !cf.isTrashed() && cf.getName() === filename) return cf; } catch (ignore) {} }
   }
   const globalIt = DriveApp.getFilesByName(filename);
   let best = null, bestTime = 0;
@@ -357,9 +349,7 @@ function cleanMojibakeText_(s) {
         }
         const decoded = Utilities.newBlob(bytes).getDataAsString('UTF-8');
         return decoded.indexOf('\uFFFD') >= 0 ? seq : decoded;
-      } catch (e) {
-        return seq;
-      }
+      } catch (e) { return seq; }
     });
     if (next === txt) break;
     txt = next;
@@ -368,7 +358,9 @@ function cleanMojibakeText_(s) {
 }
 
 function normKey_(s) {
-  return s ? String(s).trim().toLowerCase().replace(/[\s\u3000.\-'’`·・()（）\[\]【】]/g, '') : '';
+  if (!s) return '';
+  const stripped = String(s).trim().replace(/[\(（]\s*(?:USA|GB|IRE|FR|JPN|JP|AUS|CAN|GER|ITY|NZ|ARG|BRZ|SAF|HK|UAE)\s*[\)）]/gi, '');
+  return stripped.toLowerCase().replace(/[\s\u3000.\-'’`·・()（）\[\]【】]/g, '');
 }
 
 function parseParamVal_(v) {
@@ -387,16 +379,12 @@ function getMasterFileMeta_() {
   if (!target) return null;
   const sizeBytes = target.getSize();
   return {
-    name: target.getName(),
-    isGzip: Boolean(gzFile),
-    hasRawFallback: Boolean(rawFile),
-    folderName: getFileFolderName_(target),
-    sizeBytes: sizeBytes,
+    name: target.getName(), isGzip: Boolean(gzFile), hasRawFallback: Boolean(rawFile),
+    folderName: getFileFolderName_(target), sizeBytes: sizeBytes,
     sizeMB: Number((sizeBytes / 1048576).toFixed(2)),
     updated: Utilities.formatDate(target.getLastUpdated(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss'),
     fingerprint: target.getId() + '_' + sizeBytes + '_' + target.getLastUpdated().getTime() + (gzFile ? '_gz' : '_raw'),
-    chunkSizeChars: CONFIG.CHUNK_SIZE_CHARS,
-    estChunks: Math.max(1, Math.ceil(sizeBytes / CONFIG.CHUNK_SIZE_CHARS))
+    chunkSizeChars: CONFIG.CHUNK_SIZE_CHARS, estChunks: Math.max(1, Math.ceil(sizeBytes / CONFIG.CHUNK_SIZE_CHARS))
   };
 }
 
@@ -404,31 +392,19 @@ function apiLoadBootstrap_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const metaFile = resolveDriveFileSmart_(CONFIG.META_JSON_NAME, CONFIG.PROP_META_ID);
   let metaObj = null;
-  if (metaFile) {
-    try {
-      metaObj = JSON.parse(cleanMojibakeText_(metaFile.getBlob().getDataAsString('UTF-8')));
-    } catch (ignore) {}
-  }
+  if (metaFile) { try { metaObj = JSON.parse(cleanMojibakeText_(metaFile.getBlob().getDataAsString('UTF-8'))); } catch (ignore) {} }
   return {
-    ok: true,
-    version: CONFIG.VERSION,
-    schemaVersion: CONFIG.SCHEMA_VERSION,
-    sheetName: ss.getName(),
+    ok: true, version: CONFIG.VERSION, schemaVersion: CONFIG.SCHEMA_VERSION, sheetName: ss.getName(),
+    digests: getHotDigests_(ss),
     revisions: {
       ranch: getRevisionToken_(ss, CONFIG.PROP_REV_RANCH, CONFIG.SHEET_RANCH),
       active: getRevisionToken_(ss, CONFIG.PROP_REV_ACTIVE, CONFIG.SHEET_ACTIVE)
     },
-    ranch: readRanchSheet_(ss),
-    systems: readSystemsSheet_(ss),
-    ancestors: readAncestorsSheet_(ss),
-    breedingParams: readBreedingParamsSheet_(ss),
-    activeHorses: readActiveHorsesSheet_(ss),
-    races: readRacesSheet_(ss),
-    ps5Templates: readPs5TemplatesSheet_(ss),
-    scheduleParams: readScheduleParamsSheet_(ss),
-    foals: readFoalsSheet_(ss),
-    meta: metaObj,
-    masterFileInfo: getMasterFileMeta_()
+    ranch: readRanchSheet_(ss), systems: readSystemsSheet_(ss), ancestors: readAncestorsSheet_(ss),
+    breedingParams: readBreedingParamsSheet_(ss), activeHorses: readActiveHorsesSheet_(ss),
+    races: readRacesSheet_(ss), ps5Templates: readPs5TemplatesSheet_(ss),
+    scheduleParams: readScheduleParamsSheet_(ss), foals: readFoalsSheet_(ss),
+    meta: metaObj, masterFileInfo: getMasterFileMeta_()
   };
 }
 
@@ -444,11 +420,7 @@ function apiGetMasterChunk_(chunkIndex, chunkSizeOverride, forceRaw) {
   const start = idx * cSize;
   const end = Math.min(totalChars, start + cSize);
   return {
-    ok: true,
-    isGzip: Boolean(gzFile),
-    chunkIndex: idx,
-    totalChunks: totalChunks,
-    totalChars: totalChars,
+    ok: true, isGzip: Boolean(gzFile), chunkIndex: idx, totalChunks: totalChunks, totalChars: totalChars,
     fingerprint: file.getId() + '_' + file.getSize() + '_' + file.getLastUpdated().getTime() + (gzFile ? '_gz' : '_raw'),
     data: start < totalChars ? raw.slice(start, end) : ''
   };
@@ -463,4 +435,102 @@ function loadMasterArrayServer_() {
     return JSON.parse(Utilities.ungzip(Utilities.newBlob(bytes, 'application/x-gzip')).getDataAsString('UTF-8'));
   }
   return [];
+}
+
+function apiUpdateHorseRegion_(nameJp, birthYear, region) {
+  const reg = (region === 'US' || region === 'EU') ? region : 'JP';
+  if (!nameJp) return { ok: false, error: '缺少馬名' };
+  return withDocLock_(function() {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sh01 = ss.getSheetByName(CONFIG.SHEET_RANCH);
+    const sh05 = ss.getSheetByName(CONFIG.SHEET_ACTIVE);
+    let hit01 = false, hit05 = false;
+    if (sh01) { const rIdx = findRowByNameYear_(sh01, nameJp, birthYear); if (rIdx >= 2) { sh01.getRange(rIdx, 39).setValue(reg); hit01 = true; } }
+    if (sh05) { const aIdx = findRowByNameYear_(sh05, nameJp, birthYear); if (aIdx >= 2) { sh05.getRange(aIdx, 6).setValue(reg); hit05 = true; } }
+    const revR = hit01 ? bumpRevisionToken_(ss, CONFIG.PROP_REV_RANCH, CONFIG.SHEET_RANCH) : null;
+    const revA = hit05 ? bumpRevisionToken_(ss, CONFIG.PROP_REV_ACTIVE, CONFIG.SHEET_ACTIVE) : null;
+    return { ok: true, region: reg, revRanch: revR, revActive: revA, digests: getHotDigests_(ss), ranch: hit01 ? readRanchSheet_(ss) : null, activeHorses: hit05 ? readActiveHorsesSheet_(ss) : null };
+  });
+}
+
+function apiSaveBannedHorses_(bannedList) {
+  return withDocLock_(function() {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sh08 = ss.getSheetByName(CONFIG.SHEET_SCHED_PARAMS) || ss.insertSheet(CONFIG.SHEET_SCHED_PARAMS);
+    const valStr = Array.isArray(bannedList) ? bannedList.filter(Boolean).join(',') : String(bannedList || '');
+    const lastR = sh08.getLastRow();
+    let hit = -1;
+    if (lastR >= 2) {
+      const keys = sh08.getRange(2, 2, lastR - 1, 1).getValues();
+      for (let i = 0; i < keys.length; i++) { if (String(keys[i][0] || '').trim() === 'BANNED_HISTORICAL_HORSES') { hit = i + 2; break; } }
+    }
+    if (hit >= 2) sh08.getRange(hit, 3).setValue(valStr);
+    else sh08.appendRow(['封殺防線', 'BANNED_HISTORICAL_HORSES', valStr, '已封殺史實馬清單（逗號分隔），前端圖譜遞迴屏蔽其所有後代退出選妃池']);
+    return { ok: true, scheduleParams: readScheduleParamsSheet_(ss) };
+  });
+}
+
+function apiUpsertFoal_(foal, rowIndex) {
+  if (!foal || (!foal.damRaw && !foal.sireRaw)) return { ok: false, error: '缺少雙親資料' };
+  return withDocLock_(function() {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sh = ss.getSheetByName(CONFIG.SHEET_FOALS);
+    if (!sh) return { ok: false, error: '找不到 09_幼駒觀察庫' };
+    const m = getFoalsColMap_(sh);
+    const cols = Math.max(10, sh.getLastColumn());
+    const targetRow = Number(rowIndex) || -1;
+    const fillRow = function(rowVals) {
+      if (m.cYear >= 0) rowVals[m.cYear] = Number(foal.birthYear) || 1972;
+      if (m.cDam >= 0) rowVals[m.cDam] = foal.damRaw || '';
+      if (m.cSire >= 0) rowVals[m.cSire] = foal.sireRaw || '';
+      if (m.cName >= 0) rowVals[m.cName] = foal.foalName || (foal.damRaw + '-' + String(foal.birthYear || 1972).slice(-2));
+      if (m.cSex >= 0) rowVals[m.cSex] = foal.sex || '牡';
+      if (m.cCoat >= 0) rowVals[m.cCoat] = foal.coat || '';
+      if (m.cVal >= 0) rowVals[m.cVal] = foal.valuationText || '';
+      if (m.cMarks >= 0) rowVals[m.cMarks] = foal.marksText || '';
+      if (m.cStatus >= 0) rowVals[m.cStatus] = foal.status || '觀察';
+      if (m.cNote >= 0) rowVals[m.cNote] = cleanMojibakeText_(foal.note || '');
+      return rowVals;
+    };
+    if (targetRow >= 2 && targetRow <= sh.getLastRow()) {
+      const rv = fillRow(sh.getRange(targetRow, 1, 1, cols).getValues()[0]);
+      sh.getRange(targetRow, 1, 1, cols).setValues([rv]);
+    } else {
+      sh.getRange(sh.getLastRow() + 1, 1, 1, cols).setValues([fillRow(new Array(cols).fill(''))]);
+    }
+    return { ok: true, digests: getHotDigests_(ss), foals: readFoalsSheet_(ss) };
+  });
+}
+
+function apiDeleteFoal_(rowIndex, foal) {
+  return withDocLock_(function() {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sh = ss.getSheetByName(CONFIG.SHEET_FOALS);
+    if (!sh || sh.getLastRow() < 2) return { ok: false, error: '09 幼駒庫無資料' };
+    let idx = Number(rowIndex) || -1;
+    if (idx < 2 || idx > sh.getLastRow()) {
+      const hit = readFoalsSheet_(ss).find(function(x) {
+        return foal && Number(x.birthYear) === Number(foal.birthYear) && normKey_(x.damRaw) === normKey_(foal.damRaw) && normKey_(x.sireRaw) === normKey_(foal.sireRaw);
+      });
+      if (hit) idx = hit.rowIndex;
+    }
+    if (idx < 2) return { ok: false, error: '找不到對應幼駒列' };
+    sh.deleteRow(idx);
+    return { ok: true, digests: getHotDigests_(ss), foals: readFoalsSheet_(ss) };
+  });
+}
+
+function apiPurgeDiscardedFoals_(birthYear) {
+  return withDocLock_(function() {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sh = ss.getSheetByName(CONFIG.SHEET_FOALS);
+    if (!sh || sh.getLastRow() < 2) return { ok: true, removed: 0, foals: [] };
+    const yr = Number(birthYear) || 0;
+    const toDel = readFoalsSheet_(ss).filter(function(f) {
+      const isDisc = String(f.status || '').indexOf('捨棄') >= 0 || String(f.status || '').toUpperCase().indexOf('SL') >= 0;
+      return isDisc && (!yr || Number(f.birthYear) === yr);
+    }).map(function(f) { return f.rowIndex; }).sort(function(a, b) { return b - a; });
+    toDel.forEach(function(rIdx) { sh.deleteRow(rIdx); });
+    return { ok: true, removed: toDel.length, digests: getHotDigests_(ss), foals: readFoalsSheet_(ss) };
+  });
 }

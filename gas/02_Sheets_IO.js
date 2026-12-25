@@ -1,9 +1,7 @@
 /**
- * WP10 2026 V5.1 微後端 — 檔案 2/3：02_Sheets_IO.js（01~09 分頁讀寫、單列原子 Upsert/Delete、樂觀鎖）
+ * WP10 2026 V5.2 微後端 — 檔案 2/3：02_Sheets_IO.js
+ * 職責：01~09 全分頁讀寫、單列原子 Upsert/Delete、退役轉 01、09 轉入 01
  */
-
-// 2. 01~09 分頁讀取與行序列化
-// ============================================================================
 
 function ranchObjToRow_(h) {
   return [
@@ -54,7 +52,6 @@ function writeRanchSheetUnlocked_(ss, ranchList) {
   const colCnt = RANCH_HEADERS_V51.length;
   sh.getRange(1, 1, 1, colCnt).setValues([RANCH_HEADERS_V51]);
   const lastRow = sh.getLastRow();
-  // 嚴格只清已知 41 欄，絕不破壞使用者額外新增的第 42+ 欄
   if (lastRow >= 2) sh.getRange(2, 1, lastRow - 1, colCnt).clearContent();
   if (Array.isArray(ranchList) && ranchList.length > 0) {
     sh.getRange(2, 1, ranchList.length, colCnt).setValues(ranchList.map(ranchObjToRow_));
@@ -112,9 +109,7 @@ function writeActiveHorsesUnlocked_(ss, list) {
   sh.getRange(1, 1, 1, colCnt).setValues([ACTIVE_HEADERS_V51]);
   const lastRow = sh.getLastRow();
   if (lastRow >= 2) sh.getRange(2, 1, lastRow - 1, colCnt).clearContent();
-  if (Array.isArray(list) && list.length > 0) {
-    sh.getRange(2, 1, list.length, colCnt).setValues(list.map(activeObjToRow_));
-  }
+  if (Array.isArray(list) && list.length > 0) sh.getRange(2, 1, list.length, colCnt).setValues(list.map(activeObjToRow_));
   return (list || []).length;
 }
 
@@ -184,8 +179,7 @@ function readBreedingParamsSheet_(ss) {
   return vals.filter(function(r) { return String(r[1] || '').trim() !== ''; }).map(function(r) {
     return {
       category: String(r[0] || '').trim(), key: String(r[1] || '').trim(), label: String(r[2] || '').trim(),
-      presetA: parseParamVal_(r[3]), presetB: parseParamVal_(r[4]), presetC: parseParamVal_(r[5]),
-      desc: String(r[6] || '').trim()
+      presetA: parseParamVal_(r[3]), presetB: parseParamVal_(r[4]), presetC: parseParamVal_(r[5]), desc: String(r[6] || '').trim()
     };
   });
 }
@@ -210,8 +204,7 @@ function readRacesSheet_(ss) {
       distance: parseInt(r[6], 10) || 1600, ageStr: String(r[7] || '3上').trim(), countryName: String(r[8] || '日本').trim(),
       region: String(r[9] || 'JP').trim(), series: String(r[10] || '').trim(), eligible3C: String(r[11] || '無').trim() === '是(+4)',
       virtualSeries: String(r[12] || '').trim(), tendency: String(r[13] || '').trim(),
-      prize: parseInt(r[14], 10) || 0, hasTrait: (r[15] === true || String(r[15] || '').toUpperCase() === 'TRUE'),
-      difficulty: parseInt(r[16], 10) || 3
+      prize: parseInt(r[14], 10) || 0, hasTrait: (r[15] === true || String(r[15] || '').toUpperCase() === 'TRUE'), difficulty: parseInt(r[16], 10) || 3
     };
   });
 }
@@ -225,43 +218,46 @@ function readPs5TemplatesSheet_(ss) {
       id: String(r[0] || '').trim(), name: cleanMojibakeText_(r[1]), age: String(r[2] || '').trim(),
       sex: String(r[3] || '不限').trim(), track: String(r[4] || '芝').trim(), distRange: String(r[5] || '').trim(),
       region: String(r[6] || 'JP').trim(), role: cleanMojibakeText_(r[7]),
-      races: String(r[8] || '').split('|').map(function(x) { return x.trim(); }).filter(Boolean),
-      note: cleanMojibakeText_(r[9])
+      races: String(r[8] || '').split('|').map(function(x) { return x.trim(); }).filter(Boolean), note: cleanMojibakeText_(r[9])
     };
   });
+}
+
+function getFoalsColMap_(sh) {
+  const hdrs = sh.getRange(1, 1, 1, Math.max(1, sh.getLastColumn())).getValues()[0].map(function(h) { return String(h || '').trim(); });
+  const fc = function(keys) {
+    for (let i = 0; i < hdrs.length; i++) for (let k = 0; k < keys.length; k++) if (hdrs[i].indexOf(keys[k]) >= 0) return i;
+    return -1;
+  };
+  return {
+    hdrs: hdrs,
+    cYear: fc(['產年', '生年']), cDam: fc(['母馬', '繁殖']), cSire: fc(['種牡馬', '父馬']), cName: fc(['幼駒名', '馬名']),
+    cSex: fc(['性別']), cCoat: fc(['毛色']), cVal: fc(['評價額', '金額']), cMarks: fc(['◎數', '印數', '河童', '印']),
+    cNote: fc(['牧場長', '評語', '註解', '備註']), cStatus: fc(['狀態', '定案', '判定'])
+  };
 }
 
 function readFoalsSheet_(ss) {
   const sh = ss.getSheetByName(CONFIG.SHEET_FOALS);
   if (!sh || sh.getLastRow() < 2) return [];
   const all = sh.getRange(1, 1, sh.getLastRow(), Math.max(1, sh.getLastColumn())).getValues();
-  const hdrs = all[0].map(function(h) { return String(h || '').trim(); });
-  const fc = function(keys) {
-    for (let i = 0; i < hdrs.length; i++) for (let k = 0; k < keys.length; k++) if (hdrs[i].indexOf(keys[k]) >= 0) return i;
-    return -1;
-  };
-  const cYear = fc(['產年', '生年']), cDam = fc(['母馬', '繁殖']), cSire = fc(['種牡馬', '父馬']), cName = fc(['幼駒名', '馬名']);
-  const cSex = fc(['性別']), cCoat = fc(['毛色']), cVal = fc(['評價額', '金額']), cMarks = fc(['◎數', '印數', '河童', '印']);
-  const cNote = fc(['牧場長', '評語', '註解', '備註']), cStatus = fc(['狀態', '定案', '判定']);
+  const m = getFoalsColMap_(sh);
   const out = [];
   for (let r = 1; r < all.length; r++) {
     const row = all[r];
     const g = function(ci) { return (ci >= 0 && ci < row.length && row[ci] !== null && row[ci] !== undefined) ? String(row[ci]).trim() : ''; };
-    const dam = g(cDam), sire = g(cSire);
+    const dam = g(m.cDam), sire = g(m.cSire);
     if (!dam && !sire) continue;
+    const yr = parseInt(g(m.cYear), 10) || 1972;
     out.push({
-      rowIndex: r + 1, birthYear: parseInt(g(cYear), 10) || 1972, damRaw: dam, sireRaw: sire,
-      foalName: g(cName) || (dam + 'の' + (g(cYear) || '')),
-      sex: g(cSex).indexOf('牝') >= 0 ? '牝' : '牡', coat: g(cCoat),
-      valuationText: g(cVal), marksText: g(cMarks), status: cleanMojibakeText_(g(cStatus)), note: cleanMojibakeText_(g(cNote))
+      rowIndex: r + 1, birthYear: yr, damRaw: dam, sireRaw: sire,
+      foalName: g(m.cName) || (dam + '-' + String(yr).slice(-2)),
+      sex: g(m.cSex).indexOf('牝') >= 0 ? '牝' : '牡', coat: g(m.cCoat),
+      valuationText: g(m.cVal), marksText: g(m.cMarks), status: cleanMojibakeText_(g(m.cStatus)), note: cleanMojibakeText_(g(m.cNote))
     });
   }
   return out;
 }
-
-// ============================================================================
-// 3. 單列原子 Upsert / Delete ＋ 帶 Revision 樂觀鎖之批次寫入 API
-// ============================================================================
 
 function findRowByNameYear_(sh, nameJp, birthYear) {
   const lastRow = sh.getLastRow();
@@ -284,17 +280,14 @@ function apiUpsertRanchHorse_(horse, originalKey) {
     const searchYear = (originalKey && originalKey.birthYear) ? originalKey.birthYear : horse.birthYear;
     const rowIdx = findRowByNameYear_(sh, searchName, searchYear);
     const rowData = ranchObjToRow_(horse);
-    if (rowIdx >= 2) {
-      sh.getRange(rowIdx, 1, 1, RANCH_HEADERS_V51.length).setValues([rowData]);
-    } else {
-      sh.getRange(sh.getLastRow() + 1, 1, 1, RANCH_HEADERS_V51.length).setValues([rowData]);
-    }
+    if (rowIdx >= 2) sh.getRange(rowIdx, 1, 1, RANCH_HEADERS_V51.length).setValues([rowData]);
+    else sh.getRange(sh.getLastRow() + 1, 1, 1, RANCH_HEADERS_V51.length).setValues([rowData]);
     const rev = bumpRevisionToken_(ss, CONFIG.PROP_REV_RANCH, CONFIG.SHEET_RANCH);
-    return { ok: true, mode: rowIdx >= 2 ? 'update' : 'insert', rev: rev, ranch: readRanchSheet_(ss) };
+    return { ok: true, mode: rowIdx >= 2 ? 'update' : 'insert', rev: rev, digests: getHotDigests_(ss), ranch: readRanchSheet_(ss) };
   });
 }
 
-function apiDeleteRanchHorse_(nameJp, birthYear) {
+function apiDeleteRanchHorse_(nameJp, birthYear, alsoDeleteActive) {
   if (!nameJp) return { ok: false, error: '缺少刪除目標馬名' };
   return withDocLock_(function() {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -303,8 +296,18 @@ function apiDeleteRanchHorse_(nameJp, birthYear) {
     const rowIdx = findRowByNameYear_(sh, nameJp, birthYear);
     if (rowIdx < 2) return { ok: false, error: '找不到該馬匹列：' + nameJp };
     sh.deleteRow(rowIdx);
-    const rev = bumpRevisionToken_(ss, CONFIG.PROP_REV_RANCH, CONFIG.SHEET_RANCH);
-    return { ok: true, rev: rev, ranch: readRanchSheet_(ss) };
+    const revR = bumpRevisionToken_(ss, CONFIG.PROP_REV_RANCH, CONFIG.SHEET_RANCH);
+    let actOut = null, revA = null;
+    if (alsoDeleteActive) {
+      const sh05 = ss.getSheetByName(CONFIG.SHEET_ACTIVE);
+      const aIdx = sh05 ? findRowByNameYear_(sh05, nameJp, birthYear) : -1;
+      if (aIdx >= 2) {
+        sh05.deleteRow(aIdx);
+        revA = bumpRevisionToken_(ss, CONFIG.PROP_REV_ACTIVE, CONFIG.SHEET_ACTIVE);
+        actOut = readActiveHorsesSheet_(ss);
+      }
+    }
+    return { ok: true, rev: revR, revActive: revA, digests: getHotDigests_(ss), ranch: readRanchSheet_(ss), activeHorses: actOut };
   });
 }
 
@@ -314,7 +317,7 @@ function apiSaveRanch_(list, expectedRev, force) {
     checkOptimisticRevision_(ss, CONFIG.PROP_REV_RANCH, CONFIG.SHEET_RANCH, expectedRev, force);
     const count = writeRanchSheetUnlocked_(ss, list);
     const rev = bumpRevisionToken_(ss, CONFIG.PROP_REV_RANCH, CONFIG.SHEET_RANCH);
-    return { ok: true, count: count, rev: rev };
+    return { ok: true, count: count, rev: rev, digests: getHotDigests_(ss) };
   });
 }
 
@@ -336,8 +339,7 @@ function apiUpsertActiveHorse_(horse, originalKey, syncToRanch) {
       const sh01 = ss.getSheetByName(CONFIG.SHEET_RANCH);
       const rIdx = sh01 ? findRowByNameYear_(sh01, horse.nameJp, horse.birthYear) : -1;
       if (rIdx >= 2) {
-        const ranch = readRanchSheet_(ss);
-        const target = ranch.find(function(r) { return normKey_(r.nameJp) === normKey_(horse.nameJp) && Number(r.birthYear) === Number(horse.birthYear); });
+        const target = readRanchSheet_(ss).find(function(r) { return normKey_(r.nameJp) === normKey_(horse.nameJp) && Number(r.birthYear) === Number(horse.birthYear); });
         if (target) {
           ['speedGrade', 'shunpatsu', 'konjo', 'power', 'junan', 'seishin', 'kashikosa', 'kenko', 'turf', 'dirt', 'growth', 'uniqueTrait'].forEach(function(k) {
             const rk = k === 'speedGrade' ? 'spGrade' : k;
@@ -355,7 +357,27 @@ function apiUpsertActiveHorse_(horse, originalKey, syncToRanch) {
         }
       }
     }
-    return { ok: true, revActive: revA, revRanch: revR, activeHorses: readActiveHorsesSheet_(ss), ranch: ranchOut };
+    return { ok: true, revActive: revA, revRanch: revR, digests: getHotDigests_(ss), activeHorses: readActiveHorsesSheet_(ss), ranch: ranchOut };
+  });
+}
+
+function apiDeleteActiveHorse_(nameJp, birthYear, alsoDeleteRanch) {
+  if (!nameJp) return { ok: false, error: '缺少現役馬名' };
+  return withDocLock_(function() {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sh05 = ss.getSheetByName(CONFIG.SHEET_ACTIVE);
+    if (!sh05) return { ok: false, error: '找不到 05 現役表' };
+    const aIdx = findRowByNameYear_(sh05, nameJp, birthYear);
+    if (aIdx < 2) return { ok: false, error: '05 表找不到：' + nameJp };
+    sh05.deleteRow(aIdx);
+    const revA = bumpRevisionToken_(ss, CONFIG.PROP_REV_ACTIVE, CONFIG.SHEET_ACTIVE);
+    let ranchOut = null, revR = null;
+    if (alsoDeleteRanch) {
+      const sh01 = ss.getSheetByName(CONFIG.SHEET_RANCH);
+      const rIdx = sh01 ? findRowByNameYear_(sh01, nameJp, birthYear) : -1;
+      if (rIdx >= 2) { sh01.deleteRow(rIdx); revR = bumpRevisionToken_(ss, CONFIG.PROP_REV_RANCH, CONFIG.SHEET_RANCH); ranchOut = readRanchSheet_(ss); }
+    }
+    return { ok: true, revActive: revA, revRanch: revR, digests: getHotDigests_(ss), activeHorses: readActiveHorsesSheet_(ss), ranch: ranchOut };
   });
 }
 
@@ -365,35 +387,14 @@ function apiSaveActive_(activeList, syncHorse, expectedRev, force) {
     checkOptimisticRevision_(ss, CONFIG.PROP_REV_ACTIVE, CONFIG.SHEET_ACTIVE, expectedRev, force);
     const count = writeActiveHorsesUnlocked_(ss, activeList);
     const revA = bumpRevisionToken_(ss, CONFIG.PROP_REV_ACTIVE, CONFIG.SHEET_ACTIVE);
-    let ranchOut = null, revR = null;
-    if (syncHorse && syncHorse.nameJp) {
-      const sh01 = ss.getSheetByName(CONFIG.SHEET_RANCH);
-      const rIdx = sh01 ? findRowByNameYear_(sh01, syncHorse.nameJp, syncHorse.birthYear) : -1;
-      if (rIdx >= 2) {
-        const ranch = readRanchSheet_(ss);
-        const t = ranch.find(function(r) { return normKey_(r.nameJp) === normKey_(syncHorse.nameJp) && Number(r.birthYear) === Number(syncHorse.birthYear); });
-        if (t) {
-          ['speedGrade', 'shunpatsu', 'konjo', 'power', 'junan', 'seishin', 'kashikosa', 'kenko', 'turf', 'dirt', 'growth', 'uniqueTrait'].forEach(function(k) {
-            const rk = k === 'speedGrade' ? 'spGrade' : k;
-            if (syncHorse[k]) t[rk] = syncHorse[k];
-          });
-          if (Number(syncHorse.minDist) > 0) t.minDist = Number(syncHorse.minDist);
-          if (Number(syncHorse.maxDist) > 0) t.maxDist = Number(syncHorse.maxDist);
-          if (syncHorse.origin) t.region = syncHorse.origin;
-          sh01.getRange(rIdx, 1, 1, RANCH_HEADERS_V51.length).setValues([ranchObjToRow_(t)]);
-          revR = bumpRevisionToken_(ss, CONFIG.PROP_REV_RANCH, CONFIG.SHEET_RANCH);
-          ranchOut = readRanchSheet_(ss);
-        }
-      }
-    }
-    return { ok: true, count: count, revActive: revA, revRanch: revR, ranch: ranchOut };
+    return { ok: true, count: count, revActive: revA, digests: getHotDigests_(ss) };
   });
 }
 
 function apiSaveSystems_(list) {
   return withDocLock_(function() {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
-    return { ok: true, count: writeSystemsSheetUnlocked_(ss, list) };
+    return { ok: true, count: writeSystemsSheetUnlocked_(ss, list), digests: getHotDigests_(ss) };
   });
 }
 
@@ -429,7 +430,7 @@ function apiSaveParams_(breedingParams, scheduleParams) {
       sh08.getRange(1, 1, rows08.length, 4).setValues(rows08);
       sh08.setFrozenRows(1);
     }
-    return { ok: true };
+    return { ok: true, scheduleParams: readScheduleParamsSheet_(ss) };
   });
 }
 
@@ -460,15 +461,15 @@ function apiSavePs5Templates_(list) {
 
 function apiPromoteFoalToRanch_(foal) {
   if (!foal || (!foal.damRaw && !foal.foalName)) return { ok: false, error: '缺少幼駒資料' };
-  const name = String(foal.foalName || (foal.damRaw + 'の' + foal.birthYear)).trim();
   const yr = Number(foal.birthYear) || 1972;
+  const name = String(foal.foalName || (foal.damRaw + '-' + String(yr).slice(-2))).trim();
   return apiUpsertRanchHorse_({
     nameJp: name, birthYear: yr, sex: foal.sex === '牝' ? '牝' : '牡', sireRaw: foal.sireRaw || '', damRaw: foal.damRaw || '',
     subOutput: 0, shun: 0, ji: 0, sho: 0, factorsRaw: '',
     valuationWan: parseInt(String(foal.valuationText || '').replace(/[^\d]/g, ''), 10) || 0,
     rivalBonus: '無', g1Offspring: 0, trackedOffspringSummary: '',
     note: '09幼駒庫轉入' + (foal.marksText ? ('｜印:' + foal.marksText) : '') + (foal.note ? ('｜' + foal.note) : ''),
-    ranchStatus: '幼駒', editLocation: '自家架空', hasTripleCrown: false, region: 'JP', coat: foal.coat || ''
+    ranchStatus: '幼駒', editLocation: '自家架空', hasTripleCrown: false, region: foal.region || 'JP', coat: foal.coat || ''
   }, null);
 }
 
@@ -478,8 +479,7 @@ function apiRetireActiveHorse_(h) {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sh01 = ss.getSheetByName(CONFIG.SHEET_RANCH);
     const rIdx = findRowByNameYear_(sh01, h.nameJp, h.birthYear);
-    const ranch = readRanchSheet_(ss);
-    const base = ranch.find(function(r) { return normKey_(r.nameJp) === normKey_(h.nameJp) && Number(r.birthYear) === Number(h.birthYear); }) || {};
+    const base = readRanchSheet_(ss).find(function(r) { return normKey_(r.nameJp) === normKey_(h.nameJp) && Number(r.birthYear) === Number(h.birthYear); }) || {};
     const merged = Object.assign({}, base, {
       nameJp: h.nameJp, birthYear: Number(h.birthYear) || 1972, sex: h.sex || base.sex || '牡',
       sireRaw: h.sireRaw || base.sireRaw || '', ranchStatus: '在籍中',
@@ -497,16 +497,10 @@ function apiRetireActiveHorse_(h) {
     if (rIdx >= 2) sh01.getRange(rIdx, 1, 1, RANCH_HEADERS_V51.length).setValues([ranchObjToRow_(merged)]);
     else sh01.getRange(sh01.getLastRow() + 1, 1, 1, RANCH_HEADERS_V51.length).setValues([ranchObjToRow_(merged)]);
     const revR = bumpRevisionToken_(ss, CONFIG.PROP_REV_RANCH, CONFIG.SHEET_RANCH);
-
     const sh05 = ss.getSheetByName(CONFIG.SHEET_ACTIVE);
     const aIdx = findRowByNameYear_(sh05, h.nameJp, h.birthYear);
-    if (aIdx >= 2) {
-      sh05.getRange(aIdx, 23).setValue('\uD83C\uDF93已退役');
-      sh05.getRange(aIdx, 27).setValue(true);
-    }
+    if (aIdx >= 2) { sh05.getRange(aIdx, 23).setValue('\uD83C\uDF93已退役'); sh05.getRange(aIdx, 27).setValue(true); }
     const revA = bumpRevisionToken_(ss, CONFIG.PROP_REV_ACTIVE, CONFIG.SHEET_ACTIVE);
-    return { ok: true, revRanch: revR, revActive: revA, ranch: readRanchSheet_(ss), activeHorses: readActiveHorsesSheet_(ss) };
+    return { ok: true, revRanch: revR, revActive: revA, digests: getHotDigests_(ss), ranch: readRanchSheet_(ss), activeHorses: readActiveHorsesSheet_(ss) };
   });
 }
-
-// ============================================================================
