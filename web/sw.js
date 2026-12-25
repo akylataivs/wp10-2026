@@ -1,7 +1,7 @@
-const CACHE_NAME = 'wp10-v52-__BUILD_HASH__';
+const CACHE_NAME = 'wp10-v521-__BUILD_HASH__';
 const SHELL_ASSETS = [
   './', './index.html', './manifest.json', './css/app.css',
-  './js/api.js', './js/engine_graph.js', './js/engine_breeding.js', './js/engine_schedule.js',
+  './js/api.js', './js/engine_dict.js', './js/engine_graph.js', './js/engine_breeding.js', './js/engine_schedule.js',
   './js/ui_commander.js', './js/ui_my_ranch.js', './js/ui_ranch.js', './js/ui_ranch_modal.js',
   './js/ui_encyclopedia.js', './js/ui_schedule.js', './js/ui_schedule_modal.js', './js/ui_admin.js'
 ];

@@ -17,7 +17,7 @@ const LANG_ORDER = ['ps5', 'bilingual', 'jp'];
 const LANG_LABELS = { ps5: '🌐 實機', bilingual: '🔤 雙語', jp: '🇯🇵 日文' };
 
 export const APP = {
-  version: 'V5.2.0 PWA',
+  version: 'V5.2.1 PWA',
   schemaVersion: 52,
   gameYear: Number(lsGet('wp10_v5_year', '1976')),
   editWindow: lsGet('wp10_v5_win', ''),
