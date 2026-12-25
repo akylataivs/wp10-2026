@@ -1,4 +1,4 @@
-name: WP10 V5.1 QA, Golden Tests & Deploy GitHub Pages
+name: WP10 V5.3.1 QA, Golden Tests & Deploy GitHub Pages
 
 on:
   push:
@@ -45,7 +45,7 @@ jobs:
           print("STATIC QA PASSED!")
           PY
 
-      - name: Run 21-Group Golden Regression Test Suite (Node.js)
+      - name: Run 50-Group Golden Regression Test Suite (Node.js)
         run: |
           if [ ! -f "tests/golden_test.mjs" ]; then
             echo "ERROR: 找不到 tests/golden_test.mjs！請確認已將 tests/ 資料夾上傳至倉庫根目錄（勿包在子資料夾內）。"

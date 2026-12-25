@@ -1,9 +1,9 @@
-name: WP10 V5.3 Auto-Deploy GAS (clasp) & Sync Drive Mirror
+name: WP10 V5.3.1 Auto-Deploy GAS (clasp) & Sync Drive Mirror
 
 on:
   push:
     branches: ["main"]
-    paths: ["gas/**", "web/**", "tests/**", ".github/workflows/deploy_gas_clasp.yml"]
+    paths: ["gas/**", "web/**", "tests/**", ".github/workflows/*.yml"]
   workflow_dispatch:
 
 jobs:
@@ -48,7 +48,7 @@ jobs:
         run: |
           clasp push --force
           if [ -n "$GAS_DEPLOYMENT_ID" ]; then
-            clasp deploy --deploymentId "$GAS_DEPLOYMENT_ID" --description "V5.3 CI ${GITHUB_SHA::8}"
+            clasp deploy --deploymentId "$GAS_DEPLOYMENT_ID" --description "V5.3.1 CI ${GITHUB_SHA::8}"
           else
             echo "WARNING: GAS_DEPLOYMENT_ID not set; pushed code only without changing /exec deployment."
           fi

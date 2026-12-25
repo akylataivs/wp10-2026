@@ -1,4 +1,4 @@
-name: WP10 V5.1 Monthly OAuth Keepalive & Drive Mirror Sync
+name: WP10 V5.3.1 Monthly OAuth Keepalive & Drive Mirror Sync
 
 on:
   schedule:
@@ -13,6 +13,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+
       - name: Keep clasp OAuth refresh_token active
         continue-on-error: true
         env:
@@ -24,6 +25,7 @@ jobs:
           printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
           printf '{"scriptId":"%s","rootDir":"."}\n' "$GAS_SCRIPT_ID" > gas/.clasp.json
           cd gas && clasp status | head -n 20
+
       - name: Sync WP10_LIVE_CURRENT Mirror to Drive
         continue-on-error: true
         env:
@@ -34,7 +36,14 @@ jobs:
           python3 - <<'PY'
           import os, json, glob, urllib.request
           files = []
-          for pat in ["gas/*.js", "gas/appsscript.json", "web/index.html", "web/sw.js", "web/manifest.json", "web/css/*.css", "web/js/*.js", "tests/golden_test.mjs"]:
+          patterns = [
+              "gas/*.js", "gas/appsscript.json",
+              "web/index.html", "web/sw.js", "web/manifest.json",
+              "web/css/*.css", "web/js/*.js",
+              "tests/golden_test.mjs",
+              ".github/workflows/*.yml"
+          ]
+          for pat in patterns:
               for p in sorted(glob.glob(pat)):
                   flat = p.replace("/", "__")
                   if flat.endswith((".json", ".yml")): flat += ".txt"
