@@ -1,18 +1,19 @@
-SHA-256 CHECKSUMS — WP10 2026 V5.2 Full-Stack Upgrade
+SHA-256 CHECKSUMS — WP10 2026 V5.2.1 Full-Stack Upgrade
 ================================================================
-b7457eb30c9aba3a415aaa9c40e1a980ed61f729e19544e5828eabbe9be351cb  README.txt
-7ce199322b9e555580a8d324ec061f35e03c12a04dcbda253b280b697e4c0685  gas/01_API_Auth_Lock.js
+bed697c2bbbfa2391fc56979da28231ca39a1ebaed8a5d93d6d2840f11a339c4  README.txt
+65bbf9a1950a96fec25b81f04304f1cbc540d7c50c319e0051dd5b64ea888a61  gas/01_API_Auth_Lock.js
 293f68f40b464acd06604757328b086b2b4e1c6d0ab3d4963f5e4e063f2e8130  gas/02_Sheets_IO.js
 60ebfd47dc6be8bba98d5eb9d4e892970dc7965867aa4b34dece8345c26286bd  gas/03_Sync_Repair_Menu.js
 27b110a62310b65080d256d1b7ce21c51fabd7ea9ac6ef5756ea5cba2aea6762  gas/appsscript.json
 27b110a62310b65080d256d1b7ce21c51fabd7ea9ac6ef5756ea5cba2aea6762  gas/appsscript.json.txt
-5189cb00195bfb048cfd4d8c2960547a7fc4de46b373f966bede5b8913acaa33  package.json
-589afe1a07ad1fcdd46c62809a8d4b38ee0216752356e1705f6030914c7446d5  tests/golden_test.mjs
+5a9f4ec312aea7f8263fa5fd25e124002e5b3fc69240bd681be4f3526f2eba53  package.json
+94fb27a07d2ce54d02d67dcf69c1e3e88b5506b2ac6f48672bd2d9062f64ca31  tests/golden_test.mjs
 06980a1855e7484d9ea3425a040034be867f045067bf93008fca4726563d1b44  web/css/app.css
-0e42be88dfff01d8a0f94482df6ba58e8cfa0b4127ae3dc8ffc78a735580e61d  web/index.html
-aa67f1ffc8ae77613e12ecafd080300be6f918432c917b47ce1092643c8c6b85  web/js/api.js
+fca71c7f0c73a4f2fcedfb3f36a7bc8c3a7b089d79c394f9a65d5387a3647189  web/index.html
+780190556472d427660785a8974827b4b528c8e97e9e09bca6cfc6c7190f0970  web/js/api.js
 dd0d9523ffe4f89bd33fdbf28421c9a075890c84f8b63be3719fbd9469dfb59f  web/js/engine_breeding.js
-0a1e18e43d4570f2cc4d80673b80c156fc334c6c0acec6922a03ea94566a9bf5  web/js/engine_graph.js
+7dceaab1384cc35faa82e33d7a638478ed20ed97adc41f8c5e58938362b7e644  web/js/engine_dict.js
+4b9f0376108253a5b7340327d9a6dd1cb0d9058c6c34a0776d583c1099018bce  web/js/engine_graph.js
 141ae32ae8b367db4098a4e78fa559c0b3e7fcf64dc1bbf0035c12083b7916e0  web/js/engine_schedule.js
 1e949854d1b49d969d3d1904b3d7cfcddaa4570611a4d9d55b255419b3dcaa34  web/js/ui_admin.js
 2948a5270f27cd20e5bb5db79dfd861b1c23e7210472140366063cc4fe639d90  web/js/ui_commander.js
@@ -24,4 +25,4 @@ d12434dfce4e31edc253436d7bafd14d6eb188b78a728b12d51afb6453dc0b88  web/js/ui_sche
 9d8508841f54e4b75adbd587a7951fe4481df7a7b5fcd537da41ea3512922dbc  web/js/ui_schedule_modal.js
 73de8e550d004b93cb27c6289842903871541fc164759d0ebdbb75c6898e4bbe  web/manifest.json
 73de8e550d004b93cb27c6289842903871541fc164759d0ebdbb75c6898e4bbe  web/manifest.json.txt
-7f23684ba0cb48a1d410e215f99fd31834c02bff7900b621cc6e0c6244b217d1  web/sw.js
+ff809d70af6357cde0f8ddd9e8bfedbf3b59e9359dc45ba77dce95ad07855915  web/sw.js

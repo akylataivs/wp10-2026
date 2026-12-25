@@ -1,5 +1,5 @@
 ================================================================================
-WP10 2026 戰情與配種指揮官 V5.2 全棧升級包 (WP10_2026_V5_2_FullStack_Upgrade.zip)
+WP10 2026 戰情與配種指揮官 V5.2.1 全棧升級包 (WP10_2026_V5_2_1_FullStack_Upgrade.zip)
 ================================================================================
 
 【V5.2 核心升級摘要】
@@ -29,3 +29,7 @@ WP10 2026 戰情與配種指揮官 V5.2 全棧升級包 (WP10_2026_V5_2_FullStac
 3. git add . && git commit -m "feat: upgrade WP10 2026 to V5.2" && git push origin main。
 4. 等待 GitHub Actions 通過 34/34 黃金回歸測試、自動 clasp push 更新固定 GAS 部署與 GitHub Pages 上線。
 5. 回到試算表點選單「🏇 WP10 PWA V5.2 ➔ 🚀 V5.2 一鍵修補與主庫補全」（自動補齊 08 表三洲上限/冠名/封殺參數，並把 01 表既有的 SP=79 空白六角補齊為 S+），再重開 PWA 即可享受 V5.2！
+
+【V5.2.1 熱修說明】
+- 將 web/js/engine_graph.js (原 41,386 B) 拆分為 engine_dict.js (14.4 KB) ＋ engine_graph.js (26.2 KB) 並完整 re-export，全站 13 支 web/js/*.js 嚴守 <= 38,912 B (38 KB) CI 紅線。
+- 同步更新 index.html、sw.js 與 tests/golden_test.mjs (D-02 納入所有 web/js/*.js <= 38,912 B 自動守門)。
