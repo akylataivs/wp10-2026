@@ -1,6 +1,6 @@
 /**
- * WP10 2026 V5.3.1 — Pure Zero-DOM Engine 1/3：engine_graph.js
- * 18 層血統圖譜（01牧場繼承主庫ped2/ped3、次世代不斷鍊、雙向英日別名、ped3反掛父馬防UNK_）、
+ * WP10 2026 V5.3.2 — Pure Zero-DOM Engine 1/3：engine_graph.js
+ * 18 層血統圖譜（自動偵測主庫載入防空快取鎖死、01牧場繼承主庫ped2/ped3、次世代不斷鍊、雙向英日別名、ped3反掛父馬防UNK_）、
  * 4 大稀有毛色 ＋ 真疾風黑毛組 ＋ 全 10 色毛色徽章渲染、封殺遞迴屏蔽、始祖世代、命名助手、3/4 代血統樹
  * （靜態字典與無狀態輔助已解耦至 engine_dict.js 並於此完整 re-export，確保單檔 <= 38 KB）
  */
@@ -121,8 +121,21 @@ export function evaluateCoatBreeding(sireCoat, damCoat, ctx = APP, sireObj = nul
 }
 
 let _graphCache = null;
+let _graphSig = null;
 let _bannedCache = null;
-export function invalidateGraph() { _graphCache = null; _bannedCache = null; }
+let _bannedSig = null;
+export function invalidateGraph() { _graphCache = null; _graphSig = null; _bannedCache = null; _bannedSig = null; }
+
+function makeGraphSig(ctx) {
+  const m = ctx.master || [], r = ctx.ranch || [], s = ctx.systems || [], a = ctx.ancestors || [], sp = ctx.scheduleParams || [];
+  return { m, r, s, a, sp, ml: m.length, rl: r.length, sl: s.length, al: a.length, spl: sp.length };
+}
+function sameGraphSig(x, y) {
+  return Boolean(x && y && x.m === y.m && x.r === y.r && x.s === y.s && x.a === y.a && x.sp === y.sp && x.ml === y.ml && x.rl === y.rl && x.sl === y.sl && x.al === y.al && x.spl === y.spl);
+}
+if (APP && typeof APP.onChange === 'function') {
+  APP.onChange((reason) => { if (['all', 'bootstrap', 'master', 'ranch', 'systems'].includes(reason)) invalidateGraph(); });
+}
 
 function countPedSlots(h) {
   if (!h) return 0;
@@ -148,7 +161,8 @@ function mergePedArray(primaryArr, fallbackArr, len) {
 }
 
 export function buildGraphIndex(ctx = APP, forceRebuild = false) {
-  if (!forceRebuild && ctx === APP && _graphCache) return _graphCache;
+  const curSig = ctx === APP ? makeGraphSig(ctx) : null;
+  if (!forceRebuild && ctx === APP && _graphCache && sameGraphSig(_graphSig, curSig)) return _graphCache;
 
   const sysByKey = new Map();
   (ctx.systems || []).forEach((s) => {
@@ -341,16 +355,25 @@ export function buildGraphIndex(ctx = APP, forceRebuild = false) {
     if (!h) return lookupSysDirect(horseOrName);
     const direct = lookupSysDirect(h.nameJp) || lookupSysDirect(h.nameEn) || lookupSysDirect(h.root);
     if (direct) return direct;
-    if (h.sireId || h.sireRaw) {
-      const sire = lookupParent(h.sireRaw, h.birthYear, h.sireId, '牡');
-      if (sire && sire !== h) {
-        const sRes = getSysOfHorse(sire, depth + 1, h.birthYear);
+    const eh = (h.ped2 && h.ped2.length) ? h : enrichWithMasterPed(h);
+    if (eh.sireId || eh.sireRaw) {
+      const sire = lookupParent(eh.sireRaw, eh.birthYear, eh.sireId, '牡');
+      if (sire && sire !== eh && sire !== h) {
+        const sRes = getSysOfHorse(sire, depth + 1, eh.birthYear);
         if (sRes) return sRes;
       }
-      if (h.sireRaw) {
-        const sDirect = lookupSysDirect(h.sireRaw);
+      if (eh.sireRaw) {
+        const sDirect = lookupSysDirect(eh.sireRaw);
         if (sDirect) return sDirect;
       }
+    }
+    if (Array.isArray(eh.ped2) && eh.ped2[0]) {
+      const p2Res = getSysOfHorse(eh.ped2[0], depth + 2, eh.birthYear ? eh.birthYear - 8 : 0);
+      if (p2Res) return p2Res;
+    }
+    if (Array.isArray(eh.ped3) && eh.ped3[0]) {
+      const p3Res = getSysOfHorse(eh.ped3[0], depth + 3, eh.birthYear ? eh.birthYear - 16 : 0);
+      if (p3Res) return p3Res;
     }
     return null;
   };
@@ -476,7 +499,7 @@ export function buildGraphIndex(ctx = APP, forceRebuild = false) {
     sysByKey, byId, byNameList, enByJpKey, ownedKeySet, masterPedByKey,
     lookupParent, lookupHorse, getSysOfHorse, getParentSysName, getShiftWarn, resolvePed3, resolvePed4
   };
-  if (ctx === APP) _graphCache = graph;
+  if (ctx === APP) { _graphCache = graph; _graphSig = curSig; }
   return graph;
 }
 
@@ -563,7 +586,8 @@ export function getBannedRootList(ctx = APP) {
 }
 
 export function buildBannedDescendantSet(ctx = APP, customRoots = null) {
-  if (!customRoots && ctx === APP && _bannedCache) return _bannedCache;
+  const curSig = (!customRoots && ctx === APP) ? makeGraphSig(ctx) : null;
+  if (!customRoots && ctx === APP && _bannedCache && sameGraphSig(_bannedSig, curSig)) return _bannedCache;
   const roots = customRoots || getBannedRootList(ctx);
   const bannedKeys = new Set();
   const bannedIds = new Set();
@@ -584,7 +608,7 @@ export function buildBannedDescendantSet(ctx = APP, customRoots = null) {
 
   if (bannedKeys.size === 0) {
     const empty = { bannedKeys, bannedIds, count: 0, sTierCount: 0, whiteCount: 0 };
-    if (!customRoots && ctx === APP) _bannedCache = empty;
+    if (!customRoots && ctx === APP) { _bannedCache = empty; _bannedSig = curSig; }
     return empty;
   }
 
@@ -618,7 +642,7 @@ export function buildBannedDescendantSet(ctx = APP, customRoots = null) {
     }
   });
   const res = { bannedKeys, bannedIds, count, sTierCount, whiteCount };
-  if (!customRoots && ctx === APP) _bannedCache = res;
+  if (!customRoots && ctx === APP) { _bannedCache = res; _bannedSig = curSig; }
   return res;
 }
 
