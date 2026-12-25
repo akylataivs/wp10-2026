@@ -1,14 +1,12 @@
 /**
- * WP10 2026 V5.1 — 排程雙 Modal：
- *   1. openBrickScheduleModal(idx)：🧱 積木排程與同週換場（17+4 三冠疊加、07範本、同週換場下拉、📌釘選、06六區手動加賽）
- *   2. openActiveHorseModal(horse, idx)：✏️ 現役馬完整 8 格六角編輯＆➕手動新增現役馬（單列 Upsert＋同步 01 表）
+ * WP10 2026 V5.2 — 排程雙 Modal：
+ * 1. openBrickScheduleModal(idx)：積木排程與同週換場 + 一鍵確認鎖定
+ * 2. openActiveHorseModal(horse, idx)：現役馬完整 8 格六角編輯 + ⚡魔改79全S+ + 🗑️刪除現役馬
  */
 
-import { APP, gasCall, toast } from './api.js';
-import { escHtml } from './engine_graph.js';
-import {
-  buildTripleCrownGroups, isHorseEligibleForRace, hasWeekConflict, calcHorseScheduleStats
-} from './engine_schedule.js';
+import { APP, gasCall, toast, openModalWithHistory, closeTopModal } from './api.js';
+import { escHtml, invalidateGraph } from './engine_graph.js';
+import { buildTripleCrownGroups, isHorseEligibleForRace, hasWeekConflict, calcHorseScheduleStats } from './engine_schedule.js';
 
 const GRADES = ['S+', 'S', 'A+', 'A', 'B+', 'B', 'C+', 'C', 'D+', 'D', 'E+', 'E', 'F+', 'F', 'G+', 'G'];
 const SP_LIST = ['79', '78', '75', '70', '65', ...GRADES];
@@ -21,7 +19,6 @@ export function openBrickScheduleModal(idx, onUpdated) {
   const races = APP.races || [];
   const raceMap = new Map(races.map((r) => [r.name, r]));
   const tcGroups = buildTripleCrownGroups(races);
-  const modal = document.getElementById('editModal');
   const body = document.getElementById('editModalBody');
   let addReg = 'ALL', addGrade = 'G1', addQ = '';
 
@@ -50,19 +47,22 @@ export function openBrickScheduleModal(idx, onUpdated) {
 
     body.innerHTML = `
       <div class="card-hd">
-        <div class="card-title">🧱 積木排程與同週換場：${escHtml(horse.nameJp)} <span class="badge b-sp">${horse.age}歲${horse.sex}・${horse.minDist}-${horse.maxDist}m・芝${horse.turf} ダ${horse.dirt}</span></div>
+        <div class="card-title">🧱 積木排程與同週換場：${escHtml(horse.nameJp)} <span class="badge b-sp">${horse.age}歲${horse.sex}・${horse.origin}・${horse.minDist}-${horse.maxDist}m・芝${horse.turf} ダ${horse.dirt}</span></div>
         <button class="btn sm" id="bkClose">✕</button>
       </div>
 
       <div class="card" style="padding:8px 10px">
         <div class="ctl-row" style="margin-bottom:5px">
           <strong style="font-size:12px">套用 07 表範本：</strong>
-          <select id="bkTplSel" style="max-width:290px">
+          <select id="bkTplSel" style="max-width:270px">
             <option value="">-- 選擇 07 範本疊加 (${APP.ps5Templates.length}套) --</option>
             ${APP.ps5Templates.map((t) => `<option value="${escHtml(t.id)}" ${horse.templateId===t.id?'selected':''}>${escHtml(t.id)}｜${escHtml(t.name)} (${t.age}歲/${t.sex}/${t.track})</option>`).join('')}
           </select>
           <button class="btn sm primary" id="bkApplyTpl">📥 套用範本</button>
           <button class="btn sm danger" id="bkClearUnpin">🧹 清空未釘選</button>
+          <label style="font-size:12px;display:inline-flex;gap:4px;align-items:center;color:${horse.locked?'var(--green)':'var(--muted)'}">
+            <input type="checkbox" id="bkLockHorse" ${horse.locked?'checked':''} style="width:auto">🔒確認鎖定本馬排程
+          </label>
         </div>
         <div style="font-size:11.5px;color:var(--muted);margin-bottom:4px">🏆 官方三冠一鍵原子疊加（金字=+4三冠資格）：</div>
         <div class="chip-bar">
@@ -80,10 +80,9 @@ export function openBrickScheduleModal(idx, onUpdated) {
       <div class="card" style="padding:8px 10px">
         <div class="card-hd" style="margin-bottom:5px">
           <strong style="font-size:12.5px">📅 已排賽事清單（共 ${st.count} 場｜實質G1: ${st.effG1}｜${st.totalPrizeYi} 億）</strong>
-          <span class="muted" style="font-size:11px">可直接用下拉「同週換場」或點 📌 釘選防止重排覆蓋</span>
         </div>
         <div class="tbl-wrap"><table>
-          <thead><tr><th>月週</th><th>賽事</th><th>格/區/距</th><th>同週合格換場下拉</th><th>釘選 / 刪</th></tr></thead>
+          <thead><tr><th>月週</th><th>賽事</th><th>格/區/距</th><th>同週換場</th><th>釘 / 刪</th></tr></thead>
           <tbody>
             ${st.items.map(({ race, pinned }) => {
               const sameWk = races.filter((r) => r.absWeek === race.absWeek && r.name !== race.name && !curNames.has(r.name) && isHorseEligibleForRace(horse, r, APP));
@@ -91,9 +90,9 @@ export function openBrickScheduleModal(idx, onUpdated) {
                 <td class="mono">${race.month}月${race.week}週</td>
                 <td><strong>${escHtml(race.name)}</strong> ${race.eligible3C?'<span class="badge b-warn">3冠</span>':''} ${usedOther.has(race.name)?'<span class="badge b-danger">⚠️撞隊友</span>':''}</td>
                 <td>${race.grade}/${race.region}/${race.distance}m</td>
-                <td>${sameWk.length ? `<select class="bk-swap" data-old="${escHtml(race.name)}" style="font-size:11.5px;padding:3px 5px"><option value="">-- 同週換場 (${sameWk.length}場) --</option>${sameWk.map((sw)=>`<option value="${escHtml(sw.name)}">${escHtml(sw.name)} [${sw.grade}/${sw.region}/${sw.distance}m${usedOther.has(sw.name)?'⚠️撞':''}]</option>`).join('')}</select>` : '<span class="muted" style="font-size:11px">無同週替代</span>'}</td>
+                <td>${sameWk.length ? `<select class="bk-swap" data-old="${escHtml(race.name)}" style="font-size:11.5px;padding:3px 5px"><option value="">-- 換場(${sameWk.length}) --</option>${sameWk.map((sw)=>`<option value="${escHtml(sw.name)}">${escHtml(sw.name)} [${sw.grade}/${sw.region}/${sw.distance}m${usedOther.has(sw.name)?'⚠️撞':''}]</option>`).join('')}</select>` : '<span class="muted" style="font-size:11px">-</span>'}</td>
                 <td style="white-space:nowrap">
-                  <button class="btn sm ${pinned?'warn':''} bk-pin" data-nm="${escHtml(race.name)}">${pinned?'📌已釘':'📍釘選'}</button>
+                  <button class="btn sm ${pinned?'warn':''} bk-pin" data-nm="${escHtml(race.name)}">${pinned?'📌':'📍'}</button>
                   <button class="btn sm danger bk-del" data-nm="${escHtml(race.name)}">✕</button>
                 </td>
               </tr>`;
@@ -109,7 +108,7 @@ export function openBrickScheduleModal(idx, onUpdated) {
           <select id="bkGrd" style="width:auto"><option value="G1" ${addGrade==='G1'?'selected':''}>G1/Jpn1</option><option value="G23" ${addGrade==='G23'?'selected':''}>G2/G3</option><option value="ALL" ${addGrade==='ALL'?'selected':''}>全部</option></select>
           <input type="text" id="bkQ" value="${escHtml(addQ)}" placeholder="搜尋賽名..." style="max-width:160px">
         </div>
-        <div style="display:flex;flex-wrap:wrap;gap:5px;max-height:150px;overflow-y:auto">
+        <div style="display:flex;flex-wrap:wrap;gap:5px;max-height:140px;overflow-y:auto">
           ${addPool.map((r) => {
             const conf = hasWeekConflict(st.items.map((x) => x.race), r, horse, APP);
             const collide = usedOther.has(r.name);
@@ -125,16 +124,16 @@ export function openBrickScheduleModal(idx, onUpdated) {
       </div>
     `;
 
-    body.querySelector('#bkClose').addEventListener('click', () => { modal.classList.remove('open'); onUpdated?.(); });
+    body.querySelector('#bkClose').addEventListener('click', () => { closeTopModal(false); onUpdated?.(); });
     body.querySelector('#bkReg').addEventListener('change', (e) => { addReg = e.target.value; renderInner(); });
     body.querySelector('#bkGrd').addEventListener('change', (e) => { addGrade = e.target.value; renderInner(); });
-    body.querySelector('#bkQ').addEventListener('input', (e) => { addQ = e.target.value; renderInner(); });
+    body.querySelector('#bkQ').addEventListener('change', (e) => { addQ = e.target.value; renderInner(); });
+    body.querySelector('#bkLockHorse').addEventListener('change', (e) => { horse.locked = e.target.checked; });
 
     body.querySelector('#bkClearUnpin').addEventListener('click', () => {
       horse.schedule = (horse.schedule || []).filter((s) => typeof s === 'object' && s.pinned);
       renderInner();
     });
-
     body.querySelector('#bkApplyTpl').addEventListener('click', () => {
       const tid = body.querySelector('#bkTplSel').value;
       const tpl = APP.ps5Templates.find((t) => t.id === tid);
@@ -144,17 +143,12 @@ export function openBrickScheduleModal(idx, onUpdated) {
       const curSet = new Set(cur.map((s) => s.name));
       tpl.races.forEach((rn) => {
         const r = raceMap.get(rn);
-        if (r && !curSet.has(rn) && isHorseEligibleForRace(horse, r, APP)) {
-          cur.push({ name: r.name, absWeek: r.absWeek, pinned: false });
-          curSet.add(rn);
-        }
+        if (r && !curSet.has(rn) && isHorseEligibleForRace(horse, r, APP)) { cur.push({ name: r.name, absWeek: r.absWeek, pinned: false }); curSet.add(rn); }
       });
       cur.sort((a, b) => (a.absWeek || 0) - (b.absWeek || 0));
-      horse.schedule = cur;
-      renderInner();
-      toast(`📥 已套用範本 ${tid}（保留已釘選場次）`);
+      horse.schedule = cur; renderInner();
+      toast(`📥 已套用範本 ${tid}`);
     });
-
     body.querySelectorAll('.bk-add-tc').forEach((b) => b.addEventListener('click', () => {
       const grp = tcGroups[Number(b.dataset.gi)];
       if (!grp) return;
@@ -162,18 +156,12 @@ export function openBrickScheduleModal(idx, onUpdated) {
       const curSet = new Set(cur.map((s) => typeof s === 'string' ? s : s.name));
       let added = 0;
       grp.races.forEach((r) => {
-        if (!curSet.has(r.name) && isHorseEligibleForRace(horse, r, APP)) {
-          cur.push({ name: r.name, absWeek: r.absWeek, pinned: true });
-          curSet.add(r.name);
-          added++;
-        }
+        if (!curSet.has(r.name) && isHorseEligibleForRace(horse, r, APP)) { cur.push({ name: r.name, absWeek: r.absWeek, pinned: true }); curSet.add(r.name); added++; }
       });
       cur.sort((a, b2) => (a.absWeek || 0) - (b2.absWeek || 0));
-      horse.schedule = cur;
-      renderInner();
+      horse.schedule = cur; renderInner();
       toast(`🏆 已疊加 ${grp.name}（新增 ${added} 場並自動釘選）`);
     }));
-
     body.querySelectorAll('.bk-pin').forEach((b) => b.addEventListener('click', () => {
       const nm = b.dataset.nm;
       horse.schedule = (horse.schedule || []).map((s) => {
@@ -183,46 +171,34 @@ export function openBrickScheduleModal(idx, onUpdated) {
       });
       renderInner();
     }));
-
     body.querySelectorAll('.bk-del').forEach((b) => b.addEventListener('click', () => {
       horse.schedule = (horse.schedule || []).filter((s) => (typeof s === 'string' ? s : s.name) !== b.dataset.nm);
       renderInner();
     }));
-
     body.querySelectorAll('.bk-swap').forEach((sel) => sel.addEventListener('change', () => {
-      const newName = sel.value, oldName = sel.dataset.old;
-      const nr = raceMap.get(newName);
+      const nr = raceMap.get(sel.value), oldName = sel.dataset.old;
       if (!nr) return;
-      horse.schedule = (horse.schedule || []).map((s) => {
-        const nm = typeof s === 'string' ? s : s.name;
-        if (nm === oldName) return { name: nr.name, absWeek: nr.absWeek, pinned: true };
-        return s;
-      });
+      horse.schedule = (horse.schedule || []).map((s) => ((typeof s === 'string' ? s : s.name) === oldName) ? { name: nr.name, absWeek: nr.absWeek, pinned: true } : s);
       renderInner();
-      toast(`🔄 已將 ${oldName} 同週換場為 ${newName}（並自動釘選）`);
+      toast(`🔄 已同週換場為 ${nr.name}（並自動釘選）`);
     }));
-
     body.querySelectorAll('.bk-add-one').forEach((b) => b.addEventListener('click', () => {
       const r = raceMap.get(b.dataset.nm);
       if (!r) return;
-      horse.schedule = [...(horse.schedule || []), { name: r.name, absWeek: r.absWeek, pinned: true }]
-        .sort((a, b2) => (a.absWeek || 0) - (b2.absWeek || 0));
+      horse.schedule = [...(horse.schedule || []), { name: r.name, absWeek: r.absWeek, pinned: true }].sort((a, b2) => (a.absWeek || 0) - (b2.absWeek || 0));
       renderInner();
     }));
-
     body.querySelector('#bkSaveNow').addEventListener('click', async () => {
       try {
         const res = await gasCall('upsertActiveHorse', { horse, originalKey: { nameJp: horse.nameJp, birthYear: horse.birthYear }, syncToRanch: false });
         if (res.activeHorses) APP.activeHorses = res.activeHorses;
-        modal.classList.remove('open');
-        APP.emit('active');
-        toast(`✅ 已單列儲存 ${horse.nameJp} 排程（保留 pinned）`);
+        closeTopModal(false); APP.emit('active');
+        toast(`✅ 已儲存 ${horse.nameJp} 排程（若撞隊友請點頂部「🔧保留鎖定避讓重排」）`);
       } catch (err) { toast('❌ ' + err.message); }
     });
   };
-
   renderInner();
-  modal.classList.add('open');
+  openModalWithHistory('editModal', onUpdated);
 }
 
 export function openActiveHorseModal(horseObj = null, idx = -1) {
@@ -236,13 +212,15 @@ export function openActiveHorseModal(horseObj = null, idx = -1) {
     locked: false, templateId: '', uniqueTrait: '', g1Wins: 0, schedule: [], note: ''
   };
   const opt = (arr, v) => arr.map((x) => `<option value="${escHtml(x)}" ${String(v||'')===x?'selected':''}>${x}</option>`).join('');
-  const modal = document.getElementById('editModal');
   const body = document.getElementById('editModalBody');
 
   body.innerHTML = `
     <div class="card-hd">
-      <div class="card-title">${isNew ? '➕ 手動新增現役賽馬 (05表)' : '✏️ 編輯現役馬全六角與設定：' + escHtml(h.nameJp)}</div>
-      <button class="btn sm" id="amClose">✕</button>
+      <div class="card-title">${isNew ? '➕ 手動新增現役賽馬 (05表)' : '✏️ 編輯現役馬全六角與區域：' + escHtml(h.nameJp)}</div>
+      <div class="ctl-row" style="margin:0">
+        <button class="btn sm gold" id="amMax79">⚡ 魔改79全S+</button>
+        <button class="btn sm" id="amClose">✕</button>
+      </div>
     </div>
     <div class="grid-4">
       <div class="field"><label>馬名 *</label><input type="text" id="amName" value="${escHtml(h.nameJp)}"></div>
@@ -251,7 +229,7 @@ export function openActiveHorseModal(horseObj = null, idx = -1) {
       <div class="field"><label>性別</label><select id="amSex">${opt(['牡','牝'], h.sex)}</select></div>
       <div class="field"><label>父馬名</label><input type="text" id="amSire" value="${escHtml(h.sireRaw||'')}"></div>
       <div class="field"><label>定位</label><select id="amRole">${opt(ROLES, h.role)}</select></div>
-      <div class="field"><label>廄舍國別</label><select id="amOrig">${opt(['JP','EU','US'], h.origin)}</select></div>
+      <div class="field"><label>廄舍國別 (JP/US/EU)</label><select id="amOrig">${opt(['JP','US','EU'], h.origin)}</select></div>
       <div class="field"><label>出賽密度</label><select id="amDens">${opt(['最密集','一般','寬鬆'], h.density)}</select></div>
       <div class="field"><label>SP速度</label><select id="amSP">${opt(SP_LIST, h.speedGrade)}</select></div>
       <div class="field"><label>瞬発</label><select id="amShunp">${opt(GRADES, h.shunpatsu)}</select></div>
@@ -273,14 +251,24 @@ export function openActiveHorseModal(horseObj = null, idx = -1) {
     <div class="ctl-row" style="margin-top:8px">
       <input type="text" id="amNote" value="${escHtml(h.note||'')}" placeholder="備註..." style="flex:1">
       <label style="font-size:12px;display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="amLock" ${h.locked?'checked':''} style="width:auto">🔒鎖定排程</label>
-      <label style="font-size:12px;display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="amSync01" checked style="width:auto">🔄同步更新 01 表能力</label>
+      <label style="font-size:12px;display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="amSync01" checked style="width:auto">🔄同步更新 01 表能力與區域</label>
     </div>
-    <div class="ctl-row" style="justify-content:flex-end;margin-top:10px">
+    <div class="ctl-row" style="justify-content:space-between;margin-top:10px">
+      ${!isNew ? '<button class="btn danger" id="amDel">🗑️ 刪除現役馬 (05表)</button>' : '<span></span>'}
       <button class="btn primary" id="amSave">💾 單列 Upsert 儲存</button>
     </div>
   `;
-  modal.classList.add('open');
-  body.querySelector('#amClose').addEventListener('click', () => modal.classList.remove('open'));
+  openModalWithHistory('editModal');
+
+  body.querySelector('#amMax79').addEventListener('click', () => {
+    body.querySelector('#amSP').value = '79';
+    ['#amShunp','#amKonjo','#amPower','#amJunan','#amSeish','#amKashi','#amKenko'].forEach((id) => { body.querySelector(id).value = 'S+'; });
+    const gSel = body.querySelector('#amGrow');
+    if (!String(gSel.value).includes('鍋底')) gSel.value = gSel.value ? (gSel.value + '鍋底') : '早め鍋底';
+    toast('⚡ 已套用魔改滿配：SP 79・7 項全 S+・鍋底！');
+  });
+
+  body.querySelector('#amClose').addEventListener('click', () => closeTopModal(false));
   body.querySelector('#amSave').addEventListener('click', async () => {
     const nm = body.querySelector('#amName').value.trim();
     if (!nm) return toast('請輸入馬名');
@@ -303,13 +291,24 @@ export function openActiveHorseModal(horseObj = null, idx = -1) {
       note: body.querySelector('#amNote').value.trim(), locked: body.querySelector('#amLock').checked
     });
     const sync01 = body.querySelector('#amSync01').checked;
-    modal.classList.remove('open');
+    closeTopModal(false);
     try {
       const r = await gasCall('upsertActiveHorse', { horse: updated, originalKey: origKey, syncToRanch: sync01 });
       if (r.activeHorses) APP.activeHorses = r.activeHorses;
       if (r.ranch) APP.ranch = r.ranch;
+      invalidateGraph(); APP.emit('all');
+      toast(`✅ 已儲存 ${nm}${sync01 ? '（已同步 01 表）' : ''}`);
+    } catch (err) { toast('❌ ' + err.message); }
+  });
+
+  body.querySelector('#amDel')?.addEventListener('click', async () => {
+    if (!confirm(`確定自 05 現役表刪除 ${h.nameJp}？（保留 01 牧場表紀錄）`)) return;
+    closeTopModal(false);
+    try {
+      const r = await gasCall('deleteActiveHorse', { nameJp: h.nameJp, birthYear: h.birthYear, alsoDeleteRanch: false });
+      if (r.activeHorses) APP.activeHorses = r.activeHorses;
       APP.emit('active');
-      toast(`✅ 已單列儲存 ${nm}${sync01 ? ' 並同步 01 表' : ''}`);
+      toast(`🗑️ 已自 05 表刪除 ${h.nameJp}`);
     } catch (err) { toast('❌ ' + err.message); }
   });
 }

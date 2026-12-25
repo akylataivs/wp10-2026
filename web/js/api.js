@@ -1,5 +1,6 @@
 /**
- * WP10 2026 V5.1 PWA — API Client, IndexedDB, Magic Bytes Gzip Guard & Revision Lock
+ * WP10 2026 V5.2 PWA — API Client, IndexedDB, Magic Bytes Gzip Guard,
+ * History API 返回防跳離、極速熱同步 (checkSyncDigest/syncHot)、馬名日語發音 (TTS)
  */
 
 const CFG_KEY = 'wp10_v5_api_cfg';
@@ -8,19 +9,33 @@ const IDB_STORE = 'kv';
 const lsGet = (k, def = '') => (typeof localStorage !== 'undefined' ? (localStorage.getItem(k) || def) : def);
 const lsSet = (k, v) => { if (typeof localStorage !== 'undefined') localStorage.setItem(k, String(v)); };
 
+const TAB_LABELS = {
+  commander: '指揮', myranch: '牧場', ranch: '選妃',
+  encyclopedia: '百科', schedule: '排程', admin: '管理'
+};
+const LANG_ORDER = ['ps5', 'bilingual', 'jp'];
+const LANG_LABELS = { ps5: '🌐 實機', bilingual: '🔤 雙語', jp: '🇯🇵 日文' };
+
 export const APP = {
-  version: 'V5.1.0 PWA',
-  schemaVersion: 51,
+  version: 'V5.2.0 PWA',
+  schemaVersion: 52,
   gameYear: Number(lsGet('wp10_v5_year', '1976')),
   editWindow: lsGet('wp10_v5_win', ''),
   preset: lsGet('wp10_v5_preset', 'presetA'),
+  langMode: lsGet('wp10_v5_lang', 'ps5'),
+  activeTab: 'commander',
+  navStack: ['commander'],
   connected: false,
   masterSource: '尚未載入',
   sheetName: '',
   revisions: { ranch: '', active: '' },
+  hotDigests: { ranch: '', systems: '', active: '', foals: '' },
   ranch: [], systems: [], ancestors: [], breedingParams: [],
   activeHorses: [], races: [], ps5Templates: [], scheduleParams: [], foals: [],
-  meta: null, master: [], masterFileInfo: null, previewSire: null,
+  meta: null, master: [], masterFileInfo: null,
+  previewSire: null,
+  pendingBreedSire: '',
+  pendingFocusActive: '',
   listeners: new Set(),
   onChange(fn) { this.listeners.add(fn); },
   emit(reason = 'all') {
@@ -58,7 +73,7 @@ export function cleanMojibake(str) {
   return s;
 }
 
-export function toast(msg, ms = 3400) {
+export function toast(msg, ms = 3200) {
   if (typeof document === 'undefined') return;
   const el = document.getElementById('toastBox');
   if (!el) return;
@@ -73,8 +88,23 @@ export function setBanner(text, pct = '') {
   if (!box) return;
   if (!text) { box.style.display = 'none'; return; }
   box.style.display = 'block';
-  document.getElementById('loadBannerText').textContent = text;
-  document.getElementById('loadBannerPct').textContent = pct;
+  const t = document.getElementById('loadBannerText');
+  const p = document.getElementById('loadBannerPct');
+  if (t) t.textContent = text;
+  if (p) p.textContent = pct;
+}
+
+export function speakHorseName(text) {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return toast('此瀏覽器不支援語音發音');
+  const s = String(text || '').replace(/-\d{2}$/, '').trim();
+  if (!s) return;
+  try {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(s);
+    u.lang = /[a-zA-Z]/.test(s) && !/[\u3040-\u30ff\u4e00-\u9faf]/.test(s) ? 'en-US' : 'ja-JP';
+    u.rate = 0.92;
+    window.speechSynthesis.speak(u);
+  } catch (e) { toast('發音失敗：' + e.message); }
 }
 
 export function getApiConfig() { try { return JSON.parse(lsGet(CFG_KEY, '{}')); } catch { return {}; } }
@@ -95,12 +125,12 @@ export async function idbSet(key, val) {
   try { const db = await openIdb(); return await new Promise((res, rej) => { const tx = db.transaction(IDB_STORE, 'readwrite'); tx.objectStore(IDB_STORE).put(val, key); tx.oncomplete = () => res(true); tx.onerror = () => rej(tx.error); }); } catch { return false; }
 }
 export async function idbClearAll() {
-  try { const db = await openIdb(); return await new Promise((res) => { const tx = db.transaction(IDB_STORE, 'readwrite'); tx.objectStore(IDB_STORE).clear(); tx.oncomplete = () => res(true); }); } catch { return false; }
+  try { const db = await openIdb(); return await new Promise((res, rej) => { const tx = db.transaction(IDB_STORE, 'readwrite'); tx.objectStore(IDB_STORE).clear(); tx.oncomplete = () => res(true); }); } catch { return false; }
 }
 
 export async function gasCall(action, payload = {}) {
   const cfg = getApiConfig();
-  if (!cfg.gasUrl || !cfg.apiToken) throw new Error('尚未設定 GAS 網址或 API 金鑰，請點右上角「未連線」設定。');
+  if (!cfg.gasUrl || !cfg.apiToken) throw new Error('尚未設定 GAS 網址或 API 金鑰，請點右上角連線設定。');
   const res = await fetch(cfg.gasUrl, {
     method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow',
     body: JSON.stringify({ action, token: cfg.apiToken, payload })
@@ -109,12 +139,13 @@ export async function gasCall(action, payload = {}) {
   const data = await res.json();
   if (!data || !data.ok) {
     const errMsg = (data && data.error) || 'API 回傳異常';
-    if (String(errMsg).startsWith('REV_CONFLICT:')) toast('⚠️ 雲端資料已由其他視窗/速錄更新，請先點「☁️ 重載」防覆蓋！', 6000);
+    if (String(errMsg).startsWith('REV_CONFLICT:')) toast('⚠️ 雲端資料已由其他視窗/速錄更新，請先點「⚡」極速同步！', 6000);
     throw new Error(errMsg);
   }
   if (data.rev) APP.revisions.ranch = data.rev;
   if (data.revRanch) APP.revisions.ranch = data.revRanch;
   if (data.revActive) APP.revisions.active = data.revActive;
+  if (data.digests) APP.hotDigests = Object.assign({}, APP.hotDigests, data.digests);
   return data;
 }
 
@@ -182,6 +213,7 @@ export async function loadStaticMetaFallback() {
 export function applyBootstrapPayload(data) {
   APP.sheetName = data.sheetName || '';
   if (data.revisions) APP.revisions = Object.assign({ ranch: '', active: '' }, data.revisions);
+  if (data.digests) APP.hotDigests = Object.assign({ ranch: '', systems: '', active: '', foals: '' }, data.digests);
   APP.ranch = Array.isArray(data.ranch) ? data.ranch : [];
   APP.systems = Array.isArray(data.systems) ? data.systems : [];
   APP.ancestors = Array.isArray(data.ancestors) ? data.ancestors : [];
@@ -203,8 +235,20 @@ export function applyBootstrapPayload(data) {
 export function updateTopBadges() {
   if (typeof document === 'undefined') return;
   const bS = document.getElementById('badgeSheetStat'), bM = document.getElementById('badgeMasterStat');
-  if (bS) { const act = (APP.activeHorses||[]).filter((h) => !String(h.role||'').includes('已退役')).length; bS.textContent = `📊 牧${(APP.ranch||[]).length}/役${act}/範${(APP.ps5Templates||[]).length}`; }
+  if (bS) { const act = (APP.activeHorses||[]).filter((h) => !String(h.role||'').includes('已退役')).length; bS.textContent = `📊 牧${(APP.ranch||[]).length}/役${act}/幼${(APP.foals||[]).length}`; }
   if (bM) bM.textContent = `🧬 ${(APP.master||[]).length ? APP.master.length.toLocaleString() + '筆' : '待載'}`;
+  const bL = document.getElementById('btnLangCycle');
+  if (bL) bL.textContent = LANG_LABELS[APP.langMode] || '🌐 實機';
+  const backBtn = document.getElementById('btnNavBack');
+  if (backBtn) {
+    if (APP.navStack.length > 1) {
+      const prev = APP.navStack[APP.navStack.length - 2];
+      backBtn.textContent = `← 回${TAB_LABELS[prev] || '上頁'}`;
+      backBtn.style.display = 'inline-flex';
+    } else {
+      backBtn.style.display = 'none';
+    }
+  }
 }
 
 export function updateConnBadge(state, label) {
@@ -225,6 +269,49 @@ export function exportLocalSnapshotJson() {
   toast('📦 已匯出目前 9 分頁完整快照 JSON！');
 }
 
+let _lastAutoSyncTs = 0;
+export async function syncHotSmart(silent = false) {
+  const cfg = getApiConfig();
+  if (!cfg.gasUrl || !cfg.apiToken) return false;
+  try {
+    const t0 = performance.now();
+    const chk = await gasCall('checkSyncDigest');
+    const nd = chk.digests || {};
+    const od = APP.hotDigests || {};
+    const diffKeys = ['ranch', 'systems', 'active', 'foals'].filter((k) => nd[k] && nd[k] !== od[k]);
+    if (!diffKeys.length) {
+      if (!silent) toast(`✅ 雲端已是最新（${((performance.now() - t0) / 1000).toFixed(2)}s）`, 2000);
+      return false;
+    }
+    const prevRanchCnt = APP.ranch.length;
+    const prevFoalCnt = APP.foals.length;
+    const hot = await gasCall('syncHot', { clientDigests: od });
+    if (Array.isArray(hot.ranch)) APP.ranch = hot.ranch;
+    if (Array.isArray(hot.systems)) APP.systems = hot.systems;
+    if (Array.isArray(hot.activeHorses)) APP.activeHorses = hot.activeHorses;
+    if (Array.isArray(hot.foals)) APP.foals = hot.foals;
+    if (hot.digests) APP.hotDigests = Object.assign({}, APP.hotDigests, hot.digests);
+    const snap = await idbGet('sheets_snapshot');
+    if (snap) {
+      snap.ranch = APP.ranch; snap.systems = APP.systems; snap.activeHorses = APP.activeHorses; snap.foals = APP.foals;
+      snap.digests = APP.hotDigests; snap.revisions = APP.revisions;
+      await idbSet('sheets_snapshot', snap);
+    }
+    APP.emit('all');
+    const sec = ((performance.now() - t0) / 1000).toFixed(2);
+    const notes = [];
+    if (hot.changed?.includes('ranch')) { const d = APP.ranch.length - prevRanchCnt; notes.push(`01牧場${d >= 0 ? '+' + d : d}`); }
+    if (hot.changed?.includes('active')) notes.push('05現役');
+    if (hot.changed?.includes('systems')) notes.push('02系統');
+    if (hot.changed?.includes('foals')) { const d = APP.foals.length - prevFoalCnt; notes.push(`09幼駒${d >= 0 ? '+' + d : d}`); }
+    toast(`⚡ 極速熱同步 (${sec}s)：${notes.join('・') || '已更新'}`, 3600);
+    return true;
+  } catch (err) {
+    if (!silent) toast('❌ 熱同步失敗：' + err.message, 4000);
+    return false;
+  }
+}
+
 export async function bootstrapAll(forceMaster = false) {
   const snap = await idbGet('sheets_snapshot');
   if (snap && snap.ranch) { applyBootstrapPayload(snap); APP.emit('bootstrap'); }
@@ -241,10 +328,70 @@ export async function bootstrapAll(forceMaster = false) {
   await loadMasterData(forceMaster);
 }
 
-export function switchTab(tabId) {
+let _modalCloseCb = null;
+let _lastExitBackTs = 0;
+
+export function openModalWithHistory(modalId, onClose = null) {
+  const m = document.getElementById(modalId);
+  if (!m) return;
+  m.classList.add('open');
+  _modalCloseCb = { modalId, onClose };
+  if (typeof history !== 'undefined' && history.pushState) {
+    history.pushState({ wp10: 'modal', modalId }, '');
+  }
+}
+
+export function closeTopModal(fromPop = false) {
+  const openModal = document.querySelector('.modal-bg.open');
+  if (!openModal) return false;
+  openModal.classList.remove('open');
+  const cb = _modalCloseCb && _modalCloseCb.modalId === openModal.id ? _modalCloseCb.onClose : null;
+  _modalCloseCb = null;
+  if (cb) try { cb(); } catch {}
+  if (!fromPop && typeof history !== 'undefined' && history.state && history.state.wp10 === 'modal') {
+    history.back();
+  }
+  return true;
+}
+
+export function switchTab(tabId, opts = {}) {
+  const fromPop = Boolean(opts.fromPop);
+  if (!document.getElementById('pane-' + tabId)) tabId = 'commander';
+  APP.activeTab = tabId;
+  if (!fromPop) {
+    if (APP.navStack[APP.navStack.length - 1] !== tabId) {
+      APP.navStack.push(tabId);
+      if (APP.navStack.length > 20) APP.navStack.shift();
+      if (typeof history !== 'undefined' && history.pushState) {
+        history.pushState({ wp10: 'tab', tabId }, '');
+      }
+    }
+  }
   document.querySelectorAll('.pane').forEach((el) => el.classList.toggle('active', el.id === 'pane-' + tabId));
   document.querySelectorAll('[data-tab]').forEach((btn) => btn.classList.toggle('active', btn.dataset.tab === tabId));
+  if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'instant' });
+  updateTopBadges();
   APP.emit('tab:' + tabId);
+}
+
+export function navBack() {
+  if (closeTopModal(false)) return;
+  if (APP.navStack.length > 1) {
+    APP.navStack.pop();
+    const prev = APP.navStack[APP.navStack.length - 1] || 'commander';
+    switchTab(prev, { fromPop: true });
+  }
+}
+
+export function cycleLangMode() {
+  const i = LANG_ORDER.indexOf(APP.langMode);
+  APP.langMode = LANG_ORDER[(i + 1) % LANG_ORDER.length];
+  lsSet('wp10_v5_lang', APP.langMode);
+  updateTopBadges();
+  APP.emit('lang');
+  const desc = APP.langMode === 'ps5' ? '🌐 實機同步（未買外國馬＆血統樹顯英文）'
+    : (APP.langMode === 'bilingual' ? '🔤 雙語並列（外國馬日英同顯）' : '🇯🇵 純日文精簡');
+  toast(`顯示模式：${desc}`, 2200);
 }
 
 function initShell() {
@@ -252,24 +399,75 @@ function initShell() {
   if (yr) yr.value = APP.gameYear;
   if (wn) wn.value = APP.editWindow || 'AFTER_APR';
   if (pr) pr.value = APP.preset;
+  updateTopBadges();
+
+  if (typeof history !== 'undefined' && history.replaceState) {
+    history.replaceState({ wp10: 'root', tabId: 'commander' }, '');
+    history.pushState({ wp10: 'tab', tabId: 'commander' }, '');
+  }
+  window.addEventListener('popstate', () => {
+    if (closeTopModal(true)) return;
+    if (APP.navStack.length > 1) {
+      APP.navStack.pop();
+      const prev = APP.navStack[APP.navStack.length - 1] || 'commander';
+      switchTab(prev, { fromPop: true });
+      return;
+    }
+    const now = Date.now();
+    if (now - _lastExitBackTs > 2200) {
+      _lastExitBackTs = now;
+      history.pushState({ wp10: 'tab', tabId: APP.activeTab }, '');
+      toast('已回到首頁；2 秒內再按一次返回鍵才離開網頁', 2000);
+    }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && APP.connected) {
+      const now = Date.now();
+      if (now - _lastAutoSyncTs > 15000) {
+        _lastAutoSyncTs = now;
+        syncHotSmart(true);
+      }
+    }
+  });
+
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('.tts-btn');
+    if (btn) { e.stopPropagation(); speakHorseName(btn.dataset.say); }
+  });
+
   yr?.addEventListener('change', () => { APP.gameYear = Math.max(1968, Math.min(2045, Number(yr.value) || 1976)); lsSet('wp10_v5_year', APP.gameYear); APP.emit('time'); });
   wn?.addEventListener('change', () => { APP.editWindow = wn.value; lsSet('wp10_v5_win', APP.editWindow); APP.emit('time'); });
   pr?.addEventListener('change', () => { APP.preset = pr.value; lsSet('wp10_v5_preset', APP.preset); APP.emit('preset'); });
+  document.getElementById('btnLangCycle')?.addEventListener('click', cycleLangMode);
+  document.getElementById('btnNavBack')?.addEventListener('click', navBack);
+  document.getElementById('btnHotSync')?.addEventListener('click', () => syncHotSmart(false));
+  document.getElementById('btnToggleTools')?.addEventListener('click', () => document.getElementById('topDrawer')?.classList.toggle('open'));
   document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
   document.getElementById('btnSyncNow')?.addEventListener('click', () => bootstrapAll(false));
   document.getElementById('btnSyncActiveTop')?.addEventListener('click', async () => {
     try { toast(`🔄 依 ${APP.gameYear} 年同步 01 → 05...`); const r = await gasCall('syncActiveByYear', { gameYear: APP.gameYear }); if (r.activeHorses) APP.activeHorses = r.activeHorses; APP.emit('active'); toast(r.msg || '✅ 同步完成'); } catch (e) { toast('❌ ' + e.message); }
   });
+
   const modal = document.getElementById('connModal');
-  document.getElementById('btnConnModal')?.addEventListener('click', () => { const c = getApiConfig(); document.getElementById('cfgGasUrl').value = c.gasUrl||''; document.getElementById('cfgApiToken').value = c.apiToken||''; document.getElementById('connTestMsg').textContent = ''; modal.classList.add('open'); });
-  document.getElementById('btnCloseConnModal')?.addEventListener('click', () => modal.classList.remove('open'));
-  modal?.addEventListener('click', (e) => { if (e.target === modal) modal.classList.remove('open'); });
-  document.getElementById('btnSaveConn')?.addEventListener('click', async () => { saveApiConfig(document.getElementById('cfgGasUrl').value, document.getElementById('cfgApiToken').value); modal.classList.remove('open'); await bootstrapAll(false); toast('✅ 已連線同步'); });
+  document.getElementById('btnConnModal')?.addEventListener('click', () => {
+    const c = getApiConfig();
+    document.getElementById('cfgGasUrl').value = c.gasUrl || '';
+    document.getElementById('cfgApiToken').value = c.apiToken || '';
+    document.getElementById('connTestMsg').textContent = '';
+    openModalWithHistory('connModal');
+  });
+  document.getElementById('btnCloseConnModal')?.addEventListener('click', () => closeTopModal(false));
+  modal?.addEventListener('click', (e) => { if (e.target === modal) closeTopModal(false); });
+  document.getElementById('btnSaveConn')?.addEventListener('click', async () => { saveApiConfig(document.getElementById('cfgGasUrl').value, document.getElementById('cfgApiToken').value); closeTopModal(false); await bootstrapAll(false); toast('✅ 已連線同步'); });
   document.getElementById('btnTestConn')?.addEventListener('click', async () => { saveApiConfig(document.getElementById('cfgGasUrl').value, document.getElementById('cfgApiToken').value); const m = document.getElementById('connTestMsg'); m.textContent = '測試中...'; try { const r = await gasCall('ping'); m.textContent = `✅ ${r.version}｜試算表：${r.sheetName}`; } catch (e) { m.textContent = '❌ ' + e.message; } });
   document.getElementById('btnExportCfg')?.addEventListener('click', async () => { const c = getApiConfig(); if (!c.gasUrl||!c.apiToken) return toast('請先填入網址與金鑰'); await navigator.clipboard.writeText(btoa(JSON.stringify(c))).catch(()=>{}); toast('📋 已複製手機快速匯入碼'); });
   document.getElementById('btnImportCfg')?.addEventListener('click', () => { const code = prompt('貼上快速匯入碼：'); if (!code) return; try { const c = JSON.parse(atob(code.trim())); document.getElementById('cfgGasUrl').value = c.gasUrl||''; document.getElementById('cfgApiToken').value = c.apiToken||''; saveApiConfig(c.gasUrl, c.apiToken); toast('✅ 已匯入，請按儲存並連線'); } catch { toast('❌ 格式無效'); } });
-  document.getElementById('editModal')?.addEventListener('click', (e) => { if (e.target.id === 'editModal') e.target.classList.remove('open'); });
-  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./sw.js').catch(() => {});
+  document.getElementById('editModal')?.addEventListener('click', (e) => { if (e.target.id === 'editModal') closeTopModal(false); });
+
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
   bootstrapAll(false);
 }
 if (typeof window !== 'undefined') window.addEventListener('DOMContentLoaded', initShell);

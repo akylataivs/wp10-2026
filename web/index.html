@@ -4,61 +4,83 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0f172a">
-  <title>WP10 2026 戰情與配種指揮官 V5.1 滿血永續版</title>
+  <title>WP10 2026 戰情與配種指揮官 V5.2</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="stylesheet" href="./css/app.css">
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><span>🏇 WP10 2026</span><span class="ver">V5.1 滿血PWA</span></div>
-    <div class="timebar">
-      <input type="number" id="globalYear" min="1968" max="2045" value="1976" style="width:72px" title="目前遊戲年份">
-      <select id="globalWindow" title="4月1週出生前Edit鎖">
-        <option value="BEFORE_APR">3月5週前(可Edit今年生)</option>
-        <option value="AFTER_APR">4月1週後(僅明年起)</option>
-      </select>
-      <select id="globalPreset" title="04表配種劇本 (全站連動)">
-        <option value="presetA">劇本A：建系衝刺</option>
-        <option value="presetB">劇本B：造神爆發</option>
-        <option value="presetC">劇本C：泥地特化</option>
-      </select>
-      <button class="btn sm" id="btnSyncActiveTop" title="依目前年份將 01 牧場馬同步至 05 現役表">🔄 同步現役</button>
-      <button class="btn sm" id="btnSyncNow" title="重新讀取 9 分頁雲端試算表">☁️ 重載</button>
-      <span class="status-pill" id="badgeSheetStat" title="9分頁實表統計">📊 --</span>
-      <span class="status-pill" id="badgeMasterStat" title="全量血統圖譜來源">🧬 --</span>
-      <div class="status-pill" id="btnConnModal" title="點擊設定 GAS API 連線"><span class="dot warn" id="connDot"></span><span id="connLabel">未連線</span></div>
+    <div class="top-row-main">
+      <div class="brand-wrap">
+        <button class="btn sm back-btn" id="btnNavBack" style="display:none" title="返回上一頁">← 返回</button>
+        <div class="brand"><span>🏇 WP10</span><span class="ver">V5.2</span></div>
+      </div>
+      <div class="top-quick">
+        <input type="number" id="globalYear" min="1968" max="2045" value="1976" style="width:66px" title="目前遊戲年份">
+        <button class="btn sm lang-btn" id="btnLangCycle" title="切換外國馬名顯示模式：實機同步 / 雙語並列 / 純日文">🌐 實機</button>
+        <button class="btn sm" id="btnHotSync" title="極速熱同步（只拉變動表 <0.8s）">⚡</button>
+        <div class="status-pill" id="btnConnModal" title="設定 GAS API 連線"><span class="dot warn" id="connDot"></span><span id="connLabel">未連線</span></div>
+        <button class="btn sm" id="btnToggleTools" title="展開／收合設定與統計列">⚙️</button>
+      </div>
+    </div>
+    <div class="top-drawer" id="topDrawer">
+      <div class="timebar">
+        <select id="globalWindow" title="4月1週出生前Edit鎖">
+          <option value="BEFORE_APR">3月5週前(可Edit今年生)</option>
+          <option value="AFTER_APR">4月1週後(僅明年起)</option>
+        </select>
+        <select id="globalPreset" title="04表配種劇本 (全站連動)">
+          <option value="presetA">劇本A：建系衝刺</option>
+          <option value="presetB">劇本B：造神爆發</option>
+          <option value="presetC">劇本C：泥地特化</option>
+        </select>
+        <button class="btn sm" id="btnSyncActiveTop" title="依目前年份將 01 牧場馬同步至 05 現役表">🔄 同步現役</button>
+        <button class="btn sm" id="btnSyncNow" title="完整重載 9 分頁試算表">☁️ 全量重載</button>
+        <span class="status-pill" id="badgeSheetStat" title="9分頁實表統計">📊 --</span>
+        <span class="status-pill" id="badgeMasterStat" title="全量血統圖譜來源">🧬 --</span>
+      </div>
     </div>
   </header>
+
   <nav class="tabs-desktop" id="desktopNav">
-    <button class="tab-btn active" data-tab="commander">🧭 年度指揮中心</button>
-    <button class="tab-btn" data-tab="ranch">🧬 選妃引擎＆41欄名冊</button>
-    <button class="tab-btn" data-tab="encyclopedia">🔍 查馬百科＆稀有毛色</button>
-    <button class="tab-btn" data-tab="schedule">🏆 19槽排程＆52週甘特</button>
-    <button class="tab-btn" data-tab="admin">⚙️ 02/03/04/08/09管理</button>
+    <button class="tab-btn active" data-tab="commander">🧭 指揮中心</button>
+    <button class="tab-btn" data-tab="myranch">🏡 我的牧場</button>
+    <button class="tab-btn" data-tab="ranch">🧬 選妃引擎</button>
+    <button class="tab-btn" data-tab="encyclopedia">🔍 查馬百科</button>
+    <button class="tab-btn" data-tab="schedule">🏆 19槽排程</button>
+    <button class="tab-btn" data-tab="admin">⚙️ 系統管理</button>
   </nav>
+
   <main class="main">
     <div id="loadBanner" class="card" style="display:none;border-color:#0284c7">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span id="loadBannerText">載入中...</span><span id="loadBannerPct" class="mono muted"></span></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <span id="loadBannerText">載入中...</span>
+        <span id="loadBannerPct" class="mono muted"></span>
+      </div>
     </div>
     <section id="pane-commander" class="pane active"></section>
+    <section id="pane-myranch" class="pane"></section>
     <section id="pane-ranch" class="pane"></section>
     <section id="pane-encyclopedia" class="pane"></section>
     <section id="pane-schedule" class="pane"></section>
     <section id="pane-admin" class="pane"></section>
   </main>
+
   <nav class="bottom-nav" id="mobileNav">
     <button class="bnav-btn active" data-tab="commander"><span class="ico">🧭</span><span>指揮</span></button>
+    <button class="bnav-btn" data-tab="myranch"><span class="ico">🏡</span><span>牧場</span></button>
     <button class="bnav-btn" data-tab="ranch"><span class="ico">🧬</span><span>選妃</span></button>
     <button class="bnav-btn" data-tab="encyclopedia"><span class="ico">🔍</span><span>百科</span></button>
     <button class="bnav-btn" data-tab="schedule"><span class="ico">🏆</span><span>排程</span></button>
     <button class="bnav-btn" data-tab="admin"><span class="ico">⚙️</span><span>管理</span></button>
   </nav>
+
   <div class="modal-bg" id="connModal">
     <div class="modal">
-      <div class="card-hd"><div class="card-title">🔌 V5.1 GAS JSON API 連線設定（僅存本機瀏覽器）</div><button class="btn sm" id="btnCloseConnModal">✕</button></div>
-      <p class="muted" style="margin-top:0">沿用 V5.0 既有的 <code>/exec</code> 網址與 <code>wp10_</code> 金鑰即可無縫升級 V5.1！全部讀寫走 <code>POST text/plain</code>（零 CORS、網址零外洩金鑰）。</p>
+      <div class="card-hd"><div class="card-title">🔌 V5.2 GAS JSON API 連線設定（僅存本機瀏覽器）</div><button class="btn sm" id="btnCloseConnModal">✕</button></div>
+      <p class="muted" style="margin-top:0">沿用既有 <code>/exec</code> 網址與 <code>wp10_</code> 金鑰即可無縫升級 V5.2！全部讀寫走 <code>POST text/plain</code>（零 CORS、網址零外洩金鑰）。</p>
       <div class="field" style="margin-bottom:9px"><label>GAS Web App 網址（結尾為 /exec）</label><input type="url" id="cfgGasUrl" placeholder="https://script.google.com/macros/s/xxxxx/exec"></div>
-      <div class="field" style="margin-bottom:11px"><label>V5.1 API 存取金鑰 (wp10_...)</label><input type="password" id="cfgApiToken" placeholder="貼上試算表產生的 API 金鑰"></div>
+      <div class="field" style="margin-bottom:11px"><label>API 存取金鑰 (wp10_...)</label><input type="password" id="cfgApiToken" placeholder="貼上試算表產生的 API 金鑰"></div>
       <div class="ctl-row">
         <button class="btn primary" id="btnSaveConn">💾 儲存並連線同步</button>
         <button class="btn" id="btnTestConn">🧪 測試連線</button>
@@ -70,11 +92,13 @@
   </div>
   <div class="modal-bg" id="editModal"><div class="modal" id="editModalBody"></div></div>
   <div class="toast" id="toastBox"></div>
+
   <script type="module" src="./js/api.js"></script>
   <script type="module" src="./js/engine_graph.js"></script>
   <script type="module" src="./js/engine_breeding.js"></script>
   <script type="module" src="./js/engine_schedule.js"></script>
   <script type="module" src="./js/ui_commander.js"></script>
+  <script type="module" src="./js/ui_my_ranch.js"></script>
   <script type="module" src="./js/ui_ranch_modal.js"></script>
   <script type="module" src="./js/ui_ranch.js"></script>
   <script type="module" src="./js/ui_encyclopedia.js"></script>
