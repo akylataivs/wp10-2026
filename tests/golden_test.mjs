@@ -276,12 +276,16 @@ test('S-08 排除 △ 場地適性 ＆ PS5 ローテーション文字表輸出'
 
 // Original D-01 ~ D-05
 test('D-01 V5.2 關鍵模組與獨立我的牧場檔案完整存在', () => {
-  ['gas/01_API_Auth_Lock.js', 'gas/02_Sheets_IO.js', 'gas/03_Sync_Repair_Menu.js', 'web/js/ui_my_ranch.js', 'web/js/ui_ranch_modal.js', 'web/js/ui_schedule_modal.js'].forEach((p) => {
+  ['gas/01_API_Auth_Lock.js', 'gas/02_Sheets_IO.js', 'gas/03_Sync_Repair_Menu.js', 'web/js/engine_dict.js', 'web/js/engine_graph.js', 'web/js/ui_my_ranch.js', 'web/js/ui_ranch_modal.js', 'web/js/ui_schedule_modal.js'].forEach((p) => {
     assert.ok(fs.existsSync(p), 'Missing ' + p);
   });
 });
 
-test('D-02 01 表 41 欄契約與 GAS 單檔 <= 35KB 檢查', () => {
+test('D-02 01 表 41 欄契約、GAS <= 35KB 與 Web JS <= 38KB (38912B) 檢查', () => {
+  fs.readdirSync('web/js').filter((f) => f.endsWith('.js')).forEach((f) => {
+    const st = fs.statSync('web/js/' + f);
+    assert.ok(st.size <= 38912, `web/js/${f} exceeds 38912B: ${st.size}`);
+  });
   ['gas/01_API_Auth_Lock.js', 'gas/02_Sheets_IO.js', 'gas/03_Sync_Repair_Menu.js'].forEach((p) => {
     const stat = fs.statSync(p);
     assert.ok(stat.size <= 35840, `${p} exceeds 35KB: ${stat.size}`);
@@ -303,7 +307,7 @@ test('D-04 安全紅線（0 硬編碼 Gmail、doGet 僅 health）', () => {
 
 test('D-05 Service Worker Network-First 策略含 ui_my_ranch.js', () => {
   const sw = fs.readFileSync('web/sw.js', 'utf8');
-  assert.ok(sw.includes('__BUILD_HASH__') && sw.includes('ui_my_ranch.js'));
+  assert.ok(sw.includes('__BUILD_HASH__') && sw.includes('ui_my_ranch.js') && sw.includes('engine_dict.js'));
 });
 
 // ============================================================================
