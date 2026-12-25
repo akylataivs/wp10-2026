@@ -1,5 +1,5 @@
 /**
- * WP10 2026 V5.2.1 — Pure Zero-DOM Engine 1/3：engine_graph.js
+ * WP10 2026 V5.2.2 — Pure Zero-DOM Engine 1/3：engine_graph.js
  * 18 層血統圖譜（防同名撞車＋國籍括號剝除）、全域雙語引擎（未買英文/已買雙語/純日不翻）、
  * 封殺史實馬遞迴屏蔽全後代、始祖自動世代、2歲命名助手、三洲繁殖容量預測、仿 PS5 3/4 代血統樹
  * （靜態字典與無狀態輔助函式已解耦至 engine_dict.js 並於此完整 re-export，確保單檔 <= 38 KB）
@@ -109,11 +109,23 @@ export function evaluateCoatBreeding(sireCoat, damCoat, ctx = APP) {
 }
 
 let _graphCache = null;
+let _graphSig = '';
 let _bannedCache = null;
-export function invalidateGraph() { _graphCache = null; _bannedCache = null; }
+let _bannedSig = '';
+export function invalidateGraph() { _graphCache = null; _graphSig = ''; _bannedCache = null; _bannedSig = ''; }
+
+function computeGraphSig(ctx) {
+  return `${(ctx.master || []).length}_${(ctx.ranch || []).length}_${(ctx.systems || []).length}_${(ctx.ancestors || []).length}`;
+}
+
+function computeBannedSig(ctx) {
+  const raw = String(getSchedParam('BANNED_HISTORICAL_HORSES', 'ノーザンテースト(1971)', ctx) || '');
+  return `${computeGraphSig(ctx)}_${raw}`;
+}
 
 export function buildGraphIndex(ctx = APP, forceRebuild = false) {
-  if (!forceRebuild && ctx === APP && _graphCache) return _graphCache;
+  const sig = ctx === APP ? computeGraphSig(ctx) : '';
+  if (!forceRebuild && ctx === APP && _graphCache && _graphSig === sig) return _graphCache;
 
   const sysByKey = new Map();
   (ctx.systems || []).forEach((s) => {
@@ -280,7 +292,7 @@ export function buildGraphIndex(ctx = APP, forceRebuild = false) {
   };
 
   const graph = { sysByKey, byId, byNameList, enByJpKey, ownedKeySet, lookupParent, lookupHorse, getSysOfHorse, getParentSysName, getShiftWarn, resolvePed3, resolvePed4 };
-  if (ctx === APP) _graphCache = graph;
+  if (ctx === APP) { _graphCache = graph; _graphSig = sig; }
   return graph;
 }
 
@@ -367,7 +379,8 @@ export function getBannedRootList(ctx = APP) {
 }
 
 export function buildBannedDescendantSet(ctx = APP, customRoots = null) {
-  if (!customRoots && ctx === APP && _bannedCache) return _bannedCache;
+  const bSig = (!customRoots && ctx === APP) ? computeBannedSig(ctx) : '';
+  if (!customRoots && ctx === APP && _bannedCache && _bannedSig === bSig) return _bannedCache;
   const roots = customRoots || getBannedRootList(ctx);
   const bannedKeys = new Set();
   const bannedIds = new Set();
@@ -388,7 +401,7 @@ export function buildBannedDescendantSet(ctx = APP, customRoots = null) {
 
   if (bannedKeys.size === 0) {
     const empty = { bannedKeys, bannedIds, count: 0, sTierCount: 0, whiteCount: 0 };
-    if (!customRoots && ctx === APP) _bannedCache = empty;
+    if (!customRoots && ctx === APP) { _bannedCache = empty; _bannedSig = bSig; }
     return empty;
   }
 
@@ -422,7 +435,7 @@ export function buildBannedDescendantSet(ctx = APP, customRoots = null) {
     }
   });
   const res = { bannedKeys, bannedIds, count, sTierCount, whiteCount };
-  if (!customRoots && ctx === APP) _bannedCache = res;
+  if (!customRoots && ctx === APP) { _bannedCache = res; _bannedSig = bSig; }
   return res;
 }
 
@@ -628,3 +641,7 @@ export function renderPedigreeTreeHtml(h, ctx = APP, opts = {}) {
     </div>
   </div>`;
 }
+
+APP.onChange((reason) => {
+  if (['all', 'bootstrap', 'master', 'ranch', 'systems'].includes(reason)) invalidateGraph();
+});
