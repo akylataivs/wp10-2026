@@ -1,5 +1,5 @@
 /**
- * WP10 2026 V5.2.2 — Pure Zero-DOM Engine 1/3：engine_graph.js
+ * WP10 2026 V5.2.3 — Pure Zero-DOM Engine 1/3：engine_graph.js
  * 18 層血統圖譜（防同名撞車＋國籍括號剝除）、全域雙語引擎（未買英文/已買雙語/純日不翻）、
  * 封殺史實馬遞迴屏蔽全後代、始祖自動世代、2歲命名助手、三洲繁殖容量預測、仿 PS5 3/4 代血統樹
  * （靜態字典與無狀態輔助函式已解耦至 engine_dict.js 並於此完整 re-export，確保單檔 <= 38 KB）
@@ -142,18 +142,25 @@ export function buildGraphIndex(ctx = APP, forceRebuild = false) {
   const byId = new Map();
   const byNameList = new Map();
   const enByJpKey = new Map();
+  const jpByEnKey = new Map();
   const ownedKeySet = new Set();
 
-  Object.entries(FOREIGN_EN_FALLBACK).forEach(([jp, en]) => enByJpKey.set(normKey(jp), en));
+  Object.entries(FOREIGN_EN_FALLBACK).forEach(([jp, en]) => {
+    const jk = normKey(jp), ek = normKey(en);
+    if (jk && ek) { enByJpKey.set(jk, en); jpByEnKey.set(ek, jp); }
+  });
 
   const pushHorse = (h, pri) => {
     const obj = Object.assign({ _pri: pri }, h);
     if (h.id !== undefined && h.id !== null && String(h.id) !== '') byId.set(String(h.id), obj);
     const jp = h.nameJp || h.jp || '';
     const en = h.nameEn || h.en || '';
-    if (jp && en && /[a-zA-Z]/.test(en)) enByJpKey.set(normKey(jp), en);
-    [jp, en].forEach((nm) => {
-      const nk = normKey(nm);
+    const jk = normKey(jp), ek = normKey(en);
+    if (jk && en && /[a-zA-Z]/.test(en)) { enByJpKey.set(jk, en); if (ek) jpByEnKey.set(ek, jp); }
+    const keys = new Set();
+    if (jk) { keys.add(jk); const fbEn = enByJpKey.get(jk); if (fbEn) keys.add(normKey(fbEn)); }
+    if (ek) { keys.add(ek); const fbJp = jpByEnKey.get(ek); if (fbJp) keys.add(normKey(fbJp)); }
+    keys.forEach((nk) => {
       if (!nk) return;
       if (!byNameList.has(nk)) byNameList.set(nk, []);
       byNameList.get(nk).push(obj);
@@ -170,7 +177,11 @@ export function buildGraphIndex(ctx = APP, forceRebuild = false) {
     pushHorse(r, 3);
     if (['在籍中', '現役中', '幼駒'].includes(r.ranchStatus)) {
       const nk = normKey(r.nameJp);
-      if (nk) ownedKeySet.add(nk);
+      if (nk) {
+        ownedKeySet.add(nk);
+        const enA = enByJpKey.get(nk);
+        if (enA) ownedKeySet.add(normKey(enA));
+      }
     }
   });
 
@@ -220,8 +231,19 @@ export function buildGraphIndex(ctx = APP, forceRebuild = false) {
     if (direct) return direct;
     if (h.sireId || h.sireRaw) {
       const sire = lookupParent(h.sireRaw, h.birthYear, h.sireId, '牡');
-      if (sire && sire !== h) return getSysOfHorse(sire, depth + 1, h.birthYear);
+      if (sire && sire !== h) {
+        const res = getSysOfHorse(sire, depth + 1, h.birthYear);
+        if (res) return res;
+      }
       if (h.sireRaw) { const sDirect = sysByKey.get(normKey(h.sireRaw)); if (sDirect) return sDirect; }
+    }
+    if (Array.isArray(h.ped2) && h.ped2[0]) {
+      const r2 = getSysOfHorse(h.ped2[0], depth + 2, Number(h.birthYear || 0) ? Number(h.birthYear) - 8 : 0);
+      if (r2) return r2;
+    }
+    if (Array.isArray(h.ped3) && h.ped3[0]) {
+      const r3 = getSysOfHorse(h.ped3[0], depth + 3, Number(h.birthYear || 0) ? Number(h.birthYear) - 16 : 0);
+      if (r3) return r3;
     }
     return null;
   };

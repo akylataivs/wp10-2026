@@ -1,4 +1,4 @@
-const CACHE_NAME = 'wp10-v522-__BUILD_HASH__';
+const CACHE_NAME = 'wp10-v523-__BUILD_HASH__';
 const SHELL_ASSETS = [
   './', './index.html', './manifest.json', './css/app.css',
   './js/api.js', './js/engine_dict.js', './js/engine_graph.js', './js/engine_breeding.js', './js/engine_schedule.js',
