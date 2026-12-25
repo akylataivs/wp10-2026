@@ -132,7 +132,7 @@ const MOCK_CTX = {
 let passed = 0;
 function test(id, fn) { fn(); passed++; console.log(`  [PASS] ${id}`); }
 
-console.log('=== WP10 2026 V5.2 34-Group Golden Regression Suite ===');
+console.log('=== WP10 2026 V5.2 35-Group Golden Regression Suite ===');
 const g = buildGraphIndex(MOCK_CTX, true);
 
 // Original B-01 ~ B-08
@@ -440,4 +440,15 @@ test('V52-13 08表異質副系未買時雙語引擎正確反查英文名', () =>
   assert.equal(f2.primary, 'Blushing Groom');
 });
 
-console.log(`\nALL ${passed}/34 GOLDEN TESTS PASSED! (WP10 2026 V5.2)`);
+test('V52-14 主庫延遲載入後圖譜與封殺快取自動失效（修補 0 匹封殺與系統不明）', () => {
+  const dyn = Object.assign({}, MOCK_CTX, { master: [] });
+  const gEmpty = buildGraphIndex(dyn, true);
+  assert.equal(buildBannedDescendantSet(dyn).count, 0);
+  dyn.master = MOCK_CTX.master;
+  const deepImpact = { nameJp: 'ディープインパクト', birthYear: 2002, sex: '牡', sireRaw: 'サンデーサイレンス', sireId: 401 };
+  const gLoaded = buildGraphIndex(dyn, true);
+  assert.equal(gLoaded.getSysOfHorse(deepImpact)?.jp, 'ターントゥ');
+  assert.ok(buildBannedDescendantSet(dyn).count >= 5);
+});
+
+console.log(`\nALL ${passed}/35 GOLDEN TESTS PASSED! (WP10 2026 V5.2.2)`);
