@@ -11,7 +11,7 @@
  */
 
 const CONFIG = {
-  VERSION: 'V5.2.0 PWA-Clasp',
+  VERSION: 'V5.2.1 PWA-Clasp',
   SCHEMA_VERSION: 52,
   SHEET_RANCH: '01_我的牧場_繁殖母馬',
   SHEET_SYSTEMS: '02_動態系統確立控制表',
