@@ -1,5 +1,5 @@
 /**
- * WP10 2026 V5.2 — 分頁 6：⚙️ 02系統・03始祖・04/08參數熱編・09幼駒CRUD・封殺與極速同步診斷
+ * WP10 2026 V5.3 — 分頁 6：⚙️ 02系統(新增/熱編)・03始祖(檢視/新增)・04/08參數熱編・09幼駒CRUD・診斷
  */
 
 import { APP, gasCall, toast, idbClearAll, loadMasterData, exportLocalSnapshotJson, syncHotSmart } from './api.js';
@@ -9,7 +9,7 @@ import {
 } from './engine_graph.js';
 import { openFoalModal } from './ui_ranch_modal.js';
 
-const A = { sub: 'foals', foalSort: 'year', sysQ: '' };
+const A = { sub: 'foals', foalSort: 'year', sysQ: '', ancQ: '' };
 
 export function renderAdmin() {
   const pane = document.getElementById('pane-admin');
@@ -23,7 +23,7 @@ export function renderAdmin() {
     html = `<div class="card">
       <div class="card-hd"><div class="card-title">🐴 09_幼駒觀察庫 (${foals.length} 筆・支援編輯與清理SL捨棄)</div>
         <div class="ctl-row" style="margin:0">
-          <select id="adFoalSort" style="width:auto"><option value="year" ${A.foalSort==='year'?'selected':''}>產年新→舊</option><option value="gojuon" ${A.foalSort==='gojuon'?'selected':''}>🇯🇵PS5五十音</option></select>
+          <select id="adFoalSort" style="width:auto"><option value="year" ${A.foalSort==='year'?'selected':''}>產年新→舊</option><option value="gojuon" ${A.foalSort==='gojuon'?'selected':''}>PS5五十音</option></select>
           <button class="btn sm primary" id="adAddFoal">➕ 新增幼駒</button>
           <button class="btn sm danger" id="adPurgeSL">🧹 清除SL捨棄</button>
         </div>
@@ -44,15 +44,31 @@ export function renderAdmin() {
       </table></div>
     </div>`;
   } else if (A.sub === 'systems') {
-    const rows = (APP.systems || []).map((s, i) => ({ s, i })).filter(({ s }) => !A.sysQ.trim() || s.jp.includes(A.sysQ.trim()) || s.key.toLowerCase().includes(A.sysQ.trim().toLowerCase()));
+    const qLow = A.sysQ.trim().toLowerCase();
+    const rows = (APP.systems || []).map((s, i) => ({ s, i })).filter(({ s }) => !qLow || s.jp.toLowerCase().includes(qLow) || s.key.toLowerCase().includes(qLow) || String(s.parentJp||'').toLowerCase().includes(qLow));
     html = `<div class="card">
       <div class="card-hd">
-        <div class="card-title">🧬 02_動態系統確立控制表 (${(APP.systems||[]).length} 筆)</div>
+        <div class="card-title">🧬 02_動態系統確立控制表 (${(APP.systems||[]).length} 筆・顯示 ${rows.length} 筆)</div>
         <div class="ctl-row" style="margin:0">
-          <input type="search" id="adSysQ" name="wp10_sys_q" autocomplete="off" spellcheck="false" value="${escHtml(A.sysQ)}" placeholder="搜尋系統名(按Enter篩選)..." style="width:170px">
+          <input type="search" id="adSysQ" name="wp10_sys_q" autocomplete="off" spellcheck="false" value="${escHtml(A.sysQ)}" placeholder="搜尋系統名(按Enter篩選)..." style="width:175px">
           <button class="btn primary" id="adSaveSys">💾 回寫 02 表</button>
         </div>
       </div>
+
+      <details class="acc" style="margin-bottom:8px">
+        <summary>➕ 新增已確立子／親系統（如 1976 トキノミノル 確立直錄 02 表）</summary>
+        <div class="grid-4" style="margin-top:7px">
+          <div class="field"><label>系統日文名 *</label><input type="text" id="nsJp" placeholder="如 トキノミノル"></div>
+          <div class="field"><label>英文鍵 *</label><input type="text" id="nsKey" placeholder="如 Tokino Minoru"></div>
+          <div class="field"><label>種類</label><select id="nsKind"><option value="子">子系統</option><option value="親">親系統</option><option value="世">世界系統</option></select></div>
+          <div class="field"><label>所屬親系統 (子系統填)</label><input type="text" id="nsPar" placeholder="如 ヘロド"></div>
+          <div class="field"><label>特性</label><select id="nsType"><option value="SP">SP</option><option value="無">無</option><option value="ST">ST</option></select></div>
+          <div class="field"><label>状況</label><input type="text" id="nsStat" value="確立"></div>
+          <div class="field"><label>ニックス對象</label><input type="text" id="nsNick" placeholder="如 ヒンドスタン,ボワルセル"></div>
+          <div class="field" style="justify-content:flex-end"><button class="btn success" id="nsAddBtn">➕ 寫入新系統</button></div>
+        </div>
+      </details>
+
       <div class="tbl-wrap"><table>
         <thead><tr><th>系統名</th><th>種</th><th>所屬親系統</th><th>特性</th><th>世界%</th><th>日本%</th><th>状況</th><th>ニックス對象</th><th>封殺</th></tr></thead>
         <tbody>${rows.map(({ s, i }) => `<tr>
@@ -69,8 +85,10 @@ export function renderAdmin() {
       </table></div>
     </div>`;
   } else if (A.sub === 'ancestors') {
+    const aq = A.ancQ.trim().toLowerCase();
+    const ancList = (APP.ancestors || []).filter((a) => !aq || [a.en, a.jp, a.sireRaw, a.damRaw, a.root, a.shiftWarn].some((x) => String(x || '').toLowerCase().includes(aq)));
     html = `<div class="card">
-      <div class="card-hd"><div class="card-title">📜 03_古典始祖修正字典（${(APP.ancestors||[]).length} 筆・支援新增）</div></div>
+      <div class="card-hd"><div class="card-title">📜 03_古典始祖修正字典（${(APP.ancestors||[]).length} 筆・支援查閱與新增）</div></div>
       <div class="grid-4" style="margin-bottom:8px">
         <div class="field"><label>英文名 *</label><input type="text" id="anEn" placeholder="如 Halo"></div>
         <div class="field"><label>日文名 *</label><input type="text" id="anJp" placeholder="如 ヘイロー"></div>
@@ -81,7 +99,21 @@ export function renderAdmin() {
         <div class="field"><label>所屬系統</label><input type="text" id="anRoot"></div>
         <div class="field"><label>1968轉性預警 / 備註</label><input type="text" id="anWarn"></div>
       </div>
-      <button class="btn primary" id="anAddBtn">➕ 新增寫入 03 表</button>
+      <div class="ctl-row">
+        <button class="btn primary" id="anAddBtn">➕ 新增寫入 03 表</button>
+        <input type="search" id="adAncQ" name="wp10_anc_q" autocomplete="off" spellcheck="false" value="${escHtml(A.ancQ)}" placeholder="搜尋既有 03 字典條目..." style="max-width:240px;margin-left:auto">
+      </div>
+      <div class="tbl-wrap" style="max-height:380px;overflow-y:auto"><table>
+        <thead><tr><th>英文名</th><th>日文名</th><th>生年/性</th><th>父 × 母</th><th>系統</th><th>預警/備註</th></tr></thead>
+        <tbody>${ancList.slice(0, 120).map((a) => `<tr>
+          <td><strong>${escHtml(a.en)}</strong></td>
+          <td>${escHtml(a.jp)}</td>
+          <td>${a.birthYear||'-'} ${escHtml(a.sex||'')}</td>
+          <td style="font-size:11.5px">${escHtml(a.sireRaw||'-')} × ${escHtml(a.damRaw||'-')}</td>
+          <td><span class="badge b-sp">${escHtml(a.root||'-')}</span></td>
+          <td class="muted" style="font-size:11px">${escHtml(a.shiftWarn || a.note || '')}</td>
+        </tr>`).join('') || '<tr><td colspan="6" class="muted">無符合條件之 03 字典紀錄。</td></tr>'}</tbody>
+      </table></div>
     </div>`;
   } else if (A.sub === 'params04') {
     html = `<div class="card">
@@ -115,9 +147,9 @@ export function renderAdmin() {
     const banRoots = getBannedRootList(APP);
     const banDesc = buildBannedDescendantSet(APP);
     html = `<div class="card">
-      <div class="card-hd"><div class="card-title">🛠️ V5.2 雲端修補、封殺總覽、本機快照與極速同步診斷</div></div>
+      <div class="card-hd"><div class="card-title">🛠️ V5.3 雲端修補、封殺總覽、本機快照與極速同步診斷</div></div>
       <div class="grid-3" style="margin-bottom:9px">
-        <div class="prog-box"><div class="muted">主庫來源</div><div style="font-weight:700">${escHtml(APP.masterSource)}</div></div>
+        <div class="prog-box"><div class="muted">主庫來源（自動偵測 .gz 更新）</div><div style="font-weight:700">${escHtml(APP.masterSource)}</div></div>
         <div class="prog-box"><div class="muted">綁定試算表</div><div style="font-weight:700">${escHtml(APP.sheetName || '未連線')}</div></div>
         <div class="prog-box"><div class="muted">MD5 熱指紋 / 樂觀鎖</div><div class="mono" style="font-size:10.5px">01:${escHtml(APP.hotDigests.ranch||'-')}<br>05:${escHtml(APP.hotDigests.active||'-')}</div></div>
       </div>
@@ -126,7 +158,7 @@ export function renderAdmin() {
         ${banRoots.map((r) => `<span class="badge b-danger" style="margin:2px">${escHtml(r.raw)}</span>`).join('') || '<span class="muted">無</span>'}
       </div>
       <div class="ctl-row">
-        <button class="btn primary" id="adRepair">🚀 V5.2 一鍵修補（清亂碼＋補毛色＋SP79補S+＋08新參數）</button>
+        <button class="btn primary" id="adRepair">🚀 V5.3 一鍵修補（清亂碼＋補毛色＋SP79補S+＋08新參數）</button>
         <button class="btn gold" id="adHotNow">⚡ 立即極速熱同步</button>
         <button class="btn success" id="adBackup">📦 匯出 9 分頁快照 JSON</button>
         <button class="btn warn" id="adReloadGz">⬇️ 清除 IDB 並重載 .gz 主庫</button>
@@ -171,6 +203,24 @@ export function renderAdmin() {
     pane.querySelectorAll('.ad-fedit').forEach((b) => b.addEventListener('click', () => openFoalModal(foals[Number(b.dataset.i)])));
   } else if (A.sub === 'systems') {
     pane.querySelector('#adSysQ')?.addEventListener('change', (e) => { A.sysQ = e.target.value; renderAdmin(); });
+    pane.querySelector('#nsAddBtn')?.addEventListener('click', async () => {
+      const sys = {
+        jp: pane.querySelector('#nsJp').value.trim(),
+        key: pane.querySelector('#nsKey').value.trim(),
+        kind: pane.querySelector('#nsKind').value,
+        parentJp: pane.querySelector('#nsPar').value.trim(),
+        sysType: pane.querySelector('#nsType').value,
+        status: pane.querySelector('#nsStat').value.trim() || '確立',
+        nicksTargets: pane.querySelector('#nsNick').value.trim()
+      };
+      if (!sys.jp && !sys.key) return toast('請輸入系統日文名或英文鍵');
+      try {
+        const r = await gasCall('addSystem', { system: sys });
+        if (r.systems) APP.systems = r.systems;
+        invalidateGraph(); APP.emit('bootstrap');
+        toast(`✅ 已寫入 02 系統表：${sys.jp || sys.key} (${sys.kind}/${sys.sysType})`);
+      } catch (e) { toast('❌ ' + e.message); }
+    });
     pane.querySelector('#adSaveSys')?.addEventListener('click', async () => {
       pane.querySelectorAll('.s-par').forEach((el) => { APP.systems[Number(el.dataset.i)].parentJp = el.value.trim(); });
       pane.querySelectorAll('.s-typ').forEach((el) => { APP.systems[Number(el.dataset.i)].sysType = el.value; });
@@ -183,6 +233,7 @@ export function renderAdmin() {
       try { await gasCall('saveSystems', { systemsList: APP.systems }); APP.emit('bootstrap'); toast('✅ 02 系統表已回寫'); } catch (e) { toast('❌ ' + e.message); }
     });
   } else if (A.sub === 'ancestors') {
+    pane.querySelector('#adAncQ')?.addEventListener('change', (e) => { A.ancQ = e.target.value; renderAdmin(); });
     pane.querySelector('#anAddBtn')?.addEventListener('click', async () => {
       const anc = {
         en: pane.querySelector('#anEn').value.trim(), jp: pane.querySelector('#anJp').value.trim(),
@@ -208,7 +259,7 @@ export function renderAdmin() {
     });
   } else {
     pane.querySelector('#adRepair')?.addEventListener('click', async () => {
-      try { toast('🚀 V5.2 一鍵修補中...'); const r = await gasCall('runRepair'); if (r.ranch) APP.ranch = r.ranch; if (r.systems) APP.systems = r.systems; if (r.scheduleParams) APP.scheduleParams = r.scheduleParams; invalidateGraph(); APP.emit('all'); alert(r.msg || '✅ 修補完成'); } catch (e) { toast('❌ ' + e.message); }
+      try { toast('🚀 V5.3 一鍵修補中...'); const r = await gasCall('runRepair'); if (r.ranch) APP.ranch = r.ranch; if (r.systems) APP.systems = r.systems; if (r.scheduleParams) APP.scheduleParams = r.scheduleParams; invalidateGraph(); APP.emit('all'); alert(r.msg || '✅ 修補完成'); } catch (e) { toast('❌ ' + e.message); }
     });
     pane.querySelector('#adHotNow')?.addEventListener('click', () => syncHotSmart(false));
     pane.querySelector('#adBackup')?.addEventListener('click', () => exportLocalSnapshotJson());
@@ -217,5 +268,7 @@ export function renderAdmin() {
 }
 
 APP.onChange((reason) => {
-  if (['all', 'bootstrap', 'master', 'foals', 'lang', 'tab:admin'].includes(reason)) renderAdmin();
+  if (['all', 'bootstrap', 'master', 'foals', 'lang', 'tab:admin'].includes(reason) && APP.activeTab === 'admin') {
+    renderAdmin();
+  }
 });

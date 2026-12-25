@@ -1,14 +1,12 @@
 /**
- * WP10 2026 V5.2 — Pure Zero-DOM Engine 3/3：engine_schedule.js
- * 完整保留 V5.1.1 全部排程規則 + V5.2 新增：
- * - detectScheduleCollisions() 即時偵測自家馬撞場清單
- * - resolveCollisionsKeepLocked() 保留已鎖定馬＆已釘選場次，自動重排其餘馬歸零衝突
- * - buildTripleCrownTrophyWall() 17 組官方 +4 三冠獎盃牆 (#12)
- * - calcHallOfFameProgress() 8 勝金殿堂／1,500 萬種付料達標進度 (#15)
+ * WP10 2026 V5.3 — Pure Zero-DOM Engine 3/3：engine_schedule.js
+ * 完整保留 V5.2 全部排程規則 + V5.3 P0-10 修正：
+ * - calcFleetDashboardStats() 新增 founderRegSires（嚴格只計入自家始祖血脈直屬種牡馬），
+ *   同時保留 regSires（全牧場在籍種馬），絕不把 Halo/Secretariat 副線誤算進始祖條件③！
  */
 
 import { APP } from './api.js';
-import { getSchedParam } from './engine_graph.js';
+import { getSchedParam, calcFounderGeneration } from './engine_graph.js';
 
 export const ROLE_WAVE = {
   '👑主力王牌': 1, '🔥魔改異質種馬': 2, '💎魔改史實母馬': 3,
@@ -432,10 +430,12 @@ export function calcFleetDashboardStats(ctx = APP) {
   });
 
   const regSires = { JP: 0, EU: 0, US: 0 };
+  const founderRegSires = { JP: 0, EU: 0, US: 0 };
   (ctx.ranch || []).forEach((r) => {
     if (r.sex === '牡' && r.ranchStatus === '在籍中') {
       const reg = r.region || 'JP';
       if (regSires[reg] !== undefined) regSires[reg]++;
+      if (founderRegSires[reg] !== undefined && calcFounderGeneration(r, ctx) >= 0) founderRegSires[reg]++;
     }
   });
 
@@ -445,7 +445,7 @@ export function calcFleetDashboardStats(ctx = APP) {
     totalPrizeYi: Number((totalPrizeWan / 10000).toFixed(2)),
     targetG1: Number(getSchedParam('ANCESTOR_REGION_G1_TARGET', 5, ctx)) || 5,
     targetSires: Number(getSchedParam('ANCESTOR_REGION_SIRE_TARGET', 5, ctx)) || 5,
-    regG1, regSires
+    regG1, regSires, founderRegSires
   };
 }
 
@@ -459,7 +459,7 @@ export function buildPs5RotationCopyText(horse, races, ctx = APP) {
   ];
   let prev = null;
   items.forEach(({ race, pinned }, idx) => {
-    if (prev && (race.absWeek - prev.absWeek) >= grazeGap) lines.push('   🌿 建議空檔放牧（回復疲勞／調子）');
+    if (prev && (race.absWeek - prev.absWeek) >= grazeGap) lines.push('  🌿 建議空檔放牧（回復疲勞／調子）');
     const fly = (race.region && race.region !== horse.origin && (!prev || prev.region !== race.region)) ? '✈️海外遠征 ' : '';
     lines.push(`${String(idx + 1).padStart(2, '0')}. ${race.month}月${race.week}週｜${fly}${race.name} [${race.grade}/${race.region}/${race.distance}m]${race.eligible3C?' 🏆3冠':''}${pinned?' 📌':''}`);
     prev = race;

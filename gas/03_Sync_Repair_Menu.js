@@ -1,9 +1,9 @@
 /**
  * ============================================================================
- * WP10 2026 V5.2 滿血永續版微後端 — 檔案 3/3：03_Sync_Repair_Menu.js
+ * WP10 2026 V5.3 滿血永續版微後端 — 檔案 3/3：03_Sync_Repair_Menu.js
  * 職責：
- * 1. 試算表選單、01 -> 05 全六角同步（含魔改 79/S+ 識別）
- * 2. V5.2 一鍵修補（清亂碼/補毛色/SP=79空白六角補S+/08新參數補齊/14&9組防呆）
+ * 1. 試算表選單、01 -> 05 全六角同步（P0-5 嚴格不誤抓「在籍中」繁殖馬、已退役馬不續增歲數）
+ * 2. V5.3 一鍵修補（清亂碼/補毛色/SP=79空白六角補S+/08新參數補齊/14&9組防呆）
  * 3. 跨表聯動改名 apiRenameHorseCascade_（01/05/09 + 後代父母欄不斷鍊）
  * ============================================================================
  */
@@ -43,17 +43,17 @@ const CORRECT_1968_SHIFT_MAP = {
 
 function onOpen() {
   SpreadsheetApp.getUi()
-    .createMenu('\uD83C\uDFC7 WP10 PWA V5.2')
-    .addItem('\uD83D\uDD11 產生／檢視 V5.2 API 存取金鑰 (GitHub Pages / Actions 用)', 'menuShowOrInitApiToken')
+    .createMenu('\uD83C\uDFC7 WP10 PWA V5.3')
+    .addItem('\uD83D\uDD11 產生／檢視 V5.3 API 存取金鑰 (GitHub Pages / Actions 用)', 'menuShowOrInitApiToken')
     .addItem('\uD83D\uDD01 重新產生新 API 金鑰（舊金鑰立即失效）', 'menuRotateApiToken')
     .addSeparator()
-    .addItem('\uD83D\uDE80 V5.2 一鍵修補與主庫補全（清亂碼/補毛色/79補S+/02/03/08）', 'menuRunV51Repair')
-    .addItem('\uD83D\uDD04 依遊戲年份同步 01 表 \u2192 05 現役賽馬（含全六角與魔改）', 'menuSyncActiveByYear')
+    .addItem('\uD83D\uDE80 V5.3 一鍵修補與主庫補全（清亂碼/補毛色/79補S+/02/03/08）', 'menuRunV51Repair')
+    .addItem('\uD83D\uDD04 依遊戲年份同步 01 表 \u2192 05 現役賽馬（嚴格不誤抓繁殖馬）', 'menuSyncActiveByYear')
     .addItem('\u2705 套用 01 表 (14組) 與 05 表 (9組) 完整下拉驗證防呆', 'menuApplyValidations')
     .addSeparator()
-    .addItem('\uD83D\uDD27 重建精準版 S+A CSV (V5.2 剛性基因＋毛色)', 'repairWP10SACsv')
+    .addItem('\uD83D\uDD27 重建精準版 S+A CSV (V5.3 剛性基因＋毛色)', 'repairWP10SACsv')
     .addItem('\uD83D\uDCCD 重新掃描／重設 Drive 主庫與 Meta 指標', 'menuResetDriveFilePointers')
-    .addItem('\uD83D\uDCCA 檢查 V5.2 API、9 分頁與 WP10_LIVE_CURRENT 鏡像狀態', 'menuCheckV51Status')
+    .addItem('\uD83D\uDCCA 檢查 V5.3 API、9 分頁與 WP10_LIVE_CURRENT 鏡像狀態', 'menuCheckV51Status')
     .addToUi();
 }
 
@@ -63,7 +63,7 @@ function menuShowOrInitApiToken() {
   let tok = getStoredApiToken_();
   let created = false;
   if (!tok) { tok = generateSecureToken_(); props.setProperty(CONFIG.PROP_API_TOKEN, tok); created = true; }
-  ui.alert('WP10 V5.2 API 金鑰管理',
+  ui.alert('WP10 V5.3 API 金鑰管理',
     (created ? '\u2705 已自動產生全新 API 金鑰：\n\n' : '\uD83D\uDD11 目前使用中的 API 金鑰：\n\n') + tok +
     '\n\n請貼入 GitHub Pages 右上角「連線設定」與 GitHub Secrets (WP10_V5_API_TOKEN)。', ui.ButtonSet.OK);
 }
@@ -78,7 +78,7 @@ function menuRotateApiToken() {
 
 function menuRunV51Repair() {
   const res = runV51MigrationAndRepair();
-  SpreadsheetApp.getUi().alert(res.ok ? '\u2705 V5.2 修補完成' : '\u274C 修補失敗', res.ok ? res.msg : res.error, SpreadsheetApp.getUi().ButtonSet.OK);
+  SpreadsheetApp.getUi().alert(res.ok ? '\u2705 V5.3 修補完成' : '\u274C 修補失敗', res.ok ? res.msg : res.error, SpreadsheetApp.getUi().ButtonSet.OK);
 }
 
 function menuSyncActiveByYear() {
@@ -108,7 +108,7 @@ function menuResetDriveFilePointers() {
   const gz = resolveDriveFileSmart_(CONFIG.MASTER_GZ_B64_NAME, CONFIG.PROP_MASTER_GZ_ID);
   const m = resolveDriveFileSmart_(CONFIG.MASTER_JSON_NAME, CONFIG.PROP_MASTER_ID);
   const meta = resolveDriveFileSmart_(CONFIG.META_JSON_NAME, CONFIG.PROP_META_ID);
-  SpreadsheetApp.getUi().alert('Drive 指標已重掃 (V5.2)',
+  SpreadsheetApp.getUi().alert('Drive 指標已重掃 (V5.3)',
     '\u2022 .gz.b64：' + (gz ? (gz.getName() + ' (' + (gz.getSize() / 1048576).toFixed(2) + ' MB)') : '未偵測') +
     '\n\u2022 .json：' + (m ? (m.getName() + ' (' + (m.getSize() / 1048576).toFixed(2) + ' MB)') : '未偵測') +
     '\n\u2022 Meta：' + (meta ? (meta.getName() + ' (' + Math.round(meta.getSize() / 1024) + ' KB)') : '未偵測'),
@@ -138,7 +138,7 @@ function menuCheckV51Status() {
     const sh = ss.getSheetByName(nm);
     lines.push((sh ? '\u2705 ' : '\u26A0\uFE0F 缺 ') + nm + (sh ? (' (' + Math.max(0, sh.getLastRow() - 1) + ' 筆 / ' + sh.getLastColumn() + ' 欄)') : ''));
   });
-  SpreadsheetApp.getUi().alert('WP10 V5.2 滿血永續版健檢', lines.join('\n'), SpreadsheetApp.getUi().ButtonSet.OK);
+  SpreadsheetApp.getUi().alert('WP10 V5.3 滿血永續版健檢', lines.join('\n'), SpreadsheetApp.getUi().ButtonSet.OK);
 }
 
 function syncActiveHorsesByGameYear(gameYearInput) {
@@ -159,15 +159,18 @@ function syncActiveHorsesByGameYear(gameYearInput) {
     actives.forEach(function(a) { actMap.set(normKey_(a.nameJp) + '_' + (Number(a.birthYear) || 0), a); });
     let added = 0, updated = 0;
 
+    // P0-5 修正：已退役馬停止更新歲數
     actives.forEach(function(a) {
+      if (String(a.role || '').indexOf('已退役') >= 0) return;
       if (a.birthYear) { const na = Math.max(2, yr - Number(a.birthYear)); if (na !== a.age) { a.age = na; updated++; } }
     });
 
     ranch.forEach(function(r) {
       const st = String(r.ranchStatus || '').trim();
-      if (st === '待買清單' || st === '舊檔封存' || st === '已退役售出') return;
       const age = yr - Number(r.birthYear || 0);
-      if (st !== '現役中' && !(age >= 2 && age <= 4 && st !== '在籍中') && !(age >= 2 && age <= 3 && st === '在籍中')) return;
+      // P0-5 修正：只同步「現役中」或已滿 2~4 歲的「幼駒」，絕不再把「在籍中」繁殖馬誤抓進 05 表！
+      const eligible = (st === '現役中') || (st === '幼駒' && age >= 2 && age <= 4);
+      if (!eligible) return;
 
       const nk = normKey_(r.nameJp);
       const isMain = normKey_(r.sireRaw) === normKey_('トキノミノル') || nk.indexOf('アキラ') === 0;
@@ -183,6 +186,7 @@ function syncActiveHorsesByGameYear(gameYearInput) {
       const key = nk + '_' + (Number(r.birthYear) || 0);
       const ex = actMap.get(key);
       if (ex) {
+        if (String(ex.role || '').indexOf('已退役') >= 0) return;
         ex.age = Math.max(2, age);
         if (r.spGrade) ex.speedGrade = r.spGrade;
         ['shunpatsu', 'konjo', 'power', 'junan', 'seishin', 'kashikosa', 'kenko', 'turf', 'dirt', 'growth', 'uniqueTrait'].forEach(function(k) { if (r[k]) ex[k] = r[k]; });
@@ -212,7 +216,7 @@ function syncActiveHorsesByGameYear(gameYearInput) {
     });
     writeActiveHorsesUnlocked_(ss, actives);
     const revA = bumpRevisionToken_(ss, CONFIG.PROP_REV_ACTIVE, CONFIG.SHEET_ACTIVE);
-    return { ok: true, msg: '\u2705 依 ' + yr + ' 年同步完成：新增 ' + added + ' 匹、更新 ' + updated + ' 筆（全六角已對齊）。', revActive: revA, digests: getHotDigests_(ss), activeHorses: readActiveHorsesSheet_(ss) };
+    return { ok: true, msg: '\u2705 依 ' + yr + ' 年同步完成：新增 ' + added + ' 匹、更新 ' + updated + ' 筆（已排除在籍繁殖馬與已退役馬）。', revActive: revA, digests: getHotDigests_(ss), activeHorses: readActiveHorsesSheet_(ss) };
   });
 }
 
@@ -251,7 +255,7 @@ function runV51MigrationAndRepair() {
         h.shun = Number(m.shun) || 0; h.ji = Number(m.ji) || 0; h.sho = Number(m.sho) || 0; ch = true;
       }
       if (!h.factorsRaw && Array.isArray(m.factors) && m.factors.length) { h.factorsRaw = m.factors.join(' '); ch = true; }
-      if (!h.coat && m.coat) { h.coat = m.coat; coatsFilled++; ch = true; }
+      const normC = normalizeCoatName_(h.coat || m.coat, h.nameJp); if (normC && normC !== (h.coat || '')) { h.coat = normC; coatsFilled++; ch = true; }
       if (!h.turf && m.turf) { h.turf = m.turf; ch = true; }
       if (!h.dirt && m.dirt) { h.dirt = m.dirt; ch = true; }
       if (!h.growth && m.growth) { h.growth = m.growth; ch = true; }
@@ -305,7 +309,7 @@ function runV51MigrationAndRepair() {
 
     return {
       ok: true, revRanch: revR, digests: getHotDigests_(ss),
-      msg: '\u2705 V5.2 一鍵修補完成！01表補全 ' + enriched + ' 匹（毛色 ' + coatsFilled + '、SP=79補全S+ ' + hex79Filled + ' 匹、清亂碼 ' + notesCleaned + '）、02表ST ' + stFixed + '、03表轉性 ' + ancFixed + '、08表新增 ' + p08Added + ' 參數。',
+      msg: '\u2705 V5.3 一鍵修補完成！01表補全 ' + enriched + ' 匹（毛色 ' + coatsFilled + '、SP=79補全S+ ' + hex79Filled + ' 匹、清亂碼 ' + notesCleaned + '）、02表ST ' + stFixed + '、03表轉性 ' + ancFixed + '、08表新增 ' + p08Added + ' 參數。',
       ranch: readRanchSheet_(ss), systems: readSystemsSheet_(ss), ancestors: readAncestorsSheet_(ss), scheduleParams: readScheduleParamsSheet_(ss)
     };
   });
@@ -414,7 +418,7 @@ function repairWP10SACsv() {
     rows.push([h.id || '', h.tier || '', esc(h.nameJp), esc(h.nameEn), h.birthYear || '', h.sex || '', esc(h.coat), h.subOutput || 0, h.shun || 0, h.ji || 0, h.sho || 0, esc(Array.isArray(h.factors) ? h.factors.join(' ') : ''), esc(h.sireRaw), esc(h.damRaw)].join(','));
   });
   apiSaveCustomCsv_(CONFIG.SA_CSV_NAME, '\uFEFF' + rows.join('\n'));
-  const msg = '\u2705 V5.2 S+A CSV 重建完成！共 ' + sa.length + ' 筆。';
+  const msg = '\u2705 V5.3 S+A CSV 重建完成！共 ' + sa.length + ' 筆。';
   try { SpreadsheetApp.getUi().alert(msg); } catch (ignore) {}
   return { ok: true, msg: msg };
 }
@@ -437,7 +441,7 @@ function applyRanchValidations_(sh) {
   sh.getRange(2, 37, maxRows, 1).setDataValidation(mk(['大人', '普通', '荒', '激']));
   sh.getRange(2, 38, maxRows, 1).setDataValidation(mk(['大逃', '逃', '先', '差', '追', '自在']));
   sh.getRange(2, 39, maxRows, 1).setDataValidation(mk(['JP', 'EU', 'US']));
-  sh.getRange(2, 41, maxRows, 1).setDataValidation(mk(['白毛', '派手な毛色', '尾花栗毛', '尾花栃栗毛', '芦毛', '鹿毛', '黒鹿毛', '青鹿毛', '青毛', '栗毛', '栃栗毛']));
+  sh.getRange(2, 41, maxRows, 1).setDataValidation(mk(['白毛', '尾花栗毛', '尾花栃栗毛', '芦毛', '青毛', '青鹿毛', '黒鹿毛', '鹿毛', '栗毛', '栃栗毛']));
 }
 
 function applyActiveHorseValidations_(sh) {

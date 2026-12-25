@@ -1,18 +1,18 @@
 /**
  * ============================================================================
- * WP10 2026 V5.2 滿血永續版微後端 — 檔案 1/3：01_API_Auth_Lock.js
+ * WP10 2026 V5.3 滿血永續版微後端 — 檔案 1/3：01_API_Auth_Lock.js
  * 職責：
  * 1. doGet 僅保留無敏 health 存活檢測；所有資料讀寫嚴格走 doPost + Token
  * 2. ScriptProperties API 金鑰常數時間比對（程式碼零硬編碼個資）
  * 3. LockService 併發原子鎖 ＋ Revision 樂觀鎖 ＋ MD5 內容雜湊指紋（極速熱同步）
- * 4. syncMirror、區域雙向同步、封殺名單儲存、09 幼駒完整 CRUD
- * 5. 雙輪 CP1252+Latin1 亂碼根治器與三層智慧 Drive 尋檔
+ * 4. syncMirror、單馬與批次區域雙向同步 (batchUpdateRegion)、新增系統 (addSystem)、封殺名單、09 幼駒 CRUD
+ * 5. 雙輪 CP1252+Latin1 亂碼根治器、34 國後綴 normKey_ 與三層智慧 Drive 尋檔
  * ============================================================================
  */
 
 const CONFIG = {
-  VERSION: 'V5.2.1 PWA-Clasp',
-  SCHEMA_VERSION: 52,
+  VERSION: 'V5.3.1 PWA-Clasp',
+  SCHEMA_VERSION: 53,
   SHEET_RANCH: '01_我的牧場_繁殖母馬',
   SHEET_SYSTEMS: '02_動態系統確立控制表',
   SHEET_ANCESTORS: '03_古典始祖修正字典',
@@ -149,7 +149,7 @@ function doGet(e) {
       tokenConfigured: Boolean(getStoredApiToken_()), serverTime: new Date().toISOString()
     });
   }
-  return jsonOut_({ ok: false, error: 'V5.2 安全策略：除 ?action=health 外一律禁止 GET，請使用 POST JSON API。' });
+  return jsonOut_({ ok: false, error: 'V5.3 安全策略：除 ?action=health 外一律禁止 GET，請使用 POST JSON API。' });
 }
 
 function doPost(e) {
@@ -187,10 +187,14 @@ function dispatchApiAction_(action, payload) {
       return apiDeleteRanchHorse_(payload.nameJp, payload.birthYear, payload.alsoDeleteActive);
     case 'updateRanchRegion':
       return apiUpdateHorseRegion_(payload.nameJp, payload.birthYear, payload.region);
+    case 'batchUpdateRegion':
+      return apiBatchUpdateRegion_(payload.items, payload.region);
     case 'renameHorseCascade':
       return apiRenameHorseCascade_(payload);
     case 'saveSystems':
       return apiSaveSystems_(payload.systemsList);
+    case 'addSystem':
+      return apiAddSystem_(payload.system);
     case 'addAncestor':
       return apiAddAncestor_(payload.ancestor);
     case 'saveParams':
@@ -359,7 +363,7 @@ function cleanMojibakeText_(s) {
 
 function normKey_(s) {
   if (!s) return '';
-  const stripped = String(s).trim().replace(/[\(（]\s*(?:USA|GB|IRE|FR|JPN|JP|AUS|CAN|GER|ITY|NZ|ARG|BRZ|SAF|HK|UAE)\s*[\)）]/gi, '');
+  const stripped = String(s).trim().replace(/[\(（]\s*(?:USA|GB|IRE|FR|JPN|JP|AUS|CAN|GER|ITY|NZ|ARG|BRZ|SAF|HK|UAE|CHI|SWI|URU|PER|VEN|PAN|KOR|SIN|SPA|SWE|POL|CZE|HUN|AUT|BEL|HOL|DEN|NOR|TUR|IND|MEX|PR)\s*[\)）]/gi, '');
   return stripped.toLowerCase().replace(/[\s\u3000.\-'’`·・()（）\[\]【】]/g, '');
 }
 
@@ -450,6 +454,56 @@ function apiUpdateHorseRegion_(nameJp, birthYear, region) {
     const revR = hit01 ? bumpRevisionToken_(ss, CONFIG.PROP_REV_RANCH, CONFIG.SHEET_RANCH) : null;
     const revA = hit05 ? bumpRevisionToken_(ss, CONFIG.PROP_REV_ACTIVE, CONFIG.SHEET_ACTIVE) : null;
     return { ok: true, region: reg, revRanch: revR, revActive: revA, digests: getHotDigests_(ss), ranch: hit01 ? readRanchSheet_(ss) : null, activeHorses: hit05 ? readActiveHorsesSheet_(ss) : null };
+  });
+}
+
+function apiBatchUpdateRegion_(items, region) {
+  const reg = (region === 'US' || region === 'EU') ? region : 'JP';
+  const list = Array.isArray(items) ? items : [];
+  if (!list.length) return { ok: false, error: '未選取任何要移區的馬匹' };
+  return withDocLock_(function() {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const keySet = new Set(list.map(function(it) { return normKey_(it.nameJp) + '_' + (Number(it.birthYear) || 0); }));
+    const nameOnlySet = new Set(list.filter(function(it) { return !Number(it.birthYear); }).map(function(it) { return normKey_(it.nameJp); }));
+    let moved01 = 0, moved05 = 0;
+
+    const sh01 = ss.getSheetByName(CONFIG.SHEET_RANCH);
+    if (sh01 && sh01.getLastRow() >= 2) {
+      const nRows = sh01.getLastRow() - 1;
+      const ny = sh01.getRange(2, 1, nRows, 2).getValues();
+      const regCol = sh01.getRange(2, 39, nRows, 1).getValues();
+      for (let i = 0; i < nRows; i++) {
+        const nk = normKey_(ny[i][0]);
+        const yr = Number(ny[i][1]) || 0;
+        if (keySet.has(nk + '_' + yr) || nameOnlySet.has(nk)) {
+          if (String(regCol[i][0] || '') !== reg) { regCol[i][0] = reg; moved01++; }
+        }
+      }
+      if (moved01 > 0) sh01.getRange(2, 39, nRows, 1).setValues(regCol);
+    }
+
+    const sh05 = ss.getSheetByName(CONFIG.SHEET_ACTIVE);
+    if (sh05 && sh05.getLastRow() >= 2) {
+      const nRows5 = sh05.getLastRow() - 1;
+      const ny5 = sh05.getRange(2, 1, nRows5, 2).getValues();
+      const origCol = sh05.getRange(2, 6, nRows5, 1).getValues();
+      for (let i = 0; i < nRows5; i++) {
+        const nk = normKey_(ny5[i][0]);
+        const yr = Number(ny5[i][1]) || 0;
+        if (keySet.has(nk + '_' + yr) || nameOnlySet.has(nk)) {
+          if (String(origCol[i][0] || '') !== reg) { origCol[i][0] = reg; moved05++; }
+        }
+      }
+      if (moved05 > 0) sh05.getRange(2, 6, nRows5, 1).setValues(origCol);
+    }
+
+    const revR = moved01 > 0 ? bumpRevisionToken_(ss, CONFIG.PROP_REV_RANCH, CONFIG.SHEET_RANCH) : null;
+    const revA = moved05 > 0 ? bumpRevisionToken_(ss, CONFIG.PROP_REV_ACTIVE, CONFIG.SHEET_ACTIVE) : null;
+    return {
+      ok: true, region: reg, moved01: moved01, moved05: moved05,
+      revRanch: revR, revActive: revA, digests: getHotDigests_(ss),
+      ranch: readRanchSheet_(ss), activeHorses: moved05 > 0 ? readActiveHorsesSheet_(ss) : null
+    };
   });
 }
 

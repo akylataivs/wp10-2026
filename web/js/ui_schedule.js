@@ -1,16 +1,16 @@
 /**
- * WP10 2026 V5.2 — 分頁 5：🏆 19 槽零撞場現役排程＆52 週月尺甘特圖
- * V5.2 升級：
- * 1. 每馬醒目「🔒 確認鎖定排程」勾選 ＋ 頂部即時自家馬撞場雷達 ＋「🔧 保留鎖定・自動重排避讓衝突」一鍵鍵
- * 2. #12 官方 17 組 +4 三冠獎盃牆（已包辦／進行中／空缺撿漏）
- * 3. #15 8 勝金殿堂／1,500 萬種付料達標進度條
- * 4. 每馬支援 JP/US/EU 區域快切（即時連動跨洲移動與 2 歲出道門檻）、雙語馬名、🔊發音、防斷字甘特圖
+ * WP10 2026 V5.3 — 分頁 5：🏆 19 槽零撞場現役排程＆52 週月尺甘特圖
+ * V5.3 升級：
+ * 1. P0-6 未存排程防蒸發保護：任何入座/重排/鎖定/刪賽/釘選皆亮出未存提醒條；切廄舍國別絕不覆蓋尚未回寫的本地排程
+ * 2. 現役馬卡片同步補齊「🧬 血統」按鈕，就地展開 3/4 代 PS5 血統樹
+ * 3. 修正 Windows 旗幟重複字元（JP/US/EU）
  */
 
 import { APP, gasCall, toast } from './api.js';
 import {
   escHtml, normKey, parseCoatInfo, renderCoatBadgesHtml, renderHexStripHtml,
-  formatHorseNameHtml, renderUmaBadgeHtml, renderAceAndGenBadgesHtml, isAceHorse, invalidateGraph
+  formatHorseNameHtml, renderUmaBadgeHtml, renderAceAndGenBadgesHtml, isAceHorse,
+  invalidateGraph, renderPedigreeTreeHtml
 } from './engine_graph.js';
 import {
   autoScheduleFourWaves, autoSeatZeroCollisionFleet, buildGantt52Weeks,
@@ -22,7 +22,8 @@ import { openBrickScheduleModal, openActiveHorseModal } from './ui_schedule_moda
 
 const SC = {
   filterAge: 'ALL', showRetired: false, useTendency: true, g1Only: true,
-  show07Gallery: false, showTrophyWall: false, tplAgeFilter: 'ALL'
+  show07Gallery: false, showTrophyWall: false, tplAgeFilter: 'ALL',
+  dirty: false, expKey: '', gen4Map: {}
 };
 
 function getRanchRecord(h) {
@@ -72,6 +73,11 @@ export function renderSchedule() {
   const done3cCnt = trophyWall.filter((x) => x.status === 'done').length;
 
   pane.innerHTML = `
+    ${SC.dirty ? `<div class="card warn-banner" style="padding:8px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <div>⚠️ <strong>排程尚有未儲存變更</strong>（切換廄舍國別也不會洗掉，請完成後按「💾 回寫 05 表」保存至雲端）</div>
+      <button class="btn sm success" id="scSaveBtnBanner">💾 立即回寫 05 表</button>
+    </div>` : ''}
+
     ${collisions.length ? `<div class="card danger-banner">
       <div class="card-hd" style="margin-bottom:5px">
         <div class="card-title">⚠️ 偵測到 ${collisions.length} 場自家馬撞場！</div>
@@ -87,7 +93,7 @@ export function renderSchedule() {
           <button class="btn sm primary" id="scSeatBtn">🚀 零撞場自動入座</button>
           <button class="btn sm warn" id="scAutoBtn">⚡ 保留鎖定四波重排</button>
           <button class="btn sm" id="scAddActive">➕ 新增現役</button>
-          <button class="btn sm success" id="scSaveBtn">💾 回寫 05 表</button>
+          <button class="btn sm ${SC.dirty?'gold':'success'}" id="scSaveBtn">💾 回寫 05 表${SC.dirty?'*':''}</button>
         </div>
       </div>
       <div class="grid-4" style="margin-bottom:7px">
@@ -97,7 +103,7 @@ export function renderSchedule() {
         <div class="prog-box"><div class="muted">本季預估總賞金</div><div style="font-size:16px;font-weight:800;color:var(--orange)">${dash.totalPrizeYi} <span class="muted" style="font-size:11px">億</span></div></div>
       </div>
       <div class="grid-3" style="margin-bottom:7px">
-        ${[['JP','🇯🇵 JP'],['EU','🇪🇺 EU'],['US','🇺🇸 US']].map(([k, lbl]) => {
+        ${[['JP','JP'],['EU','EU'],['US','US']].map(([k, lbl]) => {
           const c = dash.regG1[k], pct = Math.min(100, Math.round((c / dash.targetG1) * 100));
           return `<div class="prog-box"><div style="display:flex;justify-content:space-between;font-size:11.5px"><span>始祖 ${lbl} G1</span><span class="badge ${c>=dash.targetG1?'b-ok':'b-warn'}">${c}/${dash.targetG1}</span></div><div class="prog-track"><div class="prog-fill ${c>=dash.targetG1?'done':''}" style="width:${pct}%"></div></div></div>`;
         }).join('')}
@@ -148,6 +154,8 @@ export function renderSchedule() {
       const st = calcHorseScheduleStats(h, races);
       const hof = calcHallOfFameProgress(h, races);
       const m01 = getRanchRecord(h);
+      const k = `sc_${idx}`, openPed = SC.expKey === k;
+      const pedTarget = m01 ? Object.assign({}, m01, { sireRaw: m01.sireRaw || h.sireRaw || '' }) : h;
       const coatStr = m01 ? (m01.coat || '') : '';
       const ci = parseCoatInfo(coatStr, APP);
       const isFocus = APP.pendingFocusActive && normKey(APP.pendingFocusActive) === normKey(h.nameJp);
@@ -157,15 +165,15 @@ export function renderSchedule() {
             <strong style="font-size:15px">${formatHorseNameHtml(h, { owned: true, withTts: true }, APP)}</strong>
             ${renderAceAndGenBadgesHtml(m01 || h, APP)} ${renderUmaBadgeHtml(h)}
             <span class="badge b-sp">${h.age}歲${h.sex}</span>
-            <select class="reg-sel sc-reg-sel" data-idx="${idx}" title="切換廄舍國別（同步 01 表）">
-              <option value="JP" ${(h.origin||'JP')==='JP'?'selected':''}>🇯🇵JP</option>
-              <option value="US" ${h.origin==='US'?'selected':''}>🇺🇸US</option>
-              <option value="EU" ${h.origin==='EU'?'selected':''}>🇪🇺EU</option>
+            <select class="reg-sel sc-reg-sel" data-idx="${idx}" title="切換廄舍國別（同步 01 表，絕不覆蓋未存排程）">
+              <option value="JP" ${(h.origin||'JP')==='JP'?'selected':''}>JP</option>
+              <option value="US" ${h.origin==='US'?'selected':''}>US</option>
+              <option value="EU" ${h.origin==='EU'?'selected':''}>EU</option>
             </select>
             <span class="badge ${String(h.role||'').includes('異質')?'b-warn':'b-ok'}">${escHtml(h.role)}</span>
             <span class="badge" style="background:#1e293b">${h.minDist}-${h.maxDist}m｜芝${h.turf} ダ${h.dirt}｜${escHtml(h.growth)}</span>
             ${h.templateId ? `<span class="badge b-purple">範本:${escHtml(h.templateId)}</span>` : ''}
-            ${ci.isRare ? `${renderCoatBadgesHtml(coatStr, false, APP)}` : ''}
+            ${coatStr ? renderCoatBadgesHtml(coatStr, true, APP, m01 || h) : ''}
             ${h.age === 2 && !h.debut2yoApproved ? '<span class="badge b-danger">⛔2歲未核准</span>' : ''}
           </div>
           <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
@@ -173,6 +181,7 @@ export function renderSchedule() {
               <input type="checkbox" class="sc-lock-chk" data-idx="${idx}" ${h.locked?'checked':''} style="width:auto"><span>${h.locked?'🔒已鎖定排程':'🔓鎖定排程'}</span>
             </label>
             <button class="btn sm primary sc-brick" data-idx="${idx}">🧱積木</button>
+            <button class="btn sm sc-ped" data-k="${k}">${openPed?'▲收合':'🧬血統'}</button>
             <button class="btn sm sc-copy" data-idx="${idx}">📋ローテ</button>
             <button class="btn sm sc-edit" data-idx="${idx}">✏️六角</button>
             ${!String(h.role||'').includes('已退役') ? `<button class="btn sm warn sc-retire" data-idx="${idx}">🎓退役轉01</button>` : ''}
@@ -190,6 +199,7 @@ export function renderSchedule() {
           ${st.achieved3C.map((tc) => `<span class="badge b-coat-flaxen">👑達成:${escHtml(tc)}</span>`).join('')}
           ${st.progress3C.map((tc) => `<span class="badge b-purple">⏳${escHtml(tc)}</span>`).join('')}
         </div>` : ''}
+        ${openPed ? renderPedigreeTreeHtml(pedTarget, APP, { showGen4: Boolean(SC.gen4Map[k]), treeId: k }) : ''}
         ${renderGanttTableHtml(h, idx, races)}
       </div>`;
     }).join('') || '<div class="card muted">目前 05 現役表無符合條件馬匹。</div>'}
@@ -201,6 +211,15 @@ export function renderSchedule() {
     APP.pendingFocusActive = '';
   }
 
+  const doSaveAll = async () => {
+    try {
+      await gasCall('saveActive', { activeList: APP.activeHorses, expectedRev: APP.revisions.active });
+      SC.dirty = false;
+      APP.emit('active');
+      toast('✅ 05 現役賽程已寫回試算表（通過樂觀鎖）');
+    } catch (err) { toast('❌ ' + err.message, 5000); }
+  };
+
   pane.querySelectorAll('[data-sa]').forEach((b) => b.addEventListener('click', () => { SC.filterAge = b.dataset.sa; renderSchedule(); }));
   pane.querySelectorAll('[data-ta]').forEach((b) => b.addEventListener('click', () => { SC.tplAgeFilter = b.dataset.ta; renderSchedule(); }));
   pane.querySelector('#scTend')?.addEventListener('change', (e) => { SC.useTendency = e.target.checked; });
@@ -209,38 +228,39 @@ export function renderSchedule() {
   pane.querySelector('#scToggle07')?.addEventListener('click', () => { SC.show07Gallery = !SC.show07Gallery; renderSchedule(); });
   pane.querySelector('#scToggleTrophy')?.addEventListener('click', () => { SC.showTrophyWall = !SC.showTrophyWall; renderSchedule(); });
   pane.querySelector('#scAddActive')?.addEventListener('click', () => openActiveHorseModal(null, -1));
+  pane.querySelector('#scSaveBtn')?.addEventListener('click', doSaveAll);
+  pane.querySelector('#scSaveBtnBanner')?.addEventListener('click', doSaveAll);
 
   pane.querySelector('#scResolveCol')?.addEventListener('click', () => {
     const r = resolveCollisionsKeepLocked(APP.activeHorses, races, { g1Only: SC.g1Only, useTendency: SC.useTendency }, APP);
+    SC.dirty = true;
     renderSchedule();
-    toast(r.afterCount === 0 ? `✅ 已保留所有鎖定排程，並重排消除全部 ${r.beforeCount} 場撞場！請記得點「💾 回寫 05 表」`
-      : `⚠️ 已消除 ${r.beforeCount - r.afterCount} 場衝突，剩餘 ${r.afterCount} 場發生在兩匹「皆已鎖定」馬之間，請解鎖其中一匹`);
+    toast(r.afterCount === 0 ? `✅ 已保留所有鎖定排程，並重排消除全部 ${r.beforeCount} 場撞場！請點「💾 回寫 05 表」`
+      : `⚠️ 已消除 ${r.beforeCount - r.afterCount} 場衝突，剩餘 ${r.afterCount} 場發生在兩匹「皆已鎖定」馬之間`);
   });
 
   pane.querySelector('#scSeatBtn')?.addEventListener('click', () => {
     const r = autoSeatZeroCollisionFleet(APP.activeHorses, races, APP.ps5Templates, APP);
+    SC.dirty = true;
     renderSchedule();
     toast(`🚀 零撞場艦隊入座完成（對號入座 ${r.seated} 匹，已鎖定馬不動），滿意請點「💾 回寫 05 表」`);
   });
   pane.querySelector('#scAutoBtn')?.addEventListener('click', () => {
     autoScheduleFourWaves(APP.activeHorses, races, { g1Only: SC.g1Only, useTendency: SC.useTendency }, APP);
+    SC.dirty = true;
     renderSchedule();
-    toast('⚡ 已保留鎖定馬與釘選場次，完成其餘馬四波次重排！');
-  });
-  pane.querySelector('#scSaveBtn')?.addEventListener('click', async () => {
-    try {
-      await gasCall('saveActive', { activeList: APP.activeHorses, expectedRev: APP.revisions.active });
-      APP.emit('active');
-      toast('✅ 05 現役賽程已寫回試算表（通過樂觀鎖）');
-    } catch (err) { toast('❌ ' + err.message, 5000); }
+    toast('⚡ 已保留鎖定馬與釘選場次，完成其餘馬四波次重排！請記得回寫 05 表');
   });
 
   pane.querySelectorAll('.sc-lock-chk').forEach((chk) => chk.addEventListener('change', () => {
     const i = Number(chk.dataset.idx);
     APP.activeHorses[i].locked = chk.checked;
+    SC.dirty = true;
     renderSchedule();
     toast(chk.checked ? `🔒 已鎖定 ${APP.activeHorses[i].nameJp} 排程（重排時絕不動）` : `🔓 已解鎖 ${APP.activeHorses[i].nameJp}`);
   }));
+
+  // P0-6 防蒸發：若本地排程尚未回寫，切換廄舍國別時僅更新雲端與本地 origin，絕不整包覆蓋 APP.activeHorses！
   pane.querySelectorAll('.sc-reg-sel').forEach((sel) => sel.addEventListener('change', async () => {
     const h = APP.activeHorses[Number(sel.dataset.idx)];
     const reg = sel.value;
@@ -248,11 +268,14 @@ export function renderSchedule() {
     try {
       const r = await gasCall('updateRanchRegion', { nameJp: h.nameJp, birthYear: h.birthYear, region: reg });
       if (r.ranch) APP.ranch = r.ranch;
-      if (r.activeHorses) APP.activeHorses = r.activeHorses;
+      if (!SC.dirty && r.activeHorses) APP.activeHorses = r.activeHorses;
       invalidateGraph(); APP.emit('all');
-      toast(`🌍 ${h.nameJp} 廄舍已切換至 ${reg}（甘特圖跨洲移動已連動更新）`);
+      toast(`🌍 ${h.nameJp} 廄舍已切換至 ${reg}${SC.dirty ? '（本地未存排程已完整保留）' : '（甘特圖跨洲移動已連動更新）'}`);
     } catch (e) { toast('❌ ' + e.message); }
   }));
+
+  pane.querySelectorAll('.sc-ped').forEach((b) => b.addEventListener('click', () => { SC.expKey = SC.expKey === b.dataset.k ? '' : b.dataset.k; renderSchedule(); }));
+  pane.querySelectorAll('.ped-toggle-g4').forEach((b) => b.addEventListener('click', () => { SC.gen4Map[b.dataset.tid] = !SC.gen4Map[b.dataset.tid]; renderSchedule(); }));
   pane.querySelectorAll('.sc-brick').forEach((b) => b.addEventListener('click', () => openBrickScheduleModal(Number(b.dataset.idx), renderSchedule)));
   pane.querySelectorAll('.sc-edit').forEach((b) => b.addEventListener('click', () => { const i = Number(b.dataset.idx); openActiveHorseModal(APP.activeHorses[i], i); }));
   pane.querySelectorAll('.sc-copy').forEach((b) => b.addEventListener('click', async () => {
@@ -262,11 +285,12 @@ export function renderSchedule() {
   }));
   pane.querySelectorAll('.sc-retire').forEach((b) => b.addEventListener('click', async () => {
     const h = APP.activeHorses[Number(b.dataset.idx)];
-    if (!confirm(`確定讓 ${h.nameJp} 退役並轉入 01 繁殖庫？`)) return;
+    if (!confirm(`確定讓 ${h.nameJp} 退役並轉入 01 繁殖庫？（將保留原 01 表備註與主力標記）`)) return;
     try {
       const r = await gasCall('retireActive', { horse: h });
       if (r.ranch) APP.ranch = r.ranch;
       if (r.activeHorses) APP.activeHorses = r.activeHorses;
+      SC.dirty = false;
       invalidateGraph(); APP.emit('all');
       toast(`🎓 ${h.nameJp} 已退役並轉入 01 繁殖庫`);
     } catch (err) { toast('❌ ' + err.message); }
@@ -274,6 +298,7 @@ export function renderSchedule() {
   pane.querySelectorAll('.sc-del-r').forEach((el) => el.addEventListener('click', () => {
     const idx = Number(el.dataset.idx), nm = el.dataset.nm;
     APP.activeHorses[idx].schedule = (APP.activeHorses[idx].schedule || []).filter((s) => (typeof s === 'string' ? s : s.name) !== nm);
+    SC.dirty = true;
     renderSchedule();
   }));
   pane.querySelectorAll('.sc-pin-r').forEach((el) => el.addEventListener('click', () => {
@@ -283,10 +308,13 @@ export function renderSchedule() {
       if (o.name === nm) o.pinned = !o.pinned;
       return o;
     });
+    SC.dirty = true;
     renderSchedule();
   }));
 }
 
 APP.onChange((reason) => {
-  if (['all', 'bootstrap', 'active', 'time', 'lang', 'tab:schedule'].includes(reason)) renderSchedule();
+  if (['all', 'bootstrap', 'active', 'ranch', 'lang', 'tab:schedule'].includes(reason) && APP.activeTab === 'schedule') {
+    renderSchedule();
+  }
 });

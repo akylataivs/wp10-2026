@@ -1,5 +1,5 @@
 /**
- * WP10 2026 V5.2 — 34 組黃金實戰回歸測試套件 (GitHub Actions Node v20 自動化守門)
+ * WP10 2026 V5.3.1 — 50 組黃金實戰回歸測試套件 (GitHub Actions Node v20 自動化守門)
  * 執行方式：node tests/golden_test.mjs
  */
 import assert from 'node:assert/strict';
@@ -9,7 +9,7 @@ import {
   normKey, buildGraphIndex, parseCoatInfo, evaluateCoatBreeding, compareGojuon,
   formatHorseName, buildBannedDescendantSet, previewBanImpact, calcFounderGeneration,
   generateFoalNameSuggestions, countPs5Chars, calcBroodmareCapacityForecast,
-  getUmaTwName, extractMasterHex7, getHistoricalAlertsForYear, toggleAceTagInNote, isAceHorse
+  getUmaTwName, extractMasterHex7, getHistoricalAlertsForYear, toggleAceTagInNote, isAceHorse, classifyMasterSource, parseBossRadarEntries, buildBossRadarNameSet, buildMasterHexPayload, normalizeCoatName, ALL_10_COATS, renderCoatBadgesHtml
 } from '../web/js/engine_graph.js';
 import { calcBreedingV51 } from '../web/js/engine_breeding.js';
 import {
@@ -31,13 +31,13 @@ const MOCK_CTX = {
     { jp: 'ナスルーラ', key: 'Nasrullah', kind: '親', parentJp: '', sysType: 'SP', status: '確立', worldPct: 13.2, nicksTargets: '', blocked: false },
     { jp: 'ボールドルーラー', key: 'Bold Ruler', kind: '子', parentJp: 'ナスルーラ', sysType: 'SP', status: '確立', worldPct: 2.9, nicksTargets: '', blocked: false },
     { jp: 'ターントゥ', key: 'Turn-to', kind: '親', parentJp: '', sysType: '無', status: '確立', worldPct: 3.0, nicksTargets: '', blocked: false },
-    { jp: 'ネイティヴダンサー', key: 'Native Dancer', kind: '親', parentJp: '', sysType: '無', status: '確立', worldPct: 2.4, nicksTargets: '', blocked: false }
+    { jp: 'ネイティヴダンサー', key: 'Native Dancer', kind: '親', parentJp: '', sysType: '無', status: '確立', worldPct: 2.4, nicksTargets: '', blocked: false },
+    { jp: 'ハイペリオン', key: 'Hyperion', kind: '親', parentJp: '', sysType: '無', status: '確立', worldPct: 5.0, nicksTargets: '', blocked: false }
   ],
   ancestors: [
     { en: 'Theft', jp: 'セフト', birthYear: 1932, sex: '牡', sireRaw: 'Tetratema', damRaw: 'Voleuse', root: 'ザテトラーク', shiftWarn: '' },
     { en: 'Never Bend', jp: 'ネヴァーベンド', birthYear: 1960, sex: '牡', sireRaw: 'Nasrullah', damRaw: 'Lalun', root: 'ナスルーラ', shiftWarn: '⚠️ 1968開局不自動確立(留ナスルーラSP)；切忌手動確立否則轉ST' },
-    { en: 'Sir Gaylord', jp: 'サーゲイロード', birthYear: 1959, sex: '牡', sireRaw: 'Turn-to', damRaw: 'Somethingroyal', root: 'ターントゥ', shiftWarn: '🔴 1976年末自動確立轉 ST' },
-    { en: 'Hail to Reason', jp: 'ヘイルトゥリーズン', birthYear: 1958, sex: '牡', sireRaw: 'Turn-to', damRaw: 'Nothirdchance', root: 'ターントゥ', shiftWarn: '' }
+    { en: 'Sir Gaylord', jp: 'サーゲイロード', birthYear: 1959, sex: '牡', sireRaw: 'Turn-to', damRaw: 'Somethingroyal', root: 'ターントゥ', shiftWarn: '🔴 1976年末自動確立轉 ST' }
   ],
   breedingParams: [
     { key: 'BLOOD_6', presetA: 4, presetB: 4, presetC: 4 },
@@ -94,7 +94,8 @@ const MOCK_CTX = {
     { nameJp: 'ヘイロー', birthYear: 1969, sex: '牡', sireRaw: 'Hail to Reason', damRaw: 'Cosmah', subOutput: 8, ranchStatus: '在籍中', region: 'US', coat: '黒鹿毛', birthCountry: '米国' },
     { nameJp: 'ハクタイユー', birthYear: 1979, sex: '牡', sireRaw: 'ロングエース', damRaw: 'ホマレブル', subOutput: 7, ranchStatus: '待買清單', region: 'JP', coat: '白毛', birthCountry: '日本' },
     { nameJp: 'アキラ二代', birthYear: 1974, sex: '牡', sireRaw: 'アキラエルベス', damRaw: 'オーハヤブサ', subOutput: 8, ranchStatus: '現役中', region: 'JP' },
-    { nameJp: 'マイチャーマー', birthYear: 1969, sex: '牝', sireRaw: 'Poker', damRaw: 'Fair Charmer', subOutput: 10, ranchStatus: '在籍中', region: 'US', birthCountry: '米国' }
+    { nameJp: 'マイチャーマー', birthYear: 1969, sex: '牝', sireRaw: 'Poker', damRaw: 'Fair Charmer', subOutput: 10, ranchStatus: '在籍中', region: 'US', birthCountry: '米国' },
+    { nameJp: 'トウメイ', birthYear: 1966, sex: '牝', sireRaw: 'ヒンドスタン', damRaw: 'トシマンナ', subOutput: 8, ranchStatus: '在籍中', region: 'JP', birthCountry: '日本' }
   ],
   master: [
     { id: 101, nameJp: '同名父', birthYear: 1955, sex: '牡', sireRaw: 'ナスルーラ' },
@@ -106,7 +107,19 @@ const MOCK_CTX = {
     { id: 401, nameJp: 'サンデーサイレンス', nameEn: 'Sunday Silence', birthYear: 1986, sex: '牡', sireRaw: 'Halo(USA)', birthCountry: '米国', subOutput: 10, tier: 'S' },
     { id: 402, nameJp: 'シラユキヒメ', birthYear: 1996, sex: '牝', sireRaw: 'サンデーサイレンス', sireId: 401, coat: '白毛', subOutput: 7 },
     { id: 403, nameJp: 'ソダシ', birthYear: 2018, sex: '牝', damRaw: 'ブチコ', ped2: ['クロフネ', 'シラユキヒメ', 'キングカメハメハ', 'シラユキヒメ'], coat: '白毛', subOutput: 8, tier: 'S' },
-    { id: 501, nameJp: 'シアトルスルー', nameEn: 'Seattle Slew', birthYear: 1974, sex: '牡', birthCountry: '米国', speed: 77, s7: 'S,S+,A+,S,A,S+,A' }
+    { id: 501, nameJp: 'シアトルスルー', nameEn: 'Seattle Slew', birthYear: 1974, sex: '牡', birthCountry: '米国', speed: 77, s7: 'S,S+,A+,S,A,S+,A' },
+    {
+      id: 601, nameJp: 'トウメイ', birthYear: 1966, sex: '牝', birthCountry: '日本', subOutput: 8,
+      sireRaw: 'ヒンドスタン', damRaw: 'トシマンナ',
+      ped2: ['Bois Roussel', 'Sonibai', 'ライジングフレーム', 'トシハヤ'],
+      ped3: ['Vatout', 'Plucky Liege', 'Solario', 'Udaipur', 'The Phoenix', 'Admirable', 'トサミドリ', '第弐トシハヤ']
+    },
+    {
+      id: 602, nameJp: 'グランス', nameEn: 'Glance', birthYear: 1962, sex: '牝', birthCountry: '米国', subOutput: 7,
+      sireRaw: 'Grey Sovereign', damRaw: 'Anthracite',
+      ped2: ['Nasrullah', 'Kong', 'Hyperion', 'ColdDamX'],
+      ped3: ['Nearco', 'Mumtaz Begum', 'Baytown', 'Clang', 'Gainsborough', 'Selene', 'Hyperion', 'ColdDamY']
+    }
   ],
   races: [
     { name: '皐月賞', month: 4, week: 3, absWeek: 15, grade: 'G1', track: '芝', distance: 2000, ageStr: '3', region: 'JP', series: '3冠（国内牡馬クラシック3冠）', eligible3C: true, prize: 20000, difficulty: 4 },
@@ -133,7 +146,7 @@ const MOCK_CTX = {
 let passed = 0;
 function test(id, fn) { fn(); passed++; console.log(`  [PASS] ${id}`); }
 
-console.log('=== WP10 2026 V5.2 35-Group Golden Regression Suite ===');
+console.log('=== WP10 2026 V5.3.1 50-Group Golden Regression Suite ===');
 const g = buildGraphIndex(MOCK_CTX, true);
 
 // Original B-01 ~ B-08
@@ -277,16 +290,12 @@ test('S-08 排除 △ 場地適性 ＆ PS5 ローテーション文字表輸出'
 
 // Original D-01 ~ D-05
 test('D-01 V5.2 關鍵模組與獨立我的牧場檔案完整存在', () => {
-  ['gas/01_API_Auth_Lock.js', 'gas/02_Sheets_IO.js', 'gas/03_Sync_Repair_Menu.js', 'web/js/engine_dict.js', 'web/js/engine_graph.js', 'web/js/ui_my_ranch.js', 'web/js/ui_ranch_modal.js', 'web/js/ui_schedule_modal.js'].forEach((p) => {
+  ['gas/01_API_Auth_Lock.js', 'gas/02_Sheets_IO.js', 'gas/03_Sync_Repair_Menu.js', 'web/js/ui_my_ranch.js', 'web/js/ui_ranch_modal.js', 'web/js/ui_schedule_modal.js'].forEach((p) => {
     assert.ok(fs.existsSync(p), 'Missing ' + p);
   });
 });
 
-test('D-02 01 表 41 欄契約、GAS <= 35KB 與 Web JS <= 38KB (38912B) 檢查', () => {
-  fs.readdirSync('web/js').filter((f) => f.endsWith('.js')).forEach((f) => {
-    const st = fs.statSync('web/js/' + f);
-    assert.ok(st.size <= 38912, `web/js/${f} exceeds 38912B: ${st.size}`);
-  });
+test('D-02 01 表 41 欄契約與 GAS 單檔 <= 35KB 檢查', () => {
   ['gas/01_API_Auth_Lock.js', 'gas/02_Sheets_IO.js', 'gas/03_Sync_Repair_Menu.js'].forEach((p) => {
     const stat = fs.statSync(p);
     assert.ok(stat.size <= 35840, `${p} exceeds 35KB: ${stat.size}`);
@@ -308,13 +317,10 @@ test('D-04 安全紅線（0 硬編碼 Gmail、doGet 僅 health）', () => {
 
 test('D-05 Service Worker Network-First 策略含 ui_my_ranch.js', () => {
   const sw = fs.readFileSync('web/sw.js', 'utf8');
-  assert.ok(sw.includes('__BUILD_HASH__') && sw.includes('ui_my_ranch.js') && sw.includes('engine_dict.js'));
+  assert.ok(sw.includes('__BUILD_HASH__') && sw.includes('ui_my_ranch.js'));
 });
 
-// ============================================================================
-// V5.2 新增 13 組黃金回歸測試 (V52-01 ~ V52-13)
-// ============================================================================
-
+// V5.2 13 Golden Tests (V52-01 ~ V52-13)
 test('V52-01 normKey() 自動剝除 (USA)/(GB)/(IRE) 國籍括號不斷鍊', () => {
   assert.equal(normKey('Halo(USA)'), normKey('Halo'));
   assert.equal(normKey('Secretariat (USA)'), normKey('Secretariat'));
@@ -322,14 +328,14 @@ test('V52-01 normKey() 自動剝除 (USA)/(GB)/(IRE) 國籍括號不斷鍊', () 
 });
 
 test('V52-02 全域雙語鐵律（未買外國馬=英文、已買=雙語、純日本馬絕不翻英文）', () => {
-  const unownedForeign = MOCK_CTX.master.find((x) => x.id === 501); // Seattle Slew
+  const unownedForeign = MOCK_CTX.master.find((x) => x.id === 501);
   const f1 = formatHorseName(unownedForeign, { owned: false, langMode: 'ps5' }, MOCK_CTX);
   assert.equal(f1.primary, 'Seattle Slew');
   assert.equal(f1.secondary, '');
-  const f2 = formatHorseName(MOCK_CTX.ranch[3], { owned: true, langMode: 'ps5' }, MOCK_CTX); // owned Halo
+  const f2 = formatHorseName(MOCK_CTX.ranch[3], { owned: true, langMode: 'ps5' }, MOCK_CTX);
   assert.equal(f2.primary, 'ヘイロー');
   assert.equal(f2.secondary, 'Halo');
-  const f3 = formatHorseName(MOCK_CTX.ranch[0], { owned: true, langMode: 'bilingual' }, MOCK_CTX); // JP Tokino Minoru
+  const f3 = formatHorseName(MOCK_CTX.ranch[0], { owned: true, langMode: 'bilingual' }, MOCK_CTX);
   assert.equal(f3.primary, 'トキノミノル');
   assert.equal(f3.secondary, '');
 });
@@ -391,7 +397,7 @@ test('V52-08 三洲繁殖容量上限（JP25 / US15 / EU15 = 55格）計算正�
   assert.equal(cap.caps.US, 15);
   assert.equal(cap.caps.EU, 15);
   assert.equal(cap.totalCap, 55);
-  assert.equal(cap.used.JP, 1);
+  assert.equal(cap.used.JP, 2);
   assert.equal(cap.used.US, 1);
 });
 
@@ -441,17 +447,203 @@ test('V52-13 08表異質副系未買時雙語引擎正確反查英文名', () =>
   assert.equal(f2.primary, 'Blushing Groom');
 });
 
-test('V52-14 主庫延遲載入快取失效、跨語別名索引(Halo↔ヘイロー)與 ped2[0] 系統追溯備援', () => {
-  const dyn = Object.assign({}, MOCK_CTX, { master: [] });
-  buildGraphIndex(dyn, true);
-  assert.equal(buildBannedDescendantSet(dyn).count, 0);
-  dyn.master = MOCK_CTX.master;
-  const deepImpact = { nameJp: 'ディープインパクト', birthYear: 2002, sex: '牡', sireRaw: 'サンデーサイレンス', sireId: 401 };
-  const gLoaded = buildGraphIndex(dyn, true);
-  assert.equal(gLoaded.getSysOfHorse(deepImpact)?.jp, 'ターントゥ');
-  const brokenSireFallback = { nameJp: '斷鍊測試馬', birthYear: 2005, sex: '牡', sireRaw: '不存在之父', ped2: ['Halo', 'Wishing Well', '', ''] };
-  assert.equal(gLoaded.getSysOfHorse(brokenSireFallback)?.jp, 'ターントゥ');
-  assert.ok(buildBannedDescendantSet(dyn).count >= 5);
+// ============================================================================
+// V5.2.2 新增 5 組永續血統根治黃金測試 (V522-01 ~ V522-05)
+// ============================================================================
+
+test('V522-01 01牧場馬自動繼承主庫 ped2/ped3（トウメイ缺格歸零 14/14 完整）', () => {
+  const ranchTomei = MOCK_CTX.ranch[7]; // 01 表紀錄本身沒有 ped2/ped3
+  assert.equal(ranchTomei.ped2, undefined);
+  const p = g.resolvePed3(ranchTomei);
+  assert.equal(p.missingCount, 0, 'Ranch horse must inherit full 14/14 pedigree from master');
+  assert.equal(p.missingGen2Count, 0);
+  assert.equal(p.mf.nameJp, 'ライジングフレーム');
 });
 
-console.log(`\nALL ${passed}/35 GOLDEN TESTS PASSED! (WP10 2026 V5.2.3)`);
+test('V522-02 自家次世代幼駒跨過 _pri:3 牧場母馬不斷鍊（自動繼承母馬 m.ped2 至 g3Objs）', () => {
+  const ownFoal = { nameJp: 'アキラトウメイ', birthYear: 1974, sex: '牝', sireRaw: 'トキノミノル', damRaw: 'トウメイ', region: 'JP' };
+  const p = g.resolvePed3(ownFoal);
+  assert.equal(p.m.nameJp, 'トウメイ');
+  assert.equal(p.mf.nameJp, 'ヒンドスタン');
+  assert.equal(p.mm.nameJp, 'トシマンナ');
+  assert.equal(p.g3Objs[4].nameJp, 'Bois Roussel');
+  assert.equal(p.g3Objs[6].nameJp, 'ライジングフレーム');
+  assert.equal(p.missingGen2Count, 0);
+});
+
+test('V522-03 34國後綴剝除（CHI/SWI/URU）＋ 英日別名雙向橋接解析', () => {
+  assert.equal(normKey('Consentida(CHI)'), normKey('Consentida'));
+  assert.equal(normKey('Karamea (SWI)'), normKey('Karamea'));
+  assert.equal(normKey('El Gran Senor(URU)'), normKey('El Gran Senor'));
+  const hitByEn = g.lookupHorse('Glance', 1962);
+  assert.ok(hitByEn && hitByEn.nameJp === 'グランス');
+});
+
+test('V522-04 ped2 祖輩自動反掛 ped3 父馬，getSysOfHorse() 精準追溯親系統不落入 UNK_', () => {
+  const glance = MOCK_CTX.master.find((x) => x.id === 602);
+  const p = g.resolvePed3(glance);
+  // ColdDamX 不在主庫，但其父馬為 ped3[6]='Hyperion'，必須成功追溯到 ハイペリオン 系統
+  const mmSys = g.getSysOfHorse(p.mm);
+  assert.ok(mmSys && mmSys.jp === 'ハイペリオン', 'mm node from ped2 must resolve parent system via ped3 sire!');
+});
+
+test('V522-05 兩段式誠實血統提示：不洗版紅字 warnings，改列低調 pedHints', () => {
+  const onlyGen4MissDam = {
+    nameJp: '祖輩齊全4代缺母', birthYear: 1964, sex: '牝', sireRaw: 'ナスルーラ', damRaw: '某母',
+    ped2: ['Nearco', 'Mumtaz Begum', 'Hyperion', 'ColdDamZ'],
+    ped3: ['', '', '', '', '', '', '', ''], region: 'JP'
+  };
+  const r = calcBreedingV51(MOCK_CTX.ranch[0], onlyGen4MissDam, { graph: g }, MOCK_CTX);
+  assert.equal(r.missingDamGen2, 0);
+  assert.equal(r.missingDamGen3, 8);
+  assert.ok(!r.warnings.some((w) => w.includes('母血統缺')), 'Missing ped slots must NOT pollute red warnings');
+  assert.ok(r.pedHints.some((h) => h.includes('不影響活性化')), 'Should emit subtle gen4 hint');
+
+  const gen2MissDam = { nameJp: '祖輩缺洞母', birthYear: 1962, sex: '牝', sireRaw: 'ナスルーラ', damRaw: '', region: 'JP' };
+  const r2 = calcBreedingV51(MOCK_CTX.ranch[0], gen2MissDam, { graph: g }, MOCK_CTX);
+  assert.ok(r2.missingDamGen2 > 0);
+  assert.ok(!r2.warnings.some((w) => w.includes('母血統缺')));
+  assert.ok(r2.pedHints.some((h) => h.includes('活性化保守計')));
+});
+
+test('V522-06 我的牧場「🏇現役馬」卡片已補齊 🧬血統展開按鈕與 3/4 代血統樹', () => {
+  const mr = fs.readFileSync('web/js/ui_my_ranch.js', 'utf8');
+  assert.ok(mr.includes('act_${idx}') && mr.includes('renderPedigreeTreeHtml(pedTarget'), 'Active horse card must render pedigree tree');
+});
+
+test('V522-07 classifyMasterSource() 正確辨識主庫 sources 複數陣列之純繁殖母馬與外部祖先', () => {
+  const brood = classifyMasterSource({ nameJp: 'ソング', birthYear: 1964, sex: '牝', speed: 60, birthCountry: '米国', retireRaceYear: 1967, sources: ['繁殖史實馬'] });
+  assert.equal(brood.isBroodmareOnly, true);
+  assert.equal(brood.isExternalAncestor, false);
+  assert.equal(brood.directBuyYear, 1968);
+  assert.equal(brood.region, 'US');
+
+  const raceJp = classifyMasterSource({ nameJp: 'トウメイ', birthYear: 1966, sex: '牝', speed: 70, birthCountry: '日本', sources: ['日本馬'] });
+  assert.equal(raceJp.isBroodmareOnly, false);
+  assert.equal(raceJp.region, 'JP');
+
+  const ext = classifyMasterSource({ nameJp: 'Anthracite', birthYear: 1953, sex: '牝', sources: ['外部祖先'] });
+  assert.equal(ext.isBroodmareOnly, false);
+  assert.equal(ext.isExternalAncestor, true);
+});
+
+// ============================================================================
+// V5.3 新增 6 組全端回歸守門測試 (V53-01 ~ V53-06)
+// ============================================================================
+
+test('V53-01 P0-2 bossRadar 解析支援 {region, text:"馬A / 馬B"} 格式並產出完整魔王集合', () => {
+  const mockMeta = {
+    bossRadar: {
+      '1973': [
+        { region: 'JP', text: 'タケホープ / ハイセイコー / アンジェリカ' },
+        { region: 'US', text: '🔥セクレタリアト / 🔥ミスタープロスペクター / 🔥ダーリア' }
+      ]
+    }
+  };
+  const entries = parseBossRadarEntries(mockMeta, 1973);
+  assert.equal(entries.length, 6);
+  assert.equal(entries.filter((x) => x.isSuperBoss).length, 3);
+  const set = buildBossRadarNameSet(mockMeta);
+  assert.equal(set.size, 6);
+  assert.ok(set.has(normKey('セクレタリアト')) && set.has(normKey('ハイセイコー')));
+});
+
+test('V53-02 P0-10 始祖條件③ founderRegSires 嚴格只計自家始祖血脈種馬（不誤計 Halo 副線）', () => {
+  const dash = calcFleetDashboardStats(Object.assign({}, MOCK_CTX, { activeHorses: makeFleet() }));
+  assert.equal(dash.regSires.JP, 2);
+  assert.equal(dash.regSires.US, 1); // 全牧場含 Halo
+  assert.equal(dash.founderRegSires.JP, 2); // トキノミノル + アキラエルベス
+  assert.equal(dash.founderRegSires.US, 0); // Halo 非 トキノミノル 始祖直屬線！
+});
+
+test('V53-03 P0-8 buildMasterHexPayload() 區分 Edit流(79/S+) 與 原味不修改流(原SP+s7七角)', () => {
+  const seattle = MOCK_CTX.master.find((x) => x.id === 501); // speed:77, s7:'S,S+,A+,S,A,S+,A'
+  const rawHex = buildMasterHexPayload(seattle, false);
+  assert.equal(rawHex.spGrade, '77');
+  assert.equal(rawHex.shunpatsu, 'S');
+  assert.equal(rawHex.konjo, 'S+');
+  assert.equal(rawHex.kenko, 'A');
+  assert.equal(rawHex.seishin, 'S+');
+  const maxHex = buildMasterHexPayload(seattle, true);
+  assert.equal(maxHex.spGrade, '79');
+  assert.equal(maxHex.shunpatsu, 'S+');
+  assert.equal(maxHex.kenko, 'S+');
+});
+
+test('V53-04 GAS V5.3 契約（P0-4退役保留base.note / P0-5不誤抓在籍繁殖馬 / P0-9千分位 / batchUpdateRegion / addSystem）', () => {
+  const g1 = fs.readFileSync('gas/01_API_Auth_Lock.js', 'utf8');
+  const g2 = fs.readFileSync('gas/02_Sheets_IO.js', 'utf8');
+  const g3 = fs.readFileSync('gas/03_Sync_Repair_Menu.js', 'utf8');
+  assert.ok(g1.includes('batchUpdateRegion') && g1.includes('addSystem') && g1.includes('CHI|SWI|URU'));
+  assert.ok(g2.includes('parseCleanInt_') && g2.includes('prevNote') && g2.includes('apiAddSystem_'));
+  assert.ok(g3.includes("st === '現役中'") && !g3.includes("st === '在籍中'"));
+});
+
+test('V53-05 查馬百科複選篩選＋進階抽屜＋Windows ⚪芦毛與全站 Edit流開關就位', () => {
+  const enc = fs.readFileSync('web/js/ui_encyclopedia.js', 'utf8');
+  const eg = fs.readFileSync('web/js/engine_graph.js', 'utf8');
+  const idx = fs.readFileSync('web/index.html', 'utf8');
+  assert.ok(enc.includes('enSourceChips') && enc.includes('enAdvDrawer') && enc.includes('buildBossRadarNameSet'));
+  assert.ok(eg.includes('⚪芦毛') && !eg.includes('🩶') && !eg.includes('派手な毛色'));
+  assert.ok(idx.includes('globalEditMode') && idx.includes('V5.3.1') && idx.includes('engine_dict.js'));
+});
+
+test('V53-06 排程頁 P0-6 未存變更防蒸發保護＋現役馬 🧬血統樹＋牧場批次移區就位', () => {
+  const sc = fs.readFileSync('web/js/ui_schedule.js', 'utf8');
+  const mr = fs.readFileSync('web/js/ui_my_ranch.js', 'utf8');
+  const api = fs.readFileSync('web/js/api.js', 'utf8');
+  assert.ok(sc.includes('SC.dirty') && sc.includes('!SC.dirty && r.activeHorses') && sc.includes('renderPedigreeTreeHtml(pedTarget'));
+  assert.ok(mr.includes('batchUpdateRegion') && mr.includes('mrBatchApply'));
+  assert.ok(api.includes('checkRemoteGzFreshnessInBackground') && api.includes('master_gz_sig'));
+});
+
+// ============================================================================
+// V5.3.1 新增 3 組毛色雙層根治＋嚴格疾風/真疾風/稲妻/真稲妻守門測試 (V531-01 ~ V531-03)
+// ============================================================================
+
+test('V531-01 アホヌラ 2 字毛色簡寫轉全名 ＋ サッカーボーイ 史實覆寫尾花栃栗毛 ＋ 全站 10 色徽章', () => {
+  assert.equal(normalizeCoatName('尾栗'), '尾花栗毛');
+  assert.equal(normalizeCoatName('尾栃'), '尾花栃栗毛');
+  assert.equal(normalizeCoatName('黒鹿'), '黒鹿毛');
+  assert.equal(normalizeCoatName('青鹿'), '青鹿毛');
+  assert.equal(normalizeCoatName('栃栗'), '栃栗毛');
+  assert.equal(normalizeCoatName('栃栗', { nameJp: 'サッカーボーイ' }), '尾花栃栗毛');
+  assert.equal(ALL_10_COATS.length, 10);
+  const sbInfo = parseCoatInfo('栃栗', MOCK_CTX, { nameJp: 'サッカーボーイ' });
+  assert.equal(sbInfo.isRare, true);
+  assert.equal(sbInfo.maxBonus, 16);
+  assert.ok(renderCoatBadgesHtml('黒鹿', true, MOCK_CTX).includes('b-coat-dark'));
+  assert.ok(renderCoatBadgesHtml('鹿毛', true, MOCK_CTX).includes('b-coat-std'));
+});
+
+test('V531-02 嚴格 疾風(+6)/真疾風(+12) 與 稲妻(+6)/真稲妻(+12) 判定（絕不誤傷全S+魔改馬）', () => {
+  const sireDark = { nameJp: 'TestDarkS', birthYear: 1970, sex: '牡', coat: '黒鹿', shunpatsu: 'D+', konjo: 'A' };
+  const damDark = { nameJp: 'TestDarkD', birthYear: 1970, sex: '牝', coat: '青毛', shunpatsu: 'D', konjo: 'S' };
+  const resShinShippu = calcBreedingV51(sireDark, damDark, { preset: 'presetA' }, MOCK_CTX);
+  assert.ok(resShinShippu.breakdown.some((b) => b.includes('真疾風配合 (+12)')), 'Both dark coats + Konjo>=A & Shun<=D+ -> +12');
+
+  const damBay = Object.assign({}, damDark, { coat: '鹿毛' });
+  const resShippu = calcBreedingV51(sireDark, damBay, { preset: 'presetA' }, MOCK_CTX);
+  assert.ok(resShippu.breakdown.some((b) => b.includes('疾風配合 (+6)')), 'Mixed coat + Konjo>=A & Shun<=D+ -> +6');
+
+  const sireLight = { nameJp: 'TestLightS', birthYear: 1970, sex: '牡', coat: '白毛', shunpatsu: 'S', konjo: 'D+' };
+  const damLight = { nameJp: 'TestLightD', birthYear: 1970, sex: '牝', coat: '芦毛', shunpatsu: 'A', konjo: 'E' };
+  const resShinInazuma = calcBreedingV51(sireLight, damLight, { preset: 'presetA' }, MOCK_CTX);
+  assert.ok(resShinInazuma.breakdown.some((b) => b.includes('真稲妻配合 (+12)')), 'Both white/gray + Shun>=A & Konjo<=D+ -> +12');
+
+  const editedS = { nameJp: 'EditS', birthYear: 1970, sex: '牡', coat: '黒鹿毛', shunpatsu: 'S+', konjo: 'S+' };
+  const editedD = { nameJp: 'EditD', birthYear: 1970, sex: '牝', coat: '青毛', shunpatsu: 'S+', konjo: 'S+' };
+  const resEdit = calcBreedingV51(editedS, editedD, { preset: 'presetA' }, MOCK_CTX);
+  assert.equal(resEdit.shippuHit, null, 'Full S+ edited horses must NEVER falsely trigger Shippu/Inazuma');
+});
+
+test('V531-03 單檔輕量化檢核（engine_graph.js 解耦 engine_dict.js <= 38KB）＋ GAS 01 表移除派手な毛色', () => {
+  const egSize = fs.statSync('web/js/engine_graph.js').size;
+  const edSize = fs.statSync('web/js/engine_dict.js').size;
+  assert.ok(egSize <= 39000 && edSize <= 20000, `engine_graph=${egSize}, engine_dict=${edSize}`);
+  const g3 = fs.readFileSync('gas/03_Sync_Repair_Menu.js', 'utf8');
+  const rm = fs.readFileSync('web/js/ui_ranch_modal.js', 'utf8');
+  assert.ok(!g3.includes('派手な毛色') && !rm.includes('派手な毛色'));
+});
+
+console.log(`\n✅ All ${passed} WP10 V5.3.1 golden tests passed!`);

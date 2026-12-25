@@ -1,6 +1,6 @@
 /**
- * WP10 2026 V5.2 PWA — API Client, IndexedDB, Magic Bytes Gzip Guard,
- * History API 返回防跳離、極速熱同步 (checkSyncDigest/syncHot)、馬名日語發音 (TTS)
+ * WP10 2026 V5.3 PWA — API Client, IndexedDB, Magic Bytes Gzip Guard,
+ * P0-7 .gz 異動背景自動偵測更新、全域 Edit流/不修改流開關、History API 返回防跳離、極速熱同步與馬名 TTS
  */
 
 const CFG_KEY = 'wp10_v5_api_cfg';
@@ -14,15 +14,16 @@ const TAB_LABELS = {
   encyclopedia: '百科', schedule: '排程', admin: '管理'
 };
 const LANG_ORDER = ['ps5', 'bilingual', 'jp'];
-const LANG_LABELS = { ps5: '🌐 實機', bilingual: '🔤 雙語', jp: '🇯🇵 日文' };
+const LANG_LABELS = { ps5: '🌐 實機', bilingual: '🔤 雙語', jp: '日文' };
 
 export const APP = {
-  version: 'V5.2.1 PWA',
-  schemaVersion: 52,
+  version: 'V5.3.1 PWA',
+  schemaVersion: 53,
   gameYear: Number(lsGet('wp10_v5_year', '1976')),
   editWindow: lsGet('wp10_v5_win', ''),
   preset: lsGet('wp10_v5_preset', 'presetA'),
   langMode: lsGet('wp10_v5_lang', 'ps5'),
+  editFlowMode: lsGet('wp10_v5_edit_mode', '1') !== '0',
   activeTab: 'commander',
   navStack: ['commander'],
   connected: false,
@@ -36,6 +37,7 @@ export const APP = {
   previewSire: null,
   pendingBreedSire: '',
   pendingFocusActive: '',
+  pendingEncycQuery: '',
   listeners: new Set(),
   onChange(fn) { this.listeners.add(fn); },
   emit(reason = 'all') {
@@ -165,27 +167,59 @@ function base64ToUint8Array(b64) {
   return arr;
 }
 
+function makeGzSignature(headers) {
+  if (!headers) return '';
+  return [headers.get('etag') || '', headers.get('content-length') || '', headers.get('last-modified') || ''].join('|');
+}
+
+async function fetchStaticGzAndStore(forceReload = false) {
+  const t0 = performance.now();
+  const res = await fetch('./data/WP10_Master_Clean.json.gz', { cache: forceReload ? 'reload' : 'no-cache' });
+  if (!res.ok) return null;
+  const sig = makeGzSignature(res.headers);
+  const arr = await safeParseMaybeGzipBuffer(await res.arrayBuffer());
+  if (!Array.isArray(arr) || !arr.length) return null;
+  APP.master = arr;
+  APP.masterSource = `GitHub .gz (${arr.length.toLocaleString()}筆・${((performance.now() - t0) / 1000).toFixed(2)}s)`;
+  await idbSet('master_horses', arr);
+  await idbSet('master_meta', 'GitHub .gz');
+  if (sig && sig !== '||') await idbSet('master_gz_sig', sig);
+  return arr;
+}
+
+async function checkRemoteGzFreshnessInBackground() {
+  try {
+    const res = await fetch('./data/WP10_Master_Clean.json.gz', { method: 'HEAD', cache: 'no-cache' });
+    if (!res.ok) return;
+    const remoteSig = makeGzSignature(res.headers);
+    if (!remoteSig || remoteSig === '||') return;
+    const localSig = await idbGet('master_gz_sig');
+    if (localSig && localSig === remoteSig) return;
+    const arr = await fetchStaticGzAndStore(true);
+    if (arr) {
+      APP.emit('master');
+      toast(`🆕 偵測到新版血統主庫 (${arr.length.toLocaleString()}筆)，已自動更新！`, 3800);
+    }
+  } catch {}
+}
+
 export async function loadMasterData(forceRefresh = false) {
   if (!forceRefresh) {
     const cached = await idbGet('master_horses');
     const metaInfo = await idbGet('master_meta');
     if (Array.isArray(cached) && cached.length > 5000) {
-      APP.master = cached; APP.masterSource = `本機快取 (${cached.length.toLocaleString()}筆・${metaInfo || 'IDB'})`; APP.emit('master'); return;
+      APP.master = cached;
+      APP.masterSource = `本機快取 (${cached.length.toLocaleString()}筆・${metaInfo || 'IDB'})`;
+      APP.emit('master');
+      // P0-7 背景自動偵測新版 .gz，推上 Colab V2.2 主庫後免手動清快取！
+      checkRemoteGzFreshnessInBackground();
+      return;
     }
   }
   try {
     setBanner('⚡ 正在秒載靜態主庫 ./data/WP10_Master_Clean.json.gz...', '35%');
-    const t0 = performance.now();
-    const res = await fetch('./data/WP10_Master_Clean.json.gz', { cache: forceRefresh ? 'reload' : 'default' });
-    if (res.ok) {
-      const arr = await safeParseMaybeGzipBuffer(await res.arrayBuffer());
-      if (Array.isArray(arr) && arr.length > 0) {
-        APP.master = arr;
-        APP.masterSource = `GitHub .gz (${arr.length.toLocaleString()}筆・${((performance.now() - t0) / 1000).toFixed(2)}s)`;
-        await idbSet('master_horses', arr); await idbSet('master_meta', 'GitHub .gz');
-        setBanner(''); APP.emit('master'); return;
-      }
-    }
+    const arr = await fetchStaticGzAndStore(forceRefresh);
+    if (arr) { setBanner(''); APP.emit('master'); return; }
   } catch (err) { console.warn('Static .gz unavailable, fallback to GAS:', err.message); }
 
   const cfg = getApiConfig();
@@ -207,7 +241,7 @@ export async function loadMasterData(forceRefresh = false) {
 
 export async function loadStaticMetaFallback() {
   if (APP.meta) return;
-  try { const res = await fetch('./data/WP10_2026_Meta_V44.json'); if (res.ok) APP.meta = JSON.parse(cleanMojibake(await res.text())); } catch {}
+  try { const res = await fetch('./data/WP10_2026_Meta_V44.json', { cache: 'no-cache' }); if (res.ok) APP.meta = JSON.parse(cleanMojibake(await res.text())); } catch {}
 }
 
 export function applyBootstrapPayload(data) {
@@ -239,6 +273,10 @@ export function updateTopBadges() {
   if (bM) bM.textContent = `🧬 ${(APP.master||[]).length ? APP.master.length.toLocaleString() + '筆' : '待載'}`;
   const bL = document.getElementById('btnLangCycle');
   if (bL) bL.textContent = LANG_LABELS[APP.langMode] || '🌐 實機';
+  const em = document.getElementById('globalEditMode');
+  const emLbl = document.getElementById('lblEditMode');
+  if (em) em.checked = Boolean(APP.editFlowMode);
+  if (emLbl) emLbl.textContent = APP.editFlowMode ? '✏️ Edit流(79/S+)' : '🛡️ 原味不改流';
   const backBtn = document.getElementById('btnNavBack');
   if (backBtn) {
     if (APP.navStack.length > 1) {
@@ -390,15 +428,17 @@ export function cycleLangMode() {
   updateTopBadges();
   APP.emit('lang');
   const desc = APP.langMode === 'ps5' ? '🌐 實機同步（未買外國馬＆血統樹顯英文）'
-    : (APP.langMode === 'bilingual' ? '🔤 雙語並列（外國馬日英同顯）' : '🇯🇵 純日文精簡');
+    : (APP.langMode === 'bilingual' ? '🔤 雙語並列（外國馬日英同顯）' : '純日文精簡');
   toast(`顯示模式：${desc}`, 2200);
 }
 
 function initShell() {
   const yr = document.getElementById('globalYear'), wn = document.getElementById('globalWindow'), pr = document.getElementById('globalPreset');
+  const em = document.getElementById('globalEditMode');
   if (yr) yr.value = APP.gameYear;
   if (wn) wn.value = APP.editWindow || 'AFTER_APR';
   if (pr) pr.value = APP.preset;
+  if (em) em.checked = APP.editFlowMode;
   updateTopBadges();
 
   if (typeof history !== 'undefined' && history.replaceState) {
@@ -439,6 +479,12 @@ function initShell() {
   yr?.addEventListener('change', () => { APP.gameYear = Math.max(1968, Math.min(2045, Number(yr.value) || 1976)); lsSet('wp10_v5_year', APP.gameYear); APP.emit('time'); });
   wn?.addEventListener('change', () => { APP.editWindow = wn.value; lsSet('wp10_v5_win', APP.editWindow); APP.emit('time'); });
   pr?.addEventListener('change', () => { APP.preset = pr.value; lsSet('wp10_v5_preset', APP.preset); APP.emit('preset'); });
+  em?.addEventListener('change', () => {
+    APP.editFlowMode = em.checked;
+    lsSet('wp10_v5_edit_mode', em.checked ? '1' : '0');
+    APP.emit('editMode');
+    toast(em.checked ? '✏️ 已切為「開局前Edit流」：可Edit馬買入自動填入 SP 79・全S+' : '🛡️ 已切為「原味不修改流」：買入一律保留原 SP 與原始七角', 2800);
+  });
   document.getElementById('btnLangCycle')?.addEventListener('click', cycleLangMode);
   document.getElementById('btnNavBack')?.addEventListener('click', navBack);
   document.getElementById('btnHotSync')?.addEventListener('click', () => syncHotSmart(false));

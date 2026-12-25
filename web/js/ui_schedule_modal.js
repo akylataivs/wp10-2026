@@ -1,5 +1,5 @@
 /**
- * WP10 2026 V5.2 — 排程雙 Modal：
+ * WP10 2026 V5.3 — 排程雙 Modal：
  * 1. openBrickScheduleModal(idx)：積木排程與同週換場 + 一鍵確認鎖定
  * 2. openActiveHorseModal(horse, idx)：現役馬完整 8 格六角編輯 + ⚡魔改79全S+ + 🗑️刪除現役馬
  */
@@ -211,7 +211,11 @@ export function openActiveHorseModal(horseObj = null, idx = -1) {
     role: '👑主力王牌', density: '一般', debut2yoApproved: false, debut2yoWeek: '6月3週',
     locked: false, templateId: '', uniqueTrait: '', g1Wins: 0, schedule: [], note: ''
   };
-  const opt = (arr, v) => arr.map((x) => `<option value="${escHtml(x)}" ${String(v||'')===x?'selected':''}>${x}</option>`).join('');
+  const opt = (arr, v) => {
+    const sv = String(v || '');
+    const full = (sv && !arr.includes(sv)) ? [sv, ...arr] : arr;
+    return full.map((x) => `<option value="${escHtml(x)}" ${sv===x?'selected':''}>${x}</option>`).join('');
+  };
   const body = document.getElementById('editModalBody');
 
   body.innerHTML = `
@@ -308,7 +312,7 @@ export function openActiveHorseModal(horseObj = null, idx = -1) {
       const r = await gasCall('deleteActiveHorse', { nameJp: h.nameJp, birthYear: h.birthYear, alsoDeleteRanch: false });
       if (r.activeHorses) APP.activeHorses = r.activeHorses;
       APP.emit('active');
-      toast(`🗑️ 已自 05 表刪除 ${h.nameJp}`);
+      toast(`🗑️ 已自 05 表移除 ${h.nameJp}`);
     } catch (err) { toast('❌ ' + err.message); }
   });
 }

@@ -1,21 +1,80 @@
 /**
- * WP10 2026 V5.2.1 — Pure Zero-DOM Engine 0/3：engine_dict.js
- * 基礎標準化與靜態字典模組（與 engine_graph.js 解耦，確保全站單檔 <= 38 KB）：
- * - normKey (自動剝除 (USA)/(GB)/(IRE) 等國籍括號) & escHtml
- * - 外國名馬英日補全對照 (FOREIGN_EN_FALLBACK) & 賽馬娘繁中官譯字典 (UMA_TW_DICT)
- * - PS5 五十音排序器 (gojuonKey/compareGojuon)、國別推斷與來源分類
- * - 自家主力標籤、PS5 九字檢查、歷史防線雷達 (#9)、s7 獨立七角與 8 格六角條
+ * WP10 2026 V5.3.1 — Pure Zero-DOM Engine 0/3：engine_dict.js
+ * 基礎標準化與靜態字典模組（與 engine_graph.js 解耦，確保單檔輕量 <= 38 KB）：
+ * - 34 國後綴剝除 normKey & escHtml
+ * - 毛色雙層正規化 normalizeCoatName（アホヌラ 2 字簡寫轉全名 ＋ サッカーボーイ→尾花栃栗毛覆寫 ＋ 移除派手な毛色）
+ * - 10 大史實毛色 ALL_10_COATS ＋ 真疾風黑毛組 DARK_SHIPPU_COATS
+ * - 外國名馬英日雙向補全 (FOREIGN_EN_FALLBACK) & 賽馬娘繁中官譯 (UMA_TW_DICT)
+ * - PS5 五十音排序、國別推斷、sources 複數來源分類（含外部祖先排除）
+ * - bossRadar 正確拆解、s7 七角與原味/魔改寫入組裝器 buildMasterHexPayload
  */
 
 export function normKey(s) {
   if (!s) return '';
-  const stripped = String(s).trim().replace(/[\(（]\s*(?:USA|GB|IRE|FR|JPN|JP|AUS|CAN|GER|ITY|NZ|ARG|BRZ|SAF|HK|UAE)\s*[\)）]/gi, '');
+  const stripped = String(s).trim().replace(/[\(（]\s*(?:USA|GB|IRE|FR|JPN|JP|AUS|CAN|GER|ITY|NZ|ARG|BRZ|SAF|HK|UAE|CHI|SWI|URU|PER|VEN|PAN|KOR|SIN|SPA|SWE|POL|CZE|HUN|AUT|BEL|HOL|DEN|NOR|TUR|IND|MEX|PR)\s*[\)）]/gi, '');
   return stripped.toLowerCase().replace(/[\s\u3000.\-'’`·・()（）\[\]【】]/g, '');
 }
 
 export function escHtml(s) {
   return String(s === null || s === undefined ? '' : s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+export const ALL_10_COATS = [
+  '白毛', '尾花栗毛', '尾花栃栗毛', '芦毛',
+  '青毛', '青鹿毛', '黒鹿毛',
+  '鹿毛', '栗毛', '栃栗毛'
+];
+
+export const DARK_SHIPPU_COATS = ['青毛', '青鹿毛', '黒鹿毛'];
+export const LIGHT_INAZUMA_COATS = ['白毛', '芦毛'];
+
+const HISTORICAL_COAT_OVERRIDES = {
+  'サッカーボーイ': '尾花栃栗毛',
+  'soccerboy': '尾花栃栗毛'
+};
+
+const COAT_ABBREV_MAP = {
+  '尾栗': '尾花栗毛',
+  '尾花栗': '尾花栗毛',
+  '尾栃': '尾花栃栗毛',
+  '尾栃栗': '尾花栃栗毛',
+  '尾花栃栗': '尾花栃栗毛',
+  '黒鹿': '黒鹿毛',
+  '青鹿': '青鹿毛',
+  '栃栗': '栃栗毛',
+  '白': '白毛',
+  '芦': '芦毛',
+  '青': '青毛',
+  '鹿': '鹿毛',
+  '栗': '栗毛'
+};
+
+export function normalizeCoatName(rawCoat, horseOrName = null) {
+  const horseName = typeof horseOrName === 'string'
+    ? horseOrName
+    : (horseOrName && (horseOrName.nameJp || horseOrName.nameEn) ? (horseOrName.nameJp || horseOrName.nameEn) : '');
+  const nk = normKey(horseName);
+  if (nk && HISTORICAL_COAT_OVERRIDES[nk]) return HISTORICAL_COAT_OVERRIDES[nk];
+
+  const raw = String(rawCoat || '').trim();
+  if (!raw) return '';
+  const tokens = raw.split(/[｜|,，/\s]+/).map((x) => x.trim()).filter((t) => t && !t.includes('派手'));
+  const base = tokens[0] || '';
+  if (!base) return '';
+  if (ALL_10_COATS.includes(base)) return base;
+  if (COAT_ABBREV_MAP[base]) return COAT_ABBREV_MAP[base];
+  if (base.includes('尾花栃') || base.includes('尾栃')) return '尾花栃栗毛';
+  if (base.includes('尾花栗') || base.includes('尾栗')) return '尾花栗毛';
+  if (base.includes('白毛')) return '白毛';
+  if (base.includes('芦毛')) return '芦毛';
+  if (base.includes('青鹿')) return '青鹿毛';
+  if (base.includes('黒鹿')) return '黒鹿毛';
+  if (base.includes('栃栗')) return '栃栗毛';
+  if (base.includes('青毛')) return '青毛';
+  if (base.includes('鹿毛')) return '鹿毛';
+  if (base.includes('栗毛')) return '栗毛';
+  return base;
 }
 
 export const FOREIGN_EN_FALLBACK = {
@@ -112,12 +171,27 @@ export function inferRegionFromCountry(birthCountry) {
 }
 
 export function classifyMasterSource(h) {
-  const src = String(h.source || h.category || h.pool || '').toLowerCase();
-  const isBroodmareOnly = Boolean(h.broodmareOnly || h.isBroodmareOnly || src.includes('brood') || src.includes('繁殖') || (!h.speed && !h.spGrade && h.sex === '牝' && Number(h.birthYear || 0) <= 1966));
-  const reg = inferRegionFromCountry(h.birthCountry || h.country || h.region);
-  const retireY = Number(h.retireRaceYear || h.retireYear || 0);
-  const directBuyYear = retireY ? (retireY + 1) : (h.birthYear ? (Number(h.birthYear) + 4) : 0);
-  return { isBroodmareOnly, region: reg, directBuyYear };
+  const srcList = Array.isArray(h && h.sources)
+    ? h.sources.map((x) => String(x || '').trim()).filter(Boolean)
+    : [];
+  const srcJoined = [...srcList, h && h.source, h && h.category, h && h.pool]
+    .filter(Boolean)
+    .map((x) => String(x).toLowerCase())
+    .join(' ');
+  const isExternalAncestor = srcList.some((x) => x.includes('外部祖先')) || srcJoined.includes('外部祖先');
+  const hasRaceTag = srcList.some((x) => /日本馬|海外馬|競走|超級|sh/i.test(x));
+  const hasBroodTag = srcJoined.includes('brood') || srcJoined.includes('繁殖');
+  const isBroodmareOnly = !isExternalAncestor && Boolean(
+    (h && (h.broodmareOnly || h.isBroodmareOnly)) ||
+    (hasBroodTag && !hasRaceTag) ||
+    (h && !h.speed && !h.spGrade && h.sex === '牝' && Number(h.birthYear || 0) <= 1966)
+  );
+  const reg = inferRegionFromCountry((h && (h.birthCountry || h.country || h.region)) || '');
+  const retireY = Number((h && (h.retireRaceYear || h.retireYear)) || 0);
+  const directBuyYear = retireY ? (retireY + 1) : (h && h.birthYear ? (Number(h.birthYear) + 4) : 0);
+  const isSuperHorse = srcList.some((x) => /超級|SH/i.test(x)) || srcJoined.includes('superhorse');
+  const sourceKey = isExternalAncestor ? 'EXT' : (isSuperHorse ? 'SH' : (isBroodmareOnly ? 'BROOD' : (reg === 'JP' ? 'JP_RACE' : 'OVERSEAS_RACE')));
+  return { isBroodmareOnly, isExternalAncestor, isSuperHorse, sourceKey, region: reg, directBuyYear };
 }
 
 export function isAceHorse(horse) {
@@ -178,4 +252,67 @@ export function renderHexStripHtml(h) {
     const cls = isMax ? 'max79' : (/^(S|7[5-8]|A\+)/.test(val) ? 'hi' : (/^[EFG]/.test(val) ? 'lo' : ''));
     return `<span class="hex-cell ${cls}">${k}<b>${escHtml(val)}</b></span>`;
   }).join('')}</div>`;
+}
+
+export function parseBossRadarEntries(meta, yearFilter = null) {
+  const br = meta && meta.bossRadar;
+  if (!br || typeof br !== 'object') return [];
+  const years = yearFilter !== null && yearFilter !== undefined ? [String(yearFilter)] : Object.keys(br);
+  const out = [];
+  const pushOne = (yr, region, rawText) => {
+    const cleanStr = String(rawText || '').trim();
+    if (!cleanStr) return;
+    cleanStr.split(/\s*[/／、,，]\s*/).forEach((seg) => {
+      const s = seg.trim();
+      if (!s) return;
+      const isSuperBoss = s.includes('🔥');
+      const nameJp = s.replace(/🔥/g, '').trim();
+      if (!nameJp) return;
+      out.push({ year: Number(yr) || 0, region: String(region || '').trim() || 'JP', nameJp, isSuperBoss });
+    });
+  };
+  years.forEach((yr) => {
+    const entry = br[yr] || br[Number(yr)];
+    if (!entry) return;
+    if (Array.isArray(entry)) {
+      entry.forEach((it) => {
+        if (typeof it === 'string') pushOne(yr, 'JP', it);
+        else if (it && typeof it === 'object') {
+          if (it.text) pushOne(yr, it.region, it.text);
+          else if (it.nameJp || it.name) pushOne(yr, it.region, it.nameJp || it.name);
+        }
+      });
+    } else if (typeof entry === 'object') {
+      Object.entries(entry).forEach(([reg, val]) => {
+        if (typeof val === 'string') pushOne(yr, reg, val);
+        else if (Array.isArray(val)) val.forEach((x) => pushOne(yr, reg, typeof x === 'string' ? x : (x.text || x.nameJp || x.name || '')));
+      });
+    }
+  });
+  return out;
+}
+
+export function buildBossRadarNameSet(meta) {
+  const set = new Set();
+  parseBossRadarEntries(meta, null).forEach((b) => {
+    const nk = normKey(b.nameJp);
+    if (nk) set.add(nk);
+  });
+  return set;
+}
+
+export function buildMasterHexPayload(h, applyMax = false) {
+  if (applyMax) {
+    return {
+      spGrade: '79', shunpatsu: 'S+', konjo: 'S+', junan: 'S+',
+      seishin: 'S+', kashikosa: 'S+', power: 'S+', kenko: 'S+'
+    };
+  }
+  const hx = extractMasterHex7(h || {});
+  const sp = (h && (h.spGrade || h.speedGrade)) ? String(h.spGrade || h.speedGrade) : (h && h.speed ? String(h.speed) : '');
+  return {
+    spGrade: sp,
+    shunpatsu: hx.shunpatsu || '', konjo: hx.konjo || '', junan: hx.junan || '',
+    seishin: hx.seishin || '', kashikosa: hx.kashikosa || '', power: hx.power || '', kenko: hx.kenko || ''
+  };
 }

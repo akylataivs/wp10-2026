@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0f172a">
-  <title>WP10 2026 戰情與配種指揮官 V5.2</title>
+  <title>WP10 2026 戰情與配種指揮官 V5.3.1</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="stylesheet" href="./css/app.css">
 </head>
@@ -13,7 +13,7 @@
     <div class="top-row-main">
       <div class="brand-wrap">
         <button class="btn sm back-btn" id="btnNavBack" style="display:none" title="返回上一頁">← 返回</button>
-        <div class="brand"><span>🏇 WP10</span><span class="ver">V5.2</span></div>
+        <div class="brand"><span>🏇 WP10</span><span class="ver">V5.3.1</span></div>
       </div>
       <div class="top-quick">
         <input type="number" id="globalYear" min="1968" max="2045" value="1976" style="width:66px" title="目前遊戲年份">
@@ -34,7 +34,11 @@
           <option value="presetB">劇本B：造神爆發</option>
           <option value="presetC">劇本C：泥地特化</option>
         </select>
-        <button class="btn sm" id="btnSyncActiveTop" title="依目前年份將 01 牧場馬同步至 05 現役表">🔄 同步現役</button>
+        <label class="status-pill edit-toggle-pill" title="開啟：可Edit馬買入自動帶SP 79/全S+；關閉：不修改流保留原SP與原始七角">
+          <input type="checkbox" id="globalEditMode" checked style="width:auto;margin:0">
+          <span id="lblEditMode">✏️ Edit流(79/S+)</span>
+        </label>
+        <button class="btn sm" id="btnSyncActiveTop" title="依目前年份將 01 現役/幼駒同步至 05 現役表（嚴格不誤抓在籍繁殖馬）">🔄 同步現役</button>
         <button class="btn sm" id="btnSyncNow" title="完整重載 9 分頁試算表">☁️ 全量重載</button>
         <span class="status-pill" id="badgeSheetStat" title="9分頁實表統計">📊 --</span>
         <span class="status-pill" id="badgeMasterStat" title="全量血統圖譜來源">🧬 --</span>
@@ -77,8 +81,8 @@
 
   <div class="modal-bg" id="connModal">
     <div class="modal">
-      <div class="card-hd"><div class="card-title">🔌 V5.2 GAS JSON API 連線設定（僅存本機瀏覽器）</div><button class="btn sm" id="btnCloseConnModal">✕</button></div>
-      <p class="muted" style="margin-top:0">沿用既有 <code>/exec</code> 網址與 <code>wp10_</code> 金鑰即可無縫升級 V5.2！全部讀寫走 <code>POST text/plain</code>（零 CORS、網址零外洩金鑰）。</p>
+      <div class="card-hd"><div class="card-title">🔌 V5.3.1 GAS JSON API 連線設定（僅存本機瀏覽器）</div><button class="btn sm" id="btnCloseConnModal">✕</button></div>
+      <p class="muted" style="margin-top:0">沿用既有 <code>/exec</code> 網址與 <code>wp10_</code> 金鑰即可無縫升級 V5.3.1！全部讀寫走 <code>POST text/plain</code>（零 CORS、網址零外洩金鑰）。</p>
       <div class="field" style="margin-bottom:9px"><label>GAS Web App 網址（結尾為 /exec）</label><input type="text" inputmode="url" id="cfgGasUrl" autocomplete="off" spellcheck="false" data-lpignore="true" placeholder="https://script.google.com/macros/s/xxxxx/exec"></div>
       <div class="field" style="margin-bottom:11px"><label>API 存取金鑰 (wp10_...)</label><input type="text" id="cfgApiToken" class="secret-mask" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" placeholder="貼上試算表產生的 API 金鑰"></div>
       <div class="ctl-row">

@@ -1,24 +1,28 @@
 /**
- * WP10 2026 V5.2.3 — Pure Zero-DOM Engine 1/3：engine_graph.js
- * 18 層血統圖譜（防同名撞車＋國籍括號剝除）、全域雙語引擎（未買英文/已買雙語/純日不翻）、
- * 封殺史實馬遞迴屏蔽全後代、始祖自動世代、2歲命名助手、三洲繁殖容量預測、仿 PS5 3/4 代血統樹
- * （靜態字典與無狀態輔助函式已解耦至 engine_dict.js 並於此完整 re-export，確保單檔 <= 38 KB）
+ * WP10 2026 V5.3.1 — Pure Zero-DOM Engine 1/3：engine_graph.js
+ * 18 層血統圖譜（01牧場繼承主庫ped2/ped3、次世代不斷鍊、雙向英日別名、ped3反掛父馬防UNK_）、
+ * 4 大稀有毛色 ＋ 真疾風黑毛組 ＋ 全 10 色毛色徽章渲染、封殺遞迴屏蔽、始祖世代、命名助手、3/4 代血統樹
+ * （靜態字典與無狀態輔助已解耦至 engine_dict.js 並於此完整 re-export，確保單檔 <= 38 KB）
  */
 
 import { APP } from './api.js';
 import {
-  normKey, escHtml, FOREIGN_EN_FALLBACK, getUmaTwName, renderUmaBadgeHtml,
+  normKey, escHtml, ALL_10_COATS, DARK_SHIPPU_COATS, LIGHT_INAZUMA_COATS,
+  normalizeCoatName, FOREIGN_EN_FALLBACK, getUmaTwName, renderUmaBadgeHtml,
   renderSpeakerBtnHtml, gojuonKey, compareGojuon, inferRegionFromCountry,
   classifyMasterSource, isAceHorse, toggleAceTagInNote, GOJUON_SEQ,
   COMMON_SKIP_PREFIXES, countPs5Chars, formatTemporaryFoalName,
-  getHistoricalAlertsForYear, extractMasterHex7, renderHexStripHtml
+  getHistoricalAlertsForYear, extractMasterHex7, renderHexStripHtml,
+  parseBossRadarEntries, buildBossRadarNameSet, buildMasterHexPayload
 } from './engine_dict.js';
 
 export {
-  normKey, escHtml, getUmaTwName, renderUmaBadgeHtml, renderSpeakerBtnHtml,
+  normKey, escHtml, ALL_10_COATS, DARK_SHIPPU_COATS, LIGHT_INAZUMA_COATS,
+  normalizeCoatName, getUmaTwName, renderUmaBadgeHtml, renderSpeakerBtnHtml,
   gojuonKey, compareGojuon, inferRegionFromCountry, classifyMasterSource,
   isAceHorse, toggleAceTagInNote, countPs5Chars, formatTemporaryFoalName,
-  getHistoricalAlertsForYear, extractMasterHex7, renderHexStripHtml
+  getHistoricalAlertsForYear, extractMasterHex7, renderHexStripHtml,
+  parseBossRadarEntries, buildBossRadarNameSet, buildMasterHexPayload
 };
 
 export function getSchedParam(key, fallback, ctx = APP) {
@@ -47,85 +51,104 @@ export function getOutcrossSiresList(ctx = APP) {
 
 export function getRareCoatCatalog(ctx = APP) {
   return [
-    { key: 'WHITE', name: '白毛', label: '🤍白毛', badgeCls: 'b-coat-white', bonus: Number(getSchedParam('COAT_BONUS_WHITE', 30, ctx)), dominant: true, dramaA: true, desc: '先天・全毛色最高・顯性遺傳・附帶 A 級ドラマ因子' },
-    { key: 'FLASHY', name: '派手な毛色', label: '🌟派手な毛色', badgeCls: 'b-coat-flashy', bonus: Number(getSchedParam('COAT_BONUS_FLASHY', 20, ctx)), dominant: false, dramaA: false, desc: '先天・顯眼／特殊花紋毛色（可與底色並存）' },
-    { key: 'FLAXEN_CHESTNUT', name: '尾花栗毛', label: '🌾尾花栗毛', badgeCls: 'b-coat-flaxen', bonus: Number(getSchedParam('COAT_BONUS_FLAXEN_CHESTNUT', 16, ctx)), dominant: false, dramaA: false, desc: '先天・尾花栗毛' },
-    { key: 'FLAXEN_LIVER', name: '尾花栃栗毛', label: '🍂尾花栃栗毛', badgeCls: 'b-coat-flaxen', bonus: Number(getSchedParam('COAT_BONUS_FLAXEN_LIVER', 16, ctx)), dominant: false, dramaA: false, desc: '先天・栃栗毛且鬃尾為尾花栗毛' },
-    { key: 'GRAY', name: '芦毛', label: '🩶芦毛', badgeCls: 'b-coat-gray', bonus: Number(getSchedParam('COAT_BONUS_GRAY', 8, ctx)), dominant: true, dramaA: false, desc: '先天・芦毛・顯性遺傳' }
+    { key: 'WHITE', name: '白毛', label: '🤍白毛', badgeCls: 'b-coat-white', bonus: Number(getSchedParam('COAT_BONUS_WHITE', 30, ctx)), dominant: true, dramaA: true, desc: '先天・全毛色最高・顯性遺傳・附帶 A 級ドラマ因子・真稲妻對象' },
+    { key: 'FLAXEN_CHESTNUT', name: '尾花栗毛', label: '🌾尾花栗毛', badgeCls: 'b-coat-flaxen', bonus: Number(getSchedParam('COAT_BONUS_FLAXEN_CHESTNUT', 16, ctx)), dominant: false, dramaA: false, desc: '先天・尾花栗毛（自動辨識アホヌラ簡寫「尾栗」）' },
+    { key: 'FLAXEN_LIVER', name: '尾花栃栗毛', label: '🍂尾花栃栗毛', badgeCls: 'b-coat-flaxen', bonus: Number(getSchedParam('COAT_BONUS_FLAXEN_LIVER', 16, ctx)), dominant: false, dramaA: false, desc: '先天・栃栗毛且鬃尾為尾花栗毛（含 サッカーボーイ 史實覆寫）' },
+    { key: 'GRAY', name: '芦毛', label: '⚪芦毛', badgeCls: 'b-coat-gray', bonus: Number(getSchedParam('COAT_BONUS_GRAY', 8, ctx)), dominant: true, dramaA: false, desc: '先天・芦毛・顯性遺傳・真稲妻對象' }
   ];
 }
 
-export function parseCoatInfo(coatStr, ctx = APP) {
-  const raw = String(coatStr || '').trim();
+export function parseCoatInfo(coatStr, ctx = APP, horseOrName = null) {
+  const normalized = normalizeCoatName(coatStr, horseOrName);
   const cat = getRareCoatCatalog(ctx);
-  if (!raw) return { raw: '', baseCoat: '', isFlashy: false, hits: [], maxBonus: 0, isRare: false, isDominant: false, hasDramaA: false };
-  const tokens = raw.split(/[｜|,，/\s]+/).map((x) => x.trim()).filter(Boolean);
-  const isFlashy = tokens.some((t) => t.includes('派手'));
-  const baseCoat = tokens.find((t) => !t.includes('派手')) || raw;
-  const hits = [];
-  cat.forEach((c) => {
-    if (c.key === 'FLASHY') { if (isFlashy) hits.push(c); }
-    else if (raw.includes(c.name)) hits.push(c);
-  });
+  if (!normalized) {
+    return { raw: '', baseCoat: '', isDarkShippu: false, isLightInazuma: false, hits: [], maxBonus: 0, isRare: false, isDominant: false, hasDramaA: false };
+  }
+  const hits = cat.filter((c) => normalized === c.name);
+  const isDarkShippu = DARK_SHIPPU_COATS.includes(normalized);
+  const isLightInazuma = LIGHT_INAZUMA_COATS.includes(normalized);
   return {
-    raw, baseCoat, isFlashy, hits,
+    raw: String(coatStr || '').trim(),
+    baseCoat: normalized,
+    isDarkShippu,
+    isLightInazuma,
+    hits,
     maxBonus: hits.reduce((mx, c) => Math.max(mx, c.bonus), 0),
-    isRare: hits.length > 0, isDominant: hits.some((c) => c.dominant), hasDramaA: hits.some((c) => c.dramaA)
+    isRare: hits.length > 0,
+    isDominant: hits.some((c) => c.dominant),
+    hasDramaA: hits.some((c) => c.dramaA)
   };
 }
 
-export function renderCoatBadgesHtml(coatStr, showNormal = false, ctx = APP) {
-  const info = parseCoatInfo(coatStr, ctx);
-  if (!info.isRare) {
-    return (showNormal && info.baseCoat) ? `<span class="badge" style="background:#1e293b;color:#cbd5e1">${escHtml(info.baseCoat)}</span>` : '';
+export function renderCoatBadgesHtml(coatStr, showNormal = true, ctx = APP, horseOrName = null) {
+  const info = parseCoatInfo(coatStr, ctx, horseOrName);
+  if (!info.baseCoat) return '';
+  if (info.isRare) {
+    return info.hits.map((c) => `<span class="badge ${c.badgeCls}" title="${escHtml(c.desc)}">${c.label} +${c.bonus}%</span>`).join(' ');
   }
-  return info.hits.map((c) => `<span class="badge ${c.badgeCls}" title="${escHtml(c.desc)}">${c.label} +${c.bonus}%</span>`).join(' ');
+  if (info.isDarkShippu) {
+    return `<span class="badge b-coat-dark" title="真疾風配合對象（父母皆為青毛/青鹿毛/黒鹿毛且根性≥A・瞬発≤D+ 觸發 +12）">🌪️${escHtml(info.baseCoat)}</span>`;
+  }
+  return showNormal ? `<span class="badge b-coat-std" title="一般史實毛色">${escHtml(info.baseCoat)}</span>` : '';
 }
 
-export function evaluateCoatBreeding(sireCoat, damCoat, ctx = APP) {
-  const sc = parseCoatInfo(sireCoat, ctx);
-  const dc = parseCoatInfo(damCoat, ctx);
+export function evaluateCoatBreeding(sireCoat, damCoat, ctx = APP, sireObj = null, damObj = null) {
+  const sc = parseCoatInfo(sireCoat, ctx, sireObj);
+  const dc = parseCoatInfo(damCoat, ctx, damObj);
   const cat = getRareCoatCatalog(ctx);
   const bonusOf = (k) => (cat.find((x) => x.key === k) || { bonus: 0 }).bonus;
   const notes = [];
   let heatScore = 0;
 
   if (sc.hits.some((h) => h.key === 'WHITE') || dc.hits.some((h) => h.key === 'WHITE')) {
-    const b = bonusOf('WHITE'); notes.push(`🤍 白毛顯性高遺傳 (+${b}%支援・A級ドラマ)`); heatScore += b;
+    const both = sc.hits.some((h) => h.key === 'WHITE') && dc.hits.some((h) => h.key === 'WHITE');
+    heatScore += both ? 10 : 8;
+    notes.push(`🤍白毛顯性遺傳（產駒必帶+${bonusOf('WHITE')}%與A級ドラマ${both ? '・雙白毛高機率' : ''}）`);
   }
-  if (sc.isFlashy || dc.isFlashy) {
-    const b = bonusOf('FLASHY'); notes.push(`🌟 派手な毛色花紋機會 (+${b}%支援)`); heatScore += b;
-  }
-  if (sc.hits.some((h) => h.key.startsWith('FLAXEN')) || dc.hits.some((h) => h.key.startsWith('FLAXEN'))) {
-    const b = bonusOf('FLAXEN_CHESTNUT');
-    const both = (sc.raw.includes('栗') || sc.raw.includes('尾花')) && (dc.raw.includes('栗') || dc.raw.includes('尾花'));
-    notes.push(both ? `🌾 雙栗毛強化尾花遺傳 (+${b}%支援)` : `🌾 尾花栗/栃栗毛血統 (+${b}%支援)`);
-    heatScore += both ? b + 2 : b;
+  if (sc.hits.some((h) => h.key === 'FLAXEN_CHESTNUT' || h.key === 'FLAXEN_LIVER') || dc.hits.some((h) => h.key === 'FLAXEN_CHESTNUT' || h.key === 'FLAXEN_LIVER')) {
+    const both = sc.hits.some((h) => h.key.startsWith('FLAXEN')) && dc.hits.some((h) => h.key.startsWith('FLAXEN'));
+    heatScore += both ? 6 : 3;
+    notes.push(`🌾尾花毛色（支援+${bonusOf('FLAXEN_CHESTNUT')}%${both ? '・雙尾花高繼承率' : ''}）`);
   }
   if (sc.hits.some((h) => h.key === 'GRAY') || dc.hits.some((h) => h.key === 'GRAY')) {
-    const b = bonusOf('GRAY'); notes.push(`🩶 芦毛顯性遺傳 (+${b}%支援)`); heatScore += b;
+    heatScore += 2;
+    notes.push(`⚪芦毛顯性遺傳（支援+${bonusOf('GRAY')}%）`);
   }
-  return { notes, heatScore, hasRarePotential: notes.length > 0 };
+  if (sc.isDarkShippu && dc.isDarkShippu) {
+    heatScore += 1;
+  }
+  return { heatScore, notes, sireCoatInfo: sc, damCoatInfo: dc };
 }
 
 let _graphCache = null;
-let _graphSig = '';
 let _bannedCache = null;
-let _bannedSig = '';
-export function invalidateGraph() { _graphCache = null; _graphSig = ''; _bannedCache = null; _bannedSig = ''; }
+export function invalidateGraph() { _graphCache = null; _bannedCache = null; }
 
-function computeGraphSig(ctx) {
-  return `${(ctx.master || []).length}_${(ctx.ranch || []).length}_${(ctx.systems || []).length}_${(ctx.ancestors || []).length}`;
+function countPedSlots(h) {
+  if (!h) return 0;
+  let c = 0;
+  if (h.sireRaw) c += 1;
+  if (h.damRaw) c += 1;
+  if (Array.isArray(h.ped2)) h.ped2.slice(0, 4).forEach((x) => { if (x) c += 1; });
+  if (Array.isArray(h.ped3)) h.ped3.slice(0, 8).forEach((x) => { if (x) c += 1; });
+  return c;
 }
 
-function computeBannedSig(ctx) {
-  const raw = String(getSchedParam('BANNED_HISTORICAL_HORSES', 'ノーザンテースト(1971)', ctx) || '');
-  return `${computeGraphSig(ctx)}_${raw}`;
+function mergePedArray(primaryArr, fallbackArr, len) {
+  const a = Array.isArray(primaryArr) ? primaryArr : [];
+  const b = Array.isArray(fallbackArr) ? fallbackArr : [];
+  const out = [];
+  let anyVal = false;
+  for (let i = 0; i < len; i++) {
+    const v = (a[i] && String(a[i]).trim()) ? a[i] : ((b[i] && String(b[i]).trim()) ? b[i] : '');
+    if (v) anyVal = true;
+    out.push(v);
+  }
+  return anyVal ? out : [];
 }
 
 export function buildGraphIndex(ctx = APP, forceRebuild = false) {
-  const sig = ctx === APP ? computeGraphSig(ctx) : '';
-  if (!forceRebuild && ctx === APP && _graphCache && _graphSig === sig) return _graphCache;
+  if (!forceRebuild && ctx === APP && _graphCache) return _graphCache;
 
   const sysByKey = new Map();
   (ctx.systems || []).forEach((s) => {
@@ -142,55 +165,136 @@ export function buildGraphIndex(ctx = APP, forceRebuild = false) {
   const byId = new Map();
   const byNameList = new Map();
   const enByJpKey = new Map();
-  const jpByEnKey = new Map();
+  const jpKeyToEnKey = new Map();
+  const enKeyToJpKey = new Map();
+  const masterPedByKey = new Map();
   const ownedKeySet = new Set();
 
-  Object.entries(FOREIGN_EN_FALLBACK).forEach(([jp, en]) => {
-    const jk = normKey(jp), ek = normKey(en);
-    if (jk && ek) { enByJpKey.set(jk, en); jpByEnKey.set(ek, jp); }
-  });
+  const registerBilingualAlias = (jpName, enName) => {
+    const jk = normKey(jpName);
+    const ek = normKey(enName);
+    if (!jk || !ek || jk === ek) return;
+    if (!enByJpKey.has(jk) && /[a-zA-Z]/.test(String(enName))) enByJpKey.set(jk, String(enName).trim());
+    if (!jpKeyToEnKey.has(jk)) jpKeyToEnKey.set(jk, ek);
+    if (!enKeyToJpKey.has(ek)) enKeyToJpKey.set(ek, jk);
+  };
+
+  Object.entries(FOREIGN_EN_FALLBACK).forEach(([jp, en]) => registerBilingualAlias(jp, en));
+
+  const getAliasKeys = (nk) => {
+    if (!nk) return [];
+    const keys = [nk];
+    const ek = jpKeyToEnKey.get(nk);
+    if (ek && !keys.includes(ek)) keys.push(ek);
+    const jk = enKeyToJpKey.get(nk);
+    if (jk && !keys.includes(jk)) keys.push(jk);
+    return keys;
+  };
 
   const pushHorse = (h, pri) => {
     const obj = Object.assign({ _pri: pri }, h);
     if (h.id !== undefined && h.id !== null && String(h.id) !== '') byId.set(String(h.id), obj);
     const jp = h.nameJp || h.jp || '';
     const en = h.nameEn || h.en || '';
-    const jk = normKey(jp), ek = normKey(en);
-    if (jk && en && /[a-zA-Z]/.test(en)) { enByJpKey.set(jk, en); if (ek) jpByEnKey.set(ek, jp); }
-    const keys = new Set();
-    if (jk) { keys.add(jk); const fbEn = enByJpKey.get(jk); if (fbEn) keys.add(normKey(fbEn)); }
-    if (ek) { keys.add(ek); const fbJp = jpByEnKey.get(ek); if (fbJp) keys.add(normKey(fbJp)); }
-    keys.forEach((nk) => {
+    if (jp && en && /[a-zA-Z]/.test(en)) registerBilingualAlias(jp, en);
+    [jp, en].forEach((nm) => {
+      const nk = normKey(nm);
       if (!nk) return;
       if (!byNameList.has(nk)) byNameList.set(nk, []);
       byNameList.get(nk).push(obj);
     });
+    return obj;
   };
 
-  (ctx.master || []).forEach((h) => pushHorse(h, 1));
+  // 1. 先載入主庫並建立主庫最佳血統快照表 (masterPedByKey)
+  (ctx.master || []).forEach((h) => {
+    const obj = pushHorse(h, 1);
+    [h.nameJp, h.nameEn].forEach((nm) => {
+      const nk = normKey(nm);
+      if (!nk) return;
+      if (!masterPedByKey.has(nk)) masterPedByKey.set(nk, []);
+      masterPedByKey.get(nk).push(obj);
+    });
+  });
+
+  // 2. 載入 03_古典始祖修正字典
   (ctx.ancestors || []).forEach((a) => pushHorse({
     nameJp: a.jp || a.en, nameEn: a.en, birthYear: Number(a.birthYear) || 0, sex: a.sex || '牡',
     sireRaw: a.sireRaw || '', damRaw: a.damRaw || '', root: a.root || '',
     shiftWarn: a.shiftWarn || '', note: a.note || ''
   }, 2));
+
+  const findBestMasterMatch = (h) => {
+    if (!h) return null;
+    const probeKeys = new Set();
+    [h.nameJp, h.nameEn].forEach((nm) => {
+      const nk = normKey(nm);
+      getAliasKeys(nk).forEach((k) => probeKeys.add(k));
+    });
+    const cands = [];
+    const seen = new Set();
+    probeKeys.forEach((k) => {
+      (masterPedByKey.get(k) || []).forEach((m) => {
+        if (!seen.has(m)) { seen.add(m); cands.push(m); }
+      });
+    });
+    if (!cands.length) return null;
+    const by = Number(h.birthYear) || 0;
+    const sex = h.sex || '';
+    let pool = sex ? cands.filter((c) => !c.sex || c.sex === sex) : cands;
+    if (!pool.length) pool = cands;
+    if (by > 1800) {
+      const yrPool = pool.filter((c) => !Number(c.birthYear) || Math.abs(Number(c.birthYear) - by) <= 2);
+      if (yrPool.length) pool = yrPool;
+    }
+    pool.sort((a, b) => countPedSlots(b) - countPedSlots(a));
+    return pool[0];
+  };
+
+  const enrichWithMasterPed = (h) => {
+    if (!h) return h;
+    const m = findBestMasterMatch(h);
+    if (!m || m === h) return h;
+    const mergedP2 = mergePedArray(h.ped2, m.ped2, 4);
+    const mergedP3 = mergePedArray(h.ped3, m.ped3, 8);
+    return Object.assign({}, h, {
+      nameEn: h.nameEn || m.nameEn || '',
+      sireId: h.sireId !== undefined && h.sireId !== null ? h.sireId : m.sireId,
+      damId: h.damId !== undefined && h.damId !== null ? h.damId : m.damId,
+      sireRaw: h.sireRaw || m.sireRaw || '',
+      damRaw: h.damRaw || m.damRaw || '',
+      ped2: mergedP2.length ? mergedP2 : h.ped2,
+      ped3: mergedP3.length ? mergedP3 : h.ped3
+    });
+  };
+
+  // 3. 載入 01 牧場表：自動借用主庫 ped2/ped3/sireId/damId/nameEn，讓牧場馬與其次世代幼駒都不斷鍊！
   (ctx.ranch || []).forEach((r) => {
-    pushHorse(r, 3);
+    const enrichedR = enrichWithMasterPed(r);
+    pushHorse(enrichedR, 3);
     if (['在籍中', '現役中', '幼駒'].includes(r.ranchStatus)) {
       const nk = normKey(r.nameJp);
-      if (nk) {
-        ownedKeySet.add(nk);
-        const enA = enByJpKey.get(nk);
-        if (enA) ownedKeySet.add(normKey(enA));
-      }
+      if (nk) ownedKeySet.add(nk);
     }
   });
 
+  const collectCandidates = (name) => {
+    const nk = normKey(name);
+    if (!nk) return [];
+    const out = [];
+    const seen = new Set();
+    getAliasKeys(nk).forEach((k) => {
+      (byNameList.get(k) || []).forEach((c) => {
+        if (!seen.has(c)) { seen.add(c); out.push(c); }
+      });
+    });
+    return out;
+  };
+
   const lookupParent = (name, childYear = 0, parentId = null, expectedSex = '') => {
     if (parentId !== null && parentId !== undefined && byId.has(String(parentId))) return byId.get(String(parentId));
-    const nk = normKey(name);
-    if (!nk) return null;
-    const cands = byNameList.get(nk);
-    if (!cands || !cands.length) return null;
+    const cands = collectCandidates(name);
+    if (!cands.length) return null;
     if (cands.length === 1) return cands[0];
 
     const cy = Number(childYear) || 0;
@@ -206,44 +310,47 @@ export function buildGraphIndex(ctx = APP, forceRebuild = false) {
       });
       if (ageValid.length) pool = ageValid;
     }
-    pool.sort((a, b) => (b._pri - a._pri) || ((Number(b.birthYear) || 0) - (Number(a.birthYear) || 0)));
+    pool.sort((a, b) => (b._pri - a._pri) || (countPedSlots(b) - countPedSlots(a)) || ((Number(b.birthYear) || 0) - (Number(a.birthYear) || 0)));
     return pool[0];
   };
 
   const lookupHorse = (nameOrObj, hintYear = 0) => {
     if (!nameOrObj) return null;
     if (typeof nameOrObj === 'object') return nameOrObj;
-    const nk = normKey(nameOrObj);
-    const cands = byNameList.get(nk);
-    if (!cands || !cands.length) return null;
+    const cands = collectCandidates(nameOrObj);
+    if (!cands.length) return null;
     if (hintYear) {
       const exact = cands.find((c) => Math.abs((Number(c.birthYear) || 0) - Number(hintYear)) <= 1);
       if (exact) return exact;
     }
-    return [...cands].sort((a, b) => b._pri - a._pri)[0];
+    return [...cands].sort((a, b) => (b._pri - a._pri) || (countPedSlots(b) - countPedSlots(a)))[0];
+  };
+
+  const lookupSysDirect = (name) => {
+    const nk = normKey(name);
+    if (!nk) return null;
+    for (const k of getAliasKeys(nk)) {
+      if (sysByKey.has(k)) return sysByKey.get(k);
+    }
+    return null;
   };
 
   const getSysOfHorse = (horseOrName, depth = 0, childYear = 0) => {
     if (!horseOrName || depth > 18) return null;
     const h = typeof horseOrName === 'string' ? lookupParent(horseOrName, childYear, null, '牡') : horseOrName;
-    if (!h) return sysByKey.get(normKey(horseOrName)) || null;
-    const direct = sysByKey.get(normKey(h.nameJp)) || sysByKey.get(normKey(h.nameEn)) || sysByKey.get(normKey(h.root));
+    if (!h) return lookupSysDirect(horseOrName);
+    const direct = lookupSysDirect(h.nameJp) || lookupSysDirect(h.nameEn) || lookupSysDirect(h.root);
     if (direct) return direct;
     if (h.sireId || h.sireRaw) {
       const sire = lookupParent(h.sireRaw, h.birthYear, h.sireId, '牡');
       if (sire && sire !== h) {
-        const res = getSysOfHorse(sire, depth + 1, h.birthYear);
-        if (res) return res;
+        const sRes = getSysOfHorse(sire, depth + 1, h.birthYear);
+        if (sRes) return sRes;
       }
-      if (h.sireRaw) { const sDirect = sysByKey.get(normKey(h.sireRaw)); if (sDirect) return sDirect; }
-    }
-    if (Array.isArray(h.ped2) && h.ped2[0]) {
-      const r2 = getSysOfHorse(h.ped2[0], depth + 2, Number(h.birthYear || 0) ? Number(h.birthYear) - 8 : 0);
-      if (r2) return r2;
-    }
-    if (Array.isArray(h.ped3) && h.ped3[0]) {
-      const r3 = getSysOfHorse(h.ped3[0], depth + 3, Number(h.birthYear || 0) ? Number(h.birthYear) - 16 : 0);
-      if (r3) return r3;
+      if (h.sireRaw) {
+        const sDirect = lookupSysDirect(h.sireRaw);
+        if (sDirect) return sDirect;
+      }
     }
     return null;
   };
@@ -269,37 +376,82 @@ export function buildGraphIndex(ctx = APP, forceRebuild = false) {
     return '';
   };
 
-  const resolvePed3 = (h) => {
+  const resolvePed3 = (rawH) => {
+    // V5.2.2：若傳入的是 01 牧場馬物件，先無損借用主庫 ped2/ped3/sireId/damId
+    const h = enrichWithMasterPed(rawH || {});
     const by = Number(h.birthYear) || 0;
-    const f = lookupParent(h.sireRaw, by, h.sireId, '牡') || (h.sireRaw ? { nameJp: h.sireRaw } : null);
-    const m = lookupParent(h.damRaw, by, h.damId, '牝') || (h.damRaw ? { nameJp: h.damRaw } : null);
+    const fRaw = lookupParent(h.sireRaw, by, h.sireId, '牡') || (h.sireRaw ? { nameJp: h.sireRaw } : null);
+    const mRaw = lookupParent(h.damRaw, by, h.damId, '牝') || (h.damRaw ? { nameJp: h.damRaw } : null);
+    let f = fRaw ? enrichWithMasterPed(fRaw) : null;
+    let m = mRaw ? enrichWithMasterPed(mRaw) : null;
+
     const fBy = f ? (Number(f.birthYear) || (by ? by - 8 : 0)) : 0;
     const mBy = m ? (Number(m.birthYear) || (by ? by - 8 : 0)) : 0;
     const p2 = Array.isArray(h.ped2) ? h.ped2 : [];
     const p3 = Array.isArray(h.ped3) ? h.ped3 : [];
-    const pick = (obj, fallbackName, cy, sex) => obj || (fallbackName ? (lookupParent(fallbackName, cy, null, sex) || { nameJp: fallbackName }) : null);
+    const fP2 = f && Array.isArray(f.ped2) ? f.ped2 : [];
+    const mP2 = m && Array.isArray(m.ped2) ? m.ped2 : [];
 
-    const ff = pick(f && f.sireRaw ? lookupParent(f.sireRaw, fBy, f.sireId, '牡') : null, p2[0], fBy, '牡');
-    const fm = pick(f && f.damRaw ? lookupParent(f.damRaw, fBy, f.damId, '牝') : null, p2[1], fBy, '牝');
-    const mf = pick(m && m.sireRaw ? lookupParent(m.sireRaw, mBy, m.sireId, '牡') : null, p2[2], mBy, '牡');
-    const mm = pick(m && m.damRaw ? lookupParent(m.damRaw, mBy, m.damId, '牝') : null, p2[3], mBy, '牝');
+    const pick = (obj, fallbackName, cy, sex) => {
+      const resolved = obj || (fallbackName ? (lookupParent(fallbackName, cy, null, sex) || { nameJp: fallbackName }) : null);
+      return resolved ? enrichWithMasterPed(resolved) : null;
+    };
 
-    const mkG3 = (par, isSire, fb) => {
+    let ff = pick(f && (f.sireRaw || f.sireId) ? lookupParent(f.sireRaw, fBy, f.sireId, '牡') : null, p2[0], fBy, '牡');
+    let fm = pick(f && (f.damRaw || f.damId) ? lookupParent(f.damRaw, fBy, f.damId, '牝') : null, p2[1], fBy, '牝');
+    let mf = pick(m && (m.sireRaw || m.sireId) ? lookupParent(m.sireRaw, mBy, m.sireId, '牡') : null, p2[2], mBy, '牡');
+    let mm = pick(m && (m.damRaw || m.damId) ? lookupParent(m.damRaw, mBy, m.damId, '牝') : null, p2[3], mBy, '牝');
+
+    const mkG3 = (par, isSire, fbFromParentPed2, fbFromP3) => {
       const cy = par ? (Number(par.birthYear) || 0) : 0;
       const raw = par ? (isSire ? par.sireRaw : par.damRaw) : '';
       const pid = par ? (isSire ? par.sireId : par.damId) : null;
-      return pick(raw || pid ? lookupParent(raw, cy, pid, isSire ? '牡' : '牝') : null, fb, cy, isSire ? '牡' : '牝');
+      const directObj = (raw || pid) ? lookupParent(raw, cy, pid, isSire ? '牡' : '牝') : null;
+      const fb = fbFromParentPed2 || fbFromP3 || '';
+      return pick(directObj, fb, cy, isSire ? '牡' : '牝');
     };
 
+    // V5.2.2：第 4 代 (g3Objs) 同時支援由 f.ped2 / m.ped2 級聯繼承，徹底消除次世代幼駒斷鍊
     const g3Objs = [
-      mkG3(ff, true, p3[0]), mkG3(ff, false, p3[1]),
-      mkG3(fm, true, p3[2]), mkG3(fm, false, p3[3]),
-      mkG3(mf, true, p3[4]), mkG3(mf, false, p3[5]),
-      mkG3(mm, true, p3[6]), mkG3(mm, false, p3[7])
+      mkG3(ff, true, fP2[0], p3[0]), mkG3(ff, false, fP2[1], p3[1]),
+      mkG3(fm, true, fP2[2], p3[2]), mkG3(fm, false, fP2[3], p3[3]),
+      mkG3(mf, true, mP2[0], p3[4]), mkG3(mf, false, mP2[1], p3[5]),
+      mkG3(mm, true, mP2[2], p3[6]), mkG3(mm, false, mP2[3], p3[7])
     ];
-    const all14 = [f, m, ff, fm, mf, mm, ...g3Objs];
-    const knownCount = all14.filter((x) => x && (x.nameJp || x.nameEn)).length;
-    return { f, m, ff, fm, mf, mm, g3Objs, g3: g3Objs.map((x) => x ? (x.nameJp || x.nameEn || '') : ''), knownCount, missingCount: 14 - knownCount };
+
+    // V5.2.2：若祖輩節點 (ff/fm/mf/mm) 僅來自 ped2 字串而缺 sireRaw，自動反掛對應 ped3 父馬讓 getSysOfHorse 正確溯源！
+    const attachSireIfMissing = (nodeObj, sireObj) => {
+      if (!nodeObj || !sireObj) return nodeObj;
+      if (nodeObj.sireRaw || nodeObj.sireId) return nodeObj;
+      const sName = sireObj.nameJp || sireObj.nameEn || '';
+      if (!sName) return nodeObj;
+      return Object.assign({}, nodeObj, { sireRaw: sName, sireId: sireObj.id !== undefined ? sireObj.id : nodeObj.sireId });
+    };
+
+    ff = attachSireIfMissing(ff, g3Objs[0]);
+    fm = attachSireIfMissing(fm, g3Objs[2]);
+    mf = attachSireIfMissing(mf, g3Objs[4]);
+    mm = attachSireIfMissing(mm, g3Objs[6]);
+    f = attachSireIfMissing(f, ff);
+    m = attachSireIfMissing(m, mf);
+
+    const hasName = (x) => Boolean(x && (x.nameJp || x.nameEn));
+    const gen2Four = [ff, fm, mf, mm];
+    const all14 = [f, m, ...gen2Four, ...g3Objs];
+    const knownCount = all14.filter(hasName).length;
+    const missingGen2Count = 4 - gen2Four.filter(hasName).length;
+    const missingGen3Count = 8 - g3Objs.filter(hasName).length;
+    const missingCoreCount = 6 - [f, m, ...gen2Four].filter(hasName).length;
+
+    return {
+      f, m, ff, fm, mf, mm, g3Objs,
+      g3: g3Objs.map((x) => x ? (x.nameJp || x.nameEn || '') : ''),
+      knownCount,
+      missingCount: 14 - knownCount,
+      missingCoreCount,
+      missingGen2Count,
+      missingGen3Count
+    };
   };
 
   const resolvePed4 = (ped3) => {
@@ -313,8 +465,11 @@ export function buildGraphIndex(ctx = APP, forceRebuild = false) {
     return out;
   };
 
-  const graph = { sysByKey, byId, byNameList, enByJpKey, ownedKeySet, lookupParent, lookupHorse, getSysOfHorse, getParentSysName, getShiftWarn, resolvePed3, resolvePed4 };
-  if (ctx === APP) { _graphCache = graph; _graphSig = sig; }
+  const graph = {
+    sysByKey, byId, byNameList, enByJpKey, ownedKeySet, masterPedByKey,
+    lookupParent, lookupHorse, getSysOfHorse, getParentSysName, getShiftWarn, resolvePed3, resolvePed4
+  };
+  if (ctx === APP) _graphCache = graph;
   return graph;
 }
 
@@ -401,8 +556,7 @@ export function getBannedRootList(ctx = APP) {
 }
 
 export function buildBannedDescendantSet(ctx = APP, customRoots = null) {
-  const bSig = (!customRoots && ctx === APP) ? computeBannedSig(ctx) : '';
-  if (!customRoots && ctx === APP && _bannedCache && _bannedSig === bSig) return _bannedCache;
+  if (!customRoots && ctx === APP && _bannedCache) return _bannedCache;
   const roots = customRoots || getBannedRootList(ctx);
   const bannedKeys = new Set();
   const bannedIds = new Set();
@@ -423,7 +577,7 @@ export function buildBannedDescendantSet(ctx = APP, customRoots = null) {
 
   if (bannedKeys.size === 0) {
     const empty = { bannedKeys, bannedIds, count: 0, sTierCount: 0, whiteCount: 0 };
-    if (!customRoots && ctx === APP) { _bannedCache = empty; _bannedSig = bSig; }
+    if (!customRoots && ctx === APP) _bannedCache = empty;
     return empty;
   }
 
@@ -457,7 +611,7 @@ export function buildBannedDescendantSet(ctx = APP, customRoots = null) {
     }
   });
   const res = { bannedKeys, bannedIds, count, sTierCount, whiteCount };
-  if (!customRoots && ctx === APP) { _bannedCache = res; _bannedSig = bSig; }
+  if (!customRoots && ctx === APP) _bannedCache = res;
   return res;
 }
 
@@ -646,9 +800,11 @@ export function renderPedigreeTreeHtml(h, ctx = APP, opts = {}) {
   };
 
   const g4Col = showGen4 ? `<div class="ped-col">${g.resolvePed4(p).map((o, idx) => node(o, idx % 2 === 1)).join('')}</div>` : '';
-  const warnBadge = p.missingCount > 0
-    ? `<span class="badge b-warn">⚠️ 血統缺 ${p.missingCount}/14 格（待 Colab V2.0 補完）</span>`
-    : '<span class="badge b-ok">✅ 3代14格完整</span>';
+  const warnBadge = p.missingCount === 0
+    ? '<span class="badge b-ok">✅ 3代14格完整</span>'
+    : (p.missingGen2Count > 0
+      ? `<span class="badge b-warn">⚠️ 祖輩缺 ${p.missingGen2Count}/4 格（共缺 ${p.missingCount}/14）</span>`
+      : `<span class="badge b-muted">ℹ️ 祖輩完整・4代缺 ${p.missingGen3Count}/8 格</span>`);
 
   return `<div class="ped-wrap">
     <div class="ped-hd">
@@ -663,7 +819,3 @@ export function renderPedigreeTreeHtml(h, ctx = APP, opts = {}) {
     </div>
   </div>`;
 }
-
-APP.onChange((reason) => {
-  if (['all', 'bootstrap', 'master', 'ranch', 'systems'].includes(reason)) invalidateGraph();
-});
