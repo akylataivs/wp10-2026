@@ -79,8 +79,8 @@
     <div class="modal">
       <div class="card-hd"><div class="card-title">🔌 V5.2 GAS JSON API 連線設定（僅存本機瀏覽器）</div><button class="btn sm" id="btnCloseConnModal">✕</button></div>
       <p class="muted" style="margin-top:0">沿用既有 <code>/exec</code> 網址與 <code>wp10_</code> 金鑰即可無縫升級 V5.2！全部讀寫走 <code>POST text/plain</code>（零 CORS、網址零外洩金鑰）。</p>
-      <div class="field" style="margin-bottom:9px"><label>GAS Web App 網址（結尾為 /exec）</label><input type="url" id="cfgGasUrl" placeholder="https://script.google.com/macros/s/xxxxx/exec"></div>
-      <div class="field" style="margin-bottom:11px"><label>API 存取金鑰 (wp10_...)</label><input type="password" id="cfgApiToken" placeholder="貼上試算表產生的 API 金鑰"></div>
+      <div class="field" style="margin-bottom:9px"><label>GAS Web App 網址（結尾為 /exec）</label><input type="text" inputmode="url" id="cfgGasUrl" autocomplete="off" spellcheck="false" data-lpignore="true" placeholder="https://script.google.com/macros/s/xxxxx/exec"></div>
+      <div class="field" style="margin-bottom:11px"><label>API 存取金鑰 (wp10_...)</label><input type="text" id="cfgApiToken" class="secret-mask" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" placeholder="貼上試算表產生的 API 金鑰"></div>
       <div class="ctl-row">
         <button class="btn primary" id="btnSaveConn">💾 儲存並連線同步</button>
         <button class="btn" id="btnTestConn">🧪 測試連線</button>

@@ -45,7 +45,7 @@ function mountEncycShell(pane) {
       <div class="chip-bar" id="enCoatChips"></div>
       <div class="chip-bar" id="enSmartChips"></div>
       <div class="ctl-row" style="margin-bottom:0">
-        <input type="text" id="enQ" value="${escHtml(E.q)}" placeholder="輸入日/英文馬名或父/母馬名..." style="flex:1;min-width:170px">
+        <input type="search" id="enQ" name="wp10_encyc_q" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${escHtml(E.q)}" placeholder="輸入日/英文馬名或父/母馬名..." style="flex:1;min-width:170px">
         <select id="enSex" style="width:auto"><option value="ALL">牡+牝</option><option value="牝">牝</option><option value="牡">牡</option></select>
         <input type="number" id="enYMin" value="${E.yMin}" style="width:68px">~<input type="number" id="enYMax" value="${E.yMax}" style="width:68px">
         <select id="enSort" style="width:auto">

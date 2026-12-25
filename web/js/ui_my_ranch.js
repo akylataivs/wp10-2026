@@ -35,7 +35,7 @@ function mountMyRanchShell(pane) {
     <div class="chip-bar" id="mrCatTabs"></div>
     <div class="card" style="padding:8px 10px">
       <div class="ctl-row" style="margin:0">
-        <input type="text" id="mrSearchInput" value="${escHtml(MR.q)}" placeholder="搜尋日/英文馬名、父/母、備註..." style="flex:1;min-width:150px">
+        <input type="search" id="mrSearchInput" name="wp10_ranch_q" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${escHtml(MR.q)}" placeholder="搜尋日/英文馬名、父/母、備註..." style="flex:1;min-width:150px">
         <select id="mrRegFilter" style="width:auto">
           <option value="ALL">全區</option><option value="JP">🇯🇵JP</option><option value="US">🇺🇸US</option><option value="EU">🇪🇺EU</option>
         </select>

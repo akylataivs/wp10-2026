@@ -49,7 +49,7 @@ export function renderAdmin() {
       <div class="card-hd">
         <div class="card-title">🧬 02_動態系統確立控制表 (${(APP.systems||[]).length} 筆)</div>
         <div class="ctl-row" style="margin:0">
-          <input type="text" id="adSysQ" value="${escHtml(A.sysQ)}" placeholder="搜尋系統名(按Enter篩選)..." style="width:170px">
+          <input type="search" id="adSysQ" name="wp10_sys_q" autocomplete="off" spellcheck="false" value="${escHtml(A.sysQ)}" placeholder="搜尋系統名(按Enter篩選)..." style="width:170px">
           <button class="btn primary" id="adSaveSys">💾 回寫 02 表</button>
         </div>
       </div>

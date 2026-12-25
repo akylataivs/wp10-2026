@@ -102,7 +102,7 @@ function mountRanchShell(pane) {
     <div class="card">
       <div class="grid-3">
         <div class="field"><label>選擇種牡馬（在籍 / 自家預演 / 08異質）</label><select id="brSireSel"></select></div>
-        <div class="field"><label>🔍 搜尋 2.1 萬筆任一史實公馬預演</label><input type="text" id="brSireSearch" placeholder="如 Mr. Prospector / Halo"></div>
+        <div class="field"><label>🔍 搜尋 2.1 萬筆任一史實公馬預演</label><input type="search" id="brSireSearch" name="wp10_sire_q" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="如 Mr. Prospector / Halo"></div>
         <div class="field"><label>候選母馬池＆排序</label>
           <div style="display:flex;gap:5px">
             <select id="brPool">

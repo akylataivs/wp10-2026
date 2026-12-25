@@ -56,7 +56,7 @@ html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); f
 .ctl-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 7px; }
 .field { display: flex; flex-direction: column; gap: 3px; min-width: 105px; }
 .field label { font-size: 11px; color: var(--muted); font-weight: 600; }
-input[type="text"], input[type="number"], input[type="password"], input[type="url"], select, textarea { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 5px 8px; font-size: 12.5px; width: 100%; }
+input[type="text"], input[type="search"], input[type="number"], input[type="password"], input[type="url"], select, textarea { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 5px 8px; font-size: 12.5px; width: 100%; }
 .reg-sel { width: auto !important; padding: 2px 5px !important; font-size: 11px !important; background: var(--panel-2) !important; font-weight: 700; }
 .chip-bar { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 7px; }
 .chip { padding: 4px 9px; border-radius: 99px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font-size: 11.5px; font-weight: 600; cursor: pointer; }
@@ -140,3 +140,4 @@ details.acc summary { cursor: pointer; font-weight: 700; font-size: 12.5px; colo
 .trophy-item.prog { border-color: var(--accent); background: rgba(56,189,248,0.08); }
 @media (min-width: 769px) { .top-drawer { display: block; } }
 @media (max-width: 768px) { .tabs-desktop { display: none; } .bottom-nav { display: grid; } .main { padding-bottom: 84px; } .status-pill#btnConnModal span#connLabel { display: none; } }
+.secret-mask { -webkit-text-security: disc; }
