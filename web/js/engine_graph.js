@@ -397,17 +397,24 @@ export function buildGraphIndex(ctx = APP, forceRebuild = false) {
       return resolved ? enrichWithMasterPed(resolved) : null;
     };
 
-    let ff = pick(f && (f.sireRaw || f.sireId) ? lookupParent(f.sireRaw, fBy, f.sireId, '牡') : null, p2[0], fBy, '牡');
-    let fm = pick(f && (f.damRaw || f.damId) ? lookupParent(f.damRaw, fBy, f.damId, '牝') : null, p2[1], fBy, '牝');
-    let mf = pick(m && (m.sireRaw || m.sireId) ? lookupParent(m.sireRaw, mBy, m.sireId, '牡') : null, p2[2], mBy, '牡');
-    let mm = pick(m && (m.damRaw || m.damId) ? lookupParent(m.damRaw, mBy, m.damId, '牝') : null, p2[3], mBy, '牝');
+    const pick2 = (par, isSire, p2Fb, cy) => {
+      const sex = isSire ? '牡' : '牝';
+      const raw = par ? (isSire ? par.sireRaw : par.damRaw) : '';
+      const pid = par ? (isSire ? par.sireId : par.damId) : null;
+      const direct = (raw || pid) ? lookupParent(raw, cy, pid, sex) : null;
+      return pick(direct, p2Fb || raw, cy, sex);
+    };
+    let ff = pick2(f, true, p2[0], fBy);
+    let fm = pick2(f, false, p2[1], fBy);
+    let mf = pick2(m, true, p2[2], mBy);
+    let mm = pick2(m, false, p2[3], mBy);
 
     const mkG3 = (par, isSire, fbFromParentPed2, fbFromP3) => {
       const cy = par ? (Number(par.birthYear) || 0) : 0;
       const raw = par ? (isSire ? par.sireRaw : par.damRaw) : '';
       const pid = par ? (isSire ? par.sireId : par.damId) : null;
       const directObj = (raw || pid) ? lookupParent(raw, cy, pid, isSire ? '牡' : '牝') : null;
-      const fb = fbFromParentPed2 || fbFromP3 || '';
+      const fb = fbFromParentPed2 || fbFromP3 || raw || '';
       return pick(directObj, fb, cy, isSire ? '牡' : '牝');
     };
 
