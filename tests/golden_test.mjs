@@ -36,7 +36,8 @@ const MOCK_CTX = {
   ancestors: [
     { en: 'Theft', jp: 'セフト', birthYear: 1932, sex: '牡', sireRaw: 'Tetratema', damRaw: 'Voleuse', root: 'ザテトラーク', shiftWarn: '' },
     { en: 'Never Bend', jp: 'ネヴァーベンド', birthYear: 1960, sex: '牡', sireRaw: 'Nasrullah', damRaw: 'Lalun', root: 'ナスルーラ', shiftWarn: '⚠️ 1968開局不自動確立(留ナスルーラSP)；切忌手動確立否則轉ST' },
-    { en: 'Sir Gaylord', jp: 'サーゲイロード', birthYear: 1959, sex: '牡', sireRaw: 'Turn-to', damRaw: 'Somethingroyal', root: 'ターントゥ', shiftWarn: '🔴 1976年末自動確立轉 ST' }
+    { en: 'Sir Gaylord', jp: 'サーゲイロード', birthYear: 1959, sex: '牡', sireRaw: 'Turn-to', damRaw: 'Somethingroyal', root: 'ターントゥ', shiftWarn: '🔴 1976年末自動確立轉 ST' },
+    { en: 'Hail to Reason', jp: 'ヘイルトゥリーズン', birthYear: 1958, sex: '牡', sireRaw: 'Turn-to', damRaw: 'Nothirdchance', root: 'ターントゥ', shiftWarn: '' }
   ],
   breedingParams: [
     { key: 'BLOOD_6', presetA: 4, presetB: 4, presetC: 4 },
@@ -440,15 +441,17 @@ test('V52-13 08表異質副系未買時雙語引擎正確反查英文名', () =>
   assert.equal(f2.primary, 'Blushing Groom');
 });
 
-test('V52-14 主庫延遲載入後圖譜與封殺快取自動失效（修補 0 匹封殺與系統不明）', () => {
+test('V52-14 主庫延遲載入快取失效、跨語別名索引(Halo↔ヘイロー)與 ped2[0] 系統追溯備援', () => {
   const dyn = Object.assign({}, MOCK_CTX, { master: [] });
-  const gEmpty = buildGraphIndex(dyn, true);
+  buildGraphIndex(dyn, true);
   assert.equal(buildBannedDescendantSet(dyn).count, 0);
   dyn.master = MOCK_CTX.master;
   const deepImpact = { nameJp: 'ディープインパクト', birthYear: 2002, sex: '牡', sireRaw: 'サンデーサイレンス', sireId: 401 };
   const gLoaded = buildGraphIndex(dyn, true);
   assert.equal(gLoaded.getSysOfHorse(deepImpact)?.jp, 'ターントゥ');
+  const brokenSireFallback = { nameJp: '斷鍊測試馬', birthYear: 2005, sex: '牡', sireRaw: '不存在之父', ped2: ['Halo', 'Wishing Well', '', ''] };
+  assert.equal(gLoaded.getSysOfHorse(brokenSireFallback)?.jp, 'ターントゥ');
   assert.ok(buildBannedDescendantSet(dyn).count >= 5);
 });
 
-console.log(`\nALL ${passed}/35 GOLDEN TESTS PASSED! (WP10 2026 V5.2.2)`);
+console.log(`\nALL ${passed}/35 GOLDEN TESTS PASSED! (WP10 2026 V5.2.3)`);
