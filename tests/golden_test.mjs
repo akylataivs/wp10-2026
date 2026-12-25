@@ -201,10 +201,11 @@ test('B-06 劇本B SP 昇華成立', () => {
   assert.ok(rB.breakdown.some((x) => x.includes('SP昇華')));
 });
 
-test('B-07 5 大先天稀有毛色支援加成 (08表參數驅動) 與遺傳推算', () => {
+test('B-07 4 大先天稀有毛色支援加成 (08表參數驅動・移除派手な毛色) 與遺傳推算', () => {
   assert.equal(parseCoatInfo('白毛', MOCK_CTX).maxBonus, 30);
-  assert.equal(parseCoatInfo('栗毛｜派手な毛色', MOCK_CTX).maxBonus, 20);
+  assert.equal(parseCoatInfo('栗毛｜派手な毛色', MOCK_CTX).maxBonus, 0);
   assert.equal(parseCoatInfo('尾花栗毛', MOCK_CTX).maxBonus, 16);
+  assert.equal(parseCoatInfo('尾栗', MOCK_CTX).maxBonus, 16);
   assert.equal(parseCoatInfo('尾花栃栗毛', MOCK_CTX).maxBonus, 16);
   assert.equal(parseCoatInfo('芦毛', MOCK_CTX).maxBonus, 8);
   assert.ok(evaluateCoatBreeding('白毛', '鹿毛', MOCK_CTX).hasRarePotential);

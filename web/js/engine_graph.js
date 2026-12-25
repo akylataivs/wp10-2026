@@ -117,7 +117,7 @@ export function evaluateCoatBreeding(sireCoat, damCoat, ctx = APP, sireObj = nul
   if (sc.isDarkShippu && dc.isDarkShippu) {
     heatScore += 1;
   }
-  return { heatScore, notes, sireCoatInfo: sc, damCoatInfo: dc };
+  return { heatScore, notes, hasRarePotential: heatScore > 0, sireCoatInfo: sc, damCoatInfo: dc };
 }
 
 let _graphCache = null;

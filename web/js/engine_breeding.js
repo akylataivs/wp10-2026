@@ -294,6 +294,6 @@ export function calcBreedingV51(sire, dam, opts = {}, ctx = APP) {
     explosion: finalExplosion, compositeScore, effKodashi, subparaBonus, bloodCount, inbredPct, inbredDanger,
     isMiracleBlood, hasBlockedST, hasFutureSTShift,
     damSysName: damGen1Sys ? damGen1Sys.jp : '不明', damSysType: damGen1Sys ? damGen1Sys.sysType : '無',
-    breakdown, adviceBadges, warnings, pedHints, coatEval
+    breakdown, adviceBadges, warnings, pedHints, coatEval, shippuHit
   };
 }
