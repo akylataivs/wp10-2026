@@ -1,9 +1,9 @@
-name: WP10 V5.1 Auto-Deploy GAS (clasp) & Sync Drive Mirror
+name: WP10 V5.3 Auto-Deploy GAS (clasp) & Sync Drive Mirror
 
 on:
   push:
     branches: ["main"]
-    paths: ["gas/**", ".github/workflows/deploy_gas_clasp.yml"]
+    paths: ["gas/**", "web/**", "tests/**", ".github/workflows/deploy_gas_clasp.yml"]
   workflow_dispatch:
 
 jobs:
@@ -48,7 +48,7 @@ jobs:
         run: |
           clasp push --force
           if [ -n "$GAS_DEPLOYMENT_ID" ]; then
-            clasp deploy --deploymentId "$GAS_DEPLOYMENT_ID" --description "V5.1 CI ${GITHUB_SHA::8}"
+            clasp deploy --deploymentId "$GAS_DEPLOYMENT_ID" --description "V5.3 CI ${GITHUB_SHA::8}"
           else
             echo "WARNING: GAS_DEPLOYMENT_ID not set; pushed code only without changing /exec deployment."
           fi
@@ -66,7 +66,13 @@ jobs:
           python3 - <<'PY'
           import os, json, glob, urllib.request
           files = []
-          patterns = ["gas/*.js", "gas/appsscript.json", "web/index.html", "web/sw.js", "web/manifest.json", "web/css/*.css", "web/js/*.js", "tests/golden_test.mjs"]
+          patterns = [
+              "gas/*.js", "gas/appsscript.json",
+              "web/index.html", "web/sw.js", "web/manifest.json",
+              "web/css/*.css", "web/js/*.js",
+              "tests/golden_test.mjs",
+              ".github/workflows/*.yml"
+          ]
           for pat in patterns:
               for p in sorted(glob.glob(pat)):
                   flat = p.replace("/", "__")
