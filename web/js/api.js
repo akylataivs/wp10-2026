@@ -1,6 +1,6 @@
 /**
- * WP10 2026 V5.3 PWA — API Client, IndexedDB, Magic Bytes Gzip Guard,
- * P0-7 .gz 異動背景自動偵測更新、全域 Edit流/不修改流開關、History API 返回防跳離、極速熱同步與馬名 TTS
+ * WP10 2026 V5.4.0 PWA — API Client, IndexedDB, Magic Bytes Gzip Guard,
+ * 外部祖先零污染三路徑自動分流、P0-7 .gz 異動背景自動偵測更新、全域 Edit流/不修改流開關、History API 返回防跳離與馬名 TTS
  */
 
 const CFG_KEY = 'wp10_v5_api_cfg';
@@ -17,8 +17,8 @@ const LANG_ORDER = ['ps5', 'bilingual', 'jp'];
 const LANG_LABELS = { ps5: '🌐 實機', bilingual: '🔤 雙語', jp: '日文' };
 
 export const APP = {
-  version: 'V5.3.1 PWA',
-  schemaVersion: 53,
+  version: 'V5.4.0 PWA',
+  schemaVersion: 54,
   gameYear: Number(lsGet('wp10_v5_year', '1976')),
   editWindow: lsGet('wp10_v5_win', ''),
   preset: lsGet('wp10_v5_preset', 'presetA'),
@@ -33,7 +33,7 @@ export const APP = {
   hotDigests: { ranch: '', systems: '', active: '', foals: '' },
   ranch: [], systems: [], ancestors: [], breedingParams: [],
   activeHorses: [], races: [], ps5Templates: [], scheduleParams: [], foals: [],
-  meta: null, master: [], masterFileInfo: null,
+  meta: null, master: [], extAncestors: [], masterFileInfo: null,
   previewSire: null,
   pendingBreedSire: '',
   pendingFocusActive: '',
@@ -45,6 +45,37 @@ export const APP = {
     this.listeners.forEach((fn) => { try { fn(reason); } catch (e) { console.error(e); } });
   }
 };
+
+export function isExternalAncestorRecord(h) {
+  if (!h || typeof h !== 'object') return false;
+  if (Array.isArray(h.sources) && h.sources.includes('外部祖先')) return true;
+  return /^X\d+$/.test(String(h.id || ''));
+}
+
+export function splitMasterArray(rawArr) {
+  const master = [];
+  const extAncestors = [];
+  const list = Array.isArray(rawArr) ? rawArr : [];
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    if (!item || typeof item !== 'object') continue;
+    if (isExternalAncestorRecord(item)) extAncestors.push(item);
+    else master.push(item);
+  }
+  return { master, extAncestors, masterCount: master.length, extCount: extAncestors.length, totalCount: master.length + extAncestors.length };
+}
+
+function applySplitMaster_(rawArr) {
+  const split = splitMasterArray(rawArr);
+  APP.master = split.master;
+  APP.extAncestors = split.extAncestors;
+  return split;
+}
+
+function formatMasterCountText_(split) {
+  const base = `主庫 ${split.masterCount.toLocaleString()}筆`;
+  return split.extCount > 0 ? `${base} + 外祖 ${split.extCount.toLocaleString()}筆` : base;
+}
 
 const CP1252_REV = {
   0x20AC:0x80, 0x201A:0x82, 0x0192:0x83, 0x201E:0x84, 0x2026:0x85, 0x2020:0x86, 0x2021:0x87,
@@ -179,12 +210,12 @@ async function fetchStaticGzAndStore(forceReload = false) {
   const sig = makeGzSignature(res.headers);
   const arr = await safeParseMaybeGzipBuffer(await res.arrayBuffer());
   if (!Array.isArray(arr) || !arr.length) return null;
-  APP.master = arr;
-  APP.masterSource = `GitHub .gz (${arr.length.toLocaleString()}筆・${((performance.now() - t0) / 1000).toFixed(2)}s)`;
+  const split = applySplitMaster_(arr);
+  APP.masterSource = `GitHub .gz (${formatMasterCountText_(split)}・${((performance.now() - t0) / 1000).toFixed(2)}s)`;
   await idbSet('master_horses', arr);
   await idbSet('master_meta', 'GitHub .gz');
   if (sig && sig !== '||') await idbSet('master_gz_sig', sig);
-  return arr;
+  return split;
 }
 
 async function checkRemoteGzFreshnessInBackground() {
@@ -195,10 +226,10 @@ async function checkRemoteGzFreshnessInBackground() {
     if (!remoteSig || remoteSig === '||') return;
     const localSig = await idbGet('master_gz_sig');
     if (localSig && localSig === remoteSig) return;
-    const arr = await fetchStaticGzAndStore(true);
-    if (arr) {
+    const split = await fetchStaticGzAndStore(true);
+    if (split) {
       APP.emit('master');
-      toast(`🆕 偵測到新版血統主庫 (${arr.length.toLocaleString()}筆)，已自動更新！`, 3800);
+      toast(`🆕 偵測到新版血統主庫（${formatMasterCountText_(split)}），已自動更新！`, 3800);
     }
   } catch {}
 }
@@ -208,18 +239,17 @@ export async function loadMasterData(forceRefresh = false) {
     const cached = await idbGet('master_horses');
     const metaInfo = await idbGet('master_meta');
     if (Array.isArray(cached) && cached.length > 5000) {
-      APP.master = cached;
-      APP.masterSource = `本機快取 (${cached.length.toLocaleString()}筆・${metaInfo || 'IDB'})`;
+      const split = applySplitMaster_(cached);
+      APP.masterSource = `本機快取 (${formatMasterCountText_(split)}・${metaInfo || 'IDB'})`;
       APP.emit('master');
-      // P0-7 背景自動偵測新版 .gz，推上 Colab V2.2 主庫後免手動清快取！
       checkRemoteGzFreshnessInBackground();
       return;
     }
   }
   try {
     setBanner('⚡ 正在秒載靜態主庫 ./data/WP10_Master_Clean.json.gz...', '35%');
-    const arr = await fetchStaticGzAndStore(forceRefresh);
-    if (arr) { setBanner(''); APP.emit('master'); return; }
+    const split = await fetchStaticGzAndStore(forceRefresh);
+    if (split) { setBanner(''); APP.emit('master'); return; }
   } catch (err) { console.warn('Static .gz unavailable, fallback to GAS:', err.message); }
 
   const cfg = getApiConfig();
@@ -233,8 +263,12 @@ export async function loadMasterData(forceRefresh = false) {
     }
     const joined = parts.join('');
     const arr = isGzip ? await safeParseMaybeGzipBuffer(base64ToUint8Array(joined).buffer) : JSON.parse(cleanMojibake(joined));
-    APP.master = arr; APP.masterSource = `Drive 備援 (${arr.length.toLocaleString()}筆)`;
-    await idbSet('master_horses', arr); await idbSet('master_meta', isGzip ? 'Drive .gz.b64' : 'Drive .json');
+    const split = applySplitMaster_(arr);
+    APP.masterSource = `Drive 備援 (${formatMasterCountText_(split)})`;
+    await idbSet('master_horses', arr);
+    await idbSet('master_meta', isGzip ? 'Drive .gz.b64' : 'Drive .json');
+    // 清除靜態 .gz 簽章，防後續誤判 GitHub .gz 無須更新
+    await idbSet('master_gz_sig', '');
     setBanner(''); APP.emit('master');
   } catch (err) { setBanner(''); toast('主庫載入失敗：' + err.message, 4500); }
 }
@@ -270,7 +304,11 @@ export function updateTopBadges() {
   if (typeof document === 'undefined') return;
   const bS = document.getElementById('badgeSheetStat'), bM = document.getElementById('badgeMasterStat');
   if (bS) { const act = (APP.activeHorses||[]).filter((h) => !String(h.role||'').includes('已退役')).length; bS.textContent = `📊 牧${(APP.ranch||[]).length}/役${act}/幼${(APP.foals||[]).length}`; }
-  if (bM) bM.textContent = `🧬 ${(APP.master||[]).length ? APP.master.length.toLocaleString() + '筆' : '待載'}`;
+  if (bM) {
+    const mLen = (APP.master || []).length;
+    const eLen = (APP.extAncestors || []).length;
+    bM.textContent = `🧬 ${mLen ? mLen.toLocaleString() + '筆' + (eLen ? `+祖${eLen.toLocaleString()}` : '') : '待載'}`;
+  }
   const bL = document.getElementById('btnLangCycle');
   if (bL) bL.textContent = LANG_LABELS[APP.langMode] || '🌐 實機';
   const em = document.getElementById('globalEditMode');

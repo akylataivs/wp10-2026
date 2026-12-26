@@ -1,6 +1,6 @@
 /**
- * WP10 2026 V5.3.1 — 50 組黃金實戰回歸測試套件 (GitHub Actions Node v20 自動化守門)
- * 執行方式：node tests/golden_test.mjs
+ * WP10 2026 V5.4.0 — 58 組黃金實戰回歸測試套件 (GitHub Actions Node v20 自動化守門)
+ * 執行方式：node tests/golden_test.mjs（本檔含既有 50 組並自動載入 tests/golden_v540.mjs 8 組）
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -18,6 +18,7 @@ import {
   calcFleetDashboardStats, buildPs5RotationCopyText, detectScheduleCollisions,
   resolveCollisionsKeepLocked, buildTripleCrownTrophyWall, calcHallOfFameProgress
 } from '../web/js/engine_schedule.js';
+import { runV540Tests } from './golden_v540.mjs';
 
 const MOCK_CTX = {
   preset: 'presetA',
@@ -121,6 +122,7 @@ const MOCK_CTX = {
       ped3: ['Nearco', 'Mumtaz Begum', 'Baytown', 'Clang', 'Gainsborough', 'Selene', 'Hyperion', 'ColdDamY']
     }
   ],
+  extAncestors: [],
   races: [
     { name: '皐月賞', month: 4, week: 3, absWeek: 15, grade: 'G1', track: '芝', distance: 2000, ageStr: '3', region: 'JP', series: '3冠（国内牡馬クラシック3冠）', eligible3C: true, prize: 20000, difficulty: 4 },
     { name: '東京優駿（日本ダービー）', month: 5, week: 4, absWeek: 20, grade: 'G1', track: '芝', distance: 2400, ageStr: '3', region: 'JP', series: '3冠（国内牡馬クラシック3冠）', eligible3C: true, prize: 30000, difficulty: 5 },
@@ -144,9 +146,9 @@ const MOCK_CTX = {
 };
 
 let passed = 0;
-function test(id, fn) { fn(); passed++; console.log(`  [PASS] ${id}`); }
+function test(id, fn) { fn(); passed++; console.log(` [PASS] ${id}`); }
 
-console.log('=== WP10 2026 V5.3.1 50-Group Golden Regression Suite ===');
+console.log('=== WP10 2026 V5.4.0 58-Group Golden Regression Suite ===');
 const g = buildGraphIndex(MOCK_CTX, true);
 
 // Original B-01 ~ B-08
@@ -448,12 +450,9 @@ test('V52-13 08表異質副系未買時雙語引擎正確反查英文名', () =>
   assert.equal(f2.primary, 'Blushing Groom');
 });
 
-// ============================================================================
-// V5.2.2 新增 5 組永續血統根治黃金測試 (V522-01 ~ V522-05)
-// ============================================================================
-
+// V5.2.2 永續血統根治黃金測試 (V522-01 ~ V522-07)
 test('V522-01 01牧場馬自動繼承主庫 ped2/ped3（トウメイ缺格歸零 14/14 完整）', () => {
-  const ranchTomei = MOCK_CTX.ranch[7]; // 01 表紀錄本身沒有 ped2/ped3
+  const ranchTomei = MOCK_CTX.ranch[7];
   assert.equal(ranchTomei.ped2, undefined);
   const p = g.resolvePed3(ranchTomei);
   assert.equal(p.missingCount, 0, 'Ranch horse must inherit full 14/14 pedigree from master');
@@ -461,7 +460,7 @@ test('V522-01 01牧場馬自動繼承主庫 ped2/ped3（トウメイ缺格歸零
   assert.equal(p.mf.nameJp, 'ライジングフレーム');
 });
 
-test('V522-02 自家次世代幼駒跨過 _pri:3 牧場母馬不斷鍊（自動繼承母馬 m.ped2 至 g3Objs）', () => {
+test('V522-02 自家次世代幼駒跨過牧場母馬不斷鍊（自動繼承母馬 m.ped2 至 g3Objs）', () => {
   const ownFoal = { nameJp: 'アキラトウメイ', birthYear: 1974, sex: '牝', sireRaw: 'トキノミノル', damRaw: 'トウメイ', region: 'JP' };
   const p = g.resolvePed3(ownFoal);
   assert.equal(p.m.nameJp, 'トウメイ');
@@ -483,7 +482,6 @@ test('V522-03 34國後綴剝除（CHI/SWI/URU）＋ 英日別名雙向橋接解�
 test('V522-04 ped2 祖輩自動反掛 ped3 父馬，getSysOfHorse() 精準追溯親系統不落入 UNK_', () => {
   const glance = MOCK_CTX.master.find((x) => x.id === 602);
   const p = g.resolvePed3(glance);
-  // ColdDamX 不在主庫，但其父馬為 ped3[6]='Hyperion'，必須成功追溯到 ハイペリオン 系統
   const mmSys = g.getSysOfHorse(p.mm);
   assert.ok(mmSys && mmSys.jp === 'ハイペリオン', 'mm node from ped2 must resolve parent system via ped3 sire!');
 });
@@ -528,10 +526,7 @@ test('V522-07 classifyMasterSource() 正確辨識主庫 sources 複數陣列之�
   assert.equal(ext.isExternalAncestor, true);
 });
 
-// ============================================================================
-// V5.3 新增 6 組全端回歸守門測試 (V53-01 ~ V53-06)
-// ============================================================================
-
+// V5.3 全端回歸守門測試 (V53-01 ~ V53-06)
 test('V53-01 P0-2 bossRadar 解析支援 {region, text:"馬A / 馬B"} 格式並產出完整魔王集合', () => {
   const mockMeta = {
     bossRadar: {
@@ -552,13 +547,13 @@ test('V53-01 P0-2 bossRadar 解析支援 {region, text:"馬A / 馬B"} 格式並�
 test('V53-02 P0-10 始祖條件③ founderRegSires 嚴格只計自家始祖血脈種馬（不誤計 Halo 副線）', () => {
   const dash = calcFleetDashboardStats(Object.assign({}, MOCK_CTX, { activeHorses: makeFleet() }));
   assert.equal(dash.regSires.JP, 2);
-  assert.equal(dash.regSires.US, 1); // 全牧場含 Halo
-  assert.equal(dash.founderRegSires.JP, 2); // トキノミノル + アキラエルベス
-  assert.equal(dash.founderRegSires.US, 0); // Halo 非 トキノミノル 始祖直屬線！
+  assert.equal(dash.regSires.US, 1);
+  assert.equal(dash.founderRegSires.JP, 2);
+  assert.equal(dash.founderRegSires.US, 0);
 });
 
 test('V53-03 P0-8 buildMasterHexPayload() 區分 Edit流(79/S+) 與 原味不修改流(原SP+s7七角)', () => {
-  const seattle = MOCK_CTX.master.find((x) => x.id === 501); // speed:77, s7:'S,S+,A+,S,A,S+,A'
+  const seattle = MOCK_CTX.master.find((x) => x.id === 501);
   const rawHex = buildMasterHexPayload(seattle, false);
   assert.equal(rawHex.spGrade, '77');
   assert.equal(rawHex.shunpatsu, 'S');
@@ -580,13 +575,13 @@ test('V53-04 GAS V5.3 契約（P0-4退役保留base.note / P0-5不誤抓在籍�
   assert.ok(g3.includes("st === '現役中'") && !g3.includes("st === '在籍中'"));
 });
 
-test('V53-05 查馬百科複選篩選＋進階抽屜＋Windows ⚪芦毛與全站 Edit流開關就位', () => {
+test('V53-05 查馬百科複選篩選＋進階抽屜＋Windows ⚪芦毛與全站 Edit流＋V5.4.0 血統引擎就位', () => {
   const enc = fs.readFileSync('web/js/ui_encyclopedia.js', 'utf8');
   const eg = fs.readFileSync('web/js/engine_graph.js', 'utf8');
   const idx = fs.readFileSync('web/index.html', 'utf8');
   assert.ok(enc.includes('enSourceChips') && enc.includes('enAdvDrawer') && enc.includes('buildBossRadarNameSet'));
   assert.ok(eg.includes('⚪芦毛') && !eg.includes('🩶') && !eg.includes('派手な毛色'));
-  assert.ok(idx.includes('globalEditMode') && idx.includes('V5.3.1') && idx.includes('engine_dict.js'));
+  assert.ok(idx.includes('globalEditMode') && idx.includes('V5.4.0') && idx.includes('engine_dict.js') && idx.includes('engine_pedigree.js'));
 });
 
 test('V53-06 排程頁 P0-6 未存變更防蒸發保護＋現役馬 🧬血統樹＋牧場批次移區就位', () => {
@@ -598,10 +593,7 @@ test('V53-06 排程頁 P0-6 未存變更防蒸發保護＋現役馬 🧬血統�
   assert.ok(api.includes('checkRemoteGzFreshnessInBackground') && api.includes('master_gz_sig'));
 });
 
-// ============================================================================
-// V5.3.1 新增 3 組毛色雙層根治＋嚴格疾風/真疾風/稲妻/真稲妻守門測試 (V531-01 ~ V531-03)
-// ============================================================================
-
+// V5.3.1 毛色雙層根治＋疾風/真疾風/稲妻/真稲妻守門測試 (V531-01 ~ V531-03)
 test('V531-01 アホヌラ 2 字毛色簡寫轉全名 ＋ サッカーボーイ 史實覆寫尾花栃栗毛 ＋ 全站 10 色徽章', () => {
   assert.equal(normalizeCoatName('尾栗'), '尾花栗毛');
   assert.equal(normalizeCoatName('尾栃'), '尾花栃栗毛');
@@ -647,4 +639,7 @@ test('V531-03 單檔輕量化檢核（engine_graph.js 解耦 engine_dict.js <= 3
   assert.ok(!g3.includes('派手な毛色') && !rm.includes('派手な毛色'));
 });
 
-console.log(`\n✅ All ${passed} WP10 V5.3.1 golden tests passed!`);
+// V5.4.0 新增 8 組共享血統圖譜與零污染契約測試 (V540-01 ~ V540-08)
+runV540Tests(test, MOCK_CTX);
+
+console.log(`\nALL ${passed} GOLDEN TESTS PASSED!`);

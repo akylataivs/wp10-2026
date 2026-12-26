@@ -1,18 +1,18 @@
 /**
  * ============================================================================
- * WP10 2026 V5.3 滿血永續版微後端 — 檔案 1/3：01_API_Auth_Lock.js
+ * WP10 2026 V5.4.0 滿血永續版微後端 — 檔案 1/3：01_API_Auth_Lock.js
  * 職責：
  * 1. doGet 僅保留無敏 health 存活檢測；所有資料讀寫嚴格走 doPost + Token
  * 2. ScriptProperties API 金鑰常數時間比對（程式碼零硬編碼個資）
- * 3. LockService 併發原子鎖 ＋ Revision 樂觀鎖 ＋ MD5 內容雜湊指紋（極速熱同步）
+ * 3. LockService 併發原子鎖（DocumentLock 寫表 / ScriptLock 隔離鏡像）＋ Revision 樂觀鎖 ＋ MD5 雜湊
  * 4. syncMirror、單馬與批次區域雙向同步 (batchUpdateRegion)、新增系統 (addSystem)、封殺名單、09 幼駒 CRUD
- * 5. 雙輪 CP1252+Latin1 亂碼根治器、34 國後綴 normKey_ 與三層智慧 Drive 尋檔
+ * 5. loadMasterArrayServer_ 過濾外部祖先 X{n} 防 03 修補污染、雙輪亂碼根治器、34 國後綴 normKey_
  * ============================================================================
  */
 
 const CONFIG = {
-  VERSION: 'V5.3.1 PWA-Clasp',
-  SCHEMA_VERSION: 53,
+  VERSION: 'V5.4.0 PWA-Clasp',
+  SCHEMA_VERSION: 54,
   SHEET_RANCH: '01_我的牧場_繁殖母馬',
   SHEET_SYSTEMS: '02_動態系統確立控制表',
   SHEET_ANCESTORS: '03_古典始祖修正字典',
@@ -87,6 +87,12 @@ function withDocLock_(fn) {
   try { return fn(); } finally { try { lock.releaseLock(); } catch (ignore) {} }
 }
 
+function withMirrorScriptLock_(fn) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) throw new Error('Drive 鏡像同步正在進行中，請稍候重試（ScriptLock 隔離保護）。');
+  try { return fn(); } finally { try { lock.releaseLock(); } catch (ignore) {} }
+}
+
 function computeSheetDigest_(ss, sheetName) {
   const sh = ss.getSheetByName(sheetName);
   if (!sh) return 'missing';
@@ -149,7 +155,7 @@ function doGet(e) {
       tokenConfigured: Boolean(getStoredApiToken_()), serverTime: new Date().toISOString()
     });
   }
-  return jsonOut_({ ok: false, error: 'V5.3 安全策略：除 ?action=health 外一律禁止 GET，請使用 POST JSON API。' });
+  return jsonOut_({ ok: false, error: 'V5.4 安全策略：除 ?action=health 外一律禁止 GET，請使用 POST JSON API。' });
 }
 
 function doPost(e) {
@@ -283,7 +289,8 @@ function getOrCreateSubFolder_(parent, name) {
 function apiSyncDriveMirror_(payload) {
   const files = Array.isArray(payload.files) ? payload.files : [];
   if (!files.length) return { ok: false, error: 'syncMirror 缺少 files 陣列' };
-  return withDocLock_(function() {
+  // P1-1 隔離：改用 ScriptLock 避免 34-38 秒同步卡死試算表 DocumentLock (15s)
+  return withMirrorScriptLock_(function() {
     const base = getParentFolder_();
     const mirrorRoot = getOrCreateSubFolder_(base, CONFIG.MIRROR_FOLDER_NAME);
     const keepNames = new Set();
@@ -430,15 +437,26 @@ function apiGetMasterChunk_(chunkIndex, chunkSizeOverride, forceRaw) {
   };
 }
 
+function isExternalAncestorRecord_(h) {
+  if (!h || typeof h !== 'object') return true;
+  if (Array.isArray(h.sources) && h.sources.indexOf('外部祖先') >= 0) return true;
+  return /^X\d+$/.test(String(h.id || ''));
+}
+
 function loadMasterArrayServer_() {
+  let arr = [];
   const rawFile = resolveDriveFileSmart_(CONFIG.MASTER_JSON_NAME, CONFIG.PROP_MASTER_ID);
-  if (rawFile) return JSON.parse(rawFile.getBlob().getDataAsString('UTF-8'));
-  const gzFile = resolveDriveFileSmart_(CONFIG.MASTER_GZ_B64_NAME, CONFIG.PROP_MASTER_GZ_ID);
-  if (gzFile) {
-    const bytes = Utilities.base64Decode(gzFile.getBlob().getDataAsString('UTF-8').replace(/\s+/g, ''));
-    return JSON.parse(Utilities.ungzip(Utilities.newBlob(bytes, 'application/x-gzip')).getDataAsString('UTF-8'));
+  if (rawFile) {
+    arr = JSON.parse(rawFile.getBlob().getDataAsString('UTF-8'));
+  } else {
+    const gzFile = resolveDriveFileSmart_(CONFIG.MASTER_GZ_B64_NAME, CONFIG.PROP_MASTER_GZ_ID);
+    if (gzFile) {
+      const bytes = Utilities.base64Decode(gzFile.getBlob().getDataAsString('UTF-8').replace(/\s+/g, ''));
+      arr = JSON.parse(Utilities.ungzip(Utilities.newBlob(bytes, 'application/x-gzip')).getDataAsString('UTF-8'));
+    }
   }
-  return [];
+  // P0-5 零污染契約：排除僅 8 欄之外部祖先 X{n}，避免 03 一鍵修補誤配回寫 01 牧場表
+  return Array.isArray(arr) ? arr.filter(function(h) { return !isExternalAncestorRecord_(h); }) : [];
 }
 
 function apiUpdateHorseRegion_(nameJp, birthYear, region) {
