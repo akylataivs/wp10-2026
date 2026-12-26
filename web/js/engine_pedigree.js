@@ -202,6 +202,7 @@ export function buildGraphIndex(ctx = APP, forceRebuild = false) {
     return Object.assign({}, h, {
       nameEn: h.nameEn || m.nameEn || '',
       birthYear: Number(h.birthYear) || Number(m.birthYear) || 0,
+      retireBreedYear: Number(h.retireBreedYear) || Number(m.retireBreedYear) || 0,
       sireRaw: sire.name, sireId: sire.id,
       damRaw: dam.name, damId: dam.id,
       ped2: mergedP2.length ? mergedP2 : h.ped2,
@@ -305,11 +306,12 @@ export function buildGraphIndex(ctx = APP, forceRebuild = false) {
     if (typeof nameOrObj === 'object') return nameOrObj;
     const cands = collectCandidates(nameOrObj);
     if (!cands.length) return null;
+    const sorted = [...cands].sort((a, b) => (b._pri - a._pri) || (countPedSlots(b) - countPedSlots(a)));
     if (hintYear) {
-      const exact = cands.find((c) => Math.abs((Number(c.birthYear) || 0) - Number(hintYear)) <= 1);
+      const exact = sorted.find((c) => Math.abs((Number(c.birthYear) || 0) - Number(hintYear)) <= 1);
       if (exact) return exact;
     }
-    return [...cands].sort((a, b) => (b._pri - a._pri) || (countPedSlots(b) - countPedSlots(a)))[0];
+    return sorted[0];
   };
 
   const lookupSysDirect = (name) => {
