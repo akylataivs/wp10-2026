@@ -1,4 +1,4 @@
-name: WP10 V5.3.1 QA, Golden Tests & Deploy GitHub Pages
+name: WP10 V5.4.0 QA, Golden Tests & Deploy GitHub Pages
 
 on:
   push:
@@ -27,28 +27,36 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Static QA (Syntax, Size, Zero PII, Zero Raw 4-Byte GAS Emoji)
+      - name: Static QA (Size, Zero PII, Zero Raw 4-Byte GAS Emoji, Master .gz <= 3.5MB)
         run: |
           python3 - <<'PY'
-          import os, re, glob, subprocess, json
+          import os, re, glob, json
           email_re = re.compile(r"[A-Za-z0-9._%+-]+@gmail\.com|wp10_[0-9a-f]{16,}", re.I)
-          for p in glob.glob("gas/*.js") + glob.glob("web/js/*.js") + ["web/index.html", "web/sw.js"]:
-              if not os.path.exists(p): continue
-              txt = open(p, encoding="utf-8").read()
-              assert not email_re.search(txt), f"Hardcoded PII/Token in {p}"
-              sz = os.path.getsize(p)
-              cap = 45 * 1024 if p.startswith("gas/") else 38 * 1024
-              assert sz <= cap, f"{p} size {sz} > {cap}"
-              if p.startswith("gas/"):
-                  assert not any(ord(c) > 0xFFFF for c in txt), f"Raw 4-byte emoji in {p}"
+          for p in glob.glob("gas/*.js") + glob.glob("web/js/*.js") + ["web/index.html", "web/sw.js"] + glob.glob("tests/*.mjs"):
+            if not os.path.exists(p): continue
+            txt = open(p, encoding="utf-8").read()
+            assert not email_re.search(txt), f"Hardcoded PII/Token in {p}"
+            sz = os.path.getsize(p)
+            if p.startswith("gas/"): cap = 35 * 1024
+            elif p.startswith("tests/"): cap = 45 * 1024
+            else: cap = 38 * 1024
+            assert sz <= cap, f"{p} size {sz} > {cap}"
+            if p.startswith("gas/"):
+              assert not any(ord(c) > 0xFFFF for c in txt), f"Raw 4-byte emoji in {p}"
+          gz_path = "web/data/WP10_Master_Clean.json.gz"
+          if os.path.exists(gz_path):
+            gz_sz = os.path.getsize(gz_path)
+            gz_cap = int(3.5 * 1024 * 1024)
+            assert gz_sz <= gz_cap, f"{gz_path} size {gz_sz} > {gz_cap} (3.5MB)"
+            print(f"Master .gz size OK: {gz_sz / 1048576:.2f} MB <= 3.50 MB")
           json.load(open("web/manifest.json", encoding="utf-8"))
-          print("STATIC QA PASSED!")
+          print("STATIC QA PASSED (V5.4.0)!")
           PY
 
-      - name: Run 50-Group Golden Regression Test Suite (Node.js)
+      - name: Run 58-Group Golden Regression Test Suite (Node.js)
         run: |
           if [ ! -f "tests/golden_test.mjs" ]; then
-            echo "ERROR: 找不到 tests/golden_test.mjs！請確認已將 tests/ 資料夾上傳至倉庫根目錄（勿包在子資料夾內）。"
+            echo "ERROR: 找不到 tests/golden_test.mjs！請確認已將 tests/ 資料夾上傳至倉庫根目錄。"
             ls -la
             exit 1
           fi

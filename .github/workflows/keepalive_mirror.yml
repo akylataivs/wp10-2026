@@ -1,4 +1,4 @@
-name: WP10 V5.3.1 Monthly OAuth Keepalive & Drive Mirror Sync
+name: WP10 V5.4.0 Monthly OAuth Keepalive & Drive Mirror Sync
 
 on:
   schedule:
@@ -26,7 +26,7 @@ jobs:
           printf '{"scriptId":"%s","rootDir":"."}\n' "$GAS_SCRIPT_ID" > gas/.clasp.json
           cd gas && clasp status | head -n 20
 
-      - name: Sync WP10_LIVE_CURRENT Mirror to Drive
+      - name: Sync WP10_LIVE_CURRENT Mirror & _SYNC_MANIFEST.txt to Drive
         continue-on-error: true
         env:
           GAS_WEBAPP_URL: ${{ secrets.GAS_WEBAPP_URL }}
@@ -34,22 +34,41 @@ jobs:
         run: |
           if [ -z "$GAS_WEBAPP_URL" ] || [ -z "$WP10_V5_API_TOKEN" ]; then exit 0; fi
           python3 - <<'PY'
-          import os, json, glob, urllib.request
+          import os, json, glob, hashlib, urllib.request
+          from datetime import datetime, timezone
           files = []
+          manifest_rows = []
+          total_bytes = 0
           patterns = [
-              "gas/*.js", "gas/appsscript.json",
-              "web/index.html", "web/sw.js", "web/manifest.json",
-              "web/css/*.css", "web/js/*.js",
-              "tests/golden_test.mjs",
-              ".github/workflows/*.yml"
+            "gas/*.js", "gas/appsscript.json",
+            "web/index.html", "web/sw.js", "web/manifest.json",
+            "web/css/*.css", "web/js/*.js",
+            "tests/golden_*.mjs",
+            ".github/workflows/*.yml"
           ]
           for pat in patterns:
-              for p in sorted(glob.glob(pat)):
-                  flat = p.replace("/", "__")
-                  if flat.endswith((".json", ".yml")): flat += ".txt"
-                  files.append({"name": flat, "content": open(p, encoding="utf-8").read()})
-          body = {"action": "syncMirror", "token": os.environ["WP10_V5_API_TOKEN"], "payload": {"commit": "scheduled", "pruneStale": True, "files": files}}
+            for p in sorted(glob.glob(pat)):
+              if p.startswith("tools/"): continue
+              raw = open(p, "rb").read()
+              text = raw.decode("utf-8")
+              flat = p.replace("/", "__")
+              if flat.endswith((".json", ".yml")): flat += ".txt"
+              md5 = hashlib.md5(raw).hexdigest()
+              sz = len(raw)
+              total_bytes += sz
+              files.append({"name": flat, "content": text})
+              manifest_rows.append(f"{flat} | {p} | {sz} | {sz/1024:.2f} | {md5}")
+          sha = os.environ.get("GITHUB_SHA", "")[:8] or "scheduled"
+          now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          header = [
+            "# WP10_LIVE_CURRENT _SYNC_MANIFEST.txt (V5.4.0)",
+            f"# Commit: {sha} | Synced_UTC: {now_utc} | Files: {len(manifest_rows)} | Total_Bytes: {total_bytes}",
+            "Drive_Filename | Repo_Path | Bytes | KB | MD5",
+            "-" * 88
+          ]
+          files.append({"name": "_SYNC_MANIFEST.txt", "content": "\n".join(header + manifest_rows) + "\n"})
+          body = {"action": "syncMirror", "token": os.environ["WP10_V5_API_TOKEN"], "payload": {"commit": sha, "pruneStale": True, "files": files}}
           req = urllib.request.Request(os.environ["GAS_WEBAPP_URL"], data=json.dumps(body).encode("utf-8"), headers={"Content-Type": "text/plain;charset=utf-8"}, method="POST")
-          with urllib.request.urlopen(req, timeout=60) as resp:
-              print("Mirror Result:", resp.read().decode("utf-8"))
+          with urllib.request.urlopen(req, timeout=90) as resp:
+            print("Mirror Result:", resp.read().decode("utf-8"))
           PY

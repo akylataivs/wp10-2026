@@ -1,4 +1,4 @@
-name: WP10 V5.3.1 Auto-Deploy GAS (clasp) & Sync Drive Mirror
+name: WP10 V5.4.0 Auto-Deploy GAS (clasp) & Sync Drive Mirror
 
 on:
   push:
@@ -15,17 +15,17 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Validate GAS Pure ASCII & Size <= 45KB
+      - name: Validate GAS Pure BMP & Size <= 35KB
         run: |
           python3 - <<'PY'
           import os, glob, re
           pii = re.compile(r"[A-Za-z0-9._%+-]+@gmail\.com|wp10_[0-9a-f]{16,}", re.I)
           for p in glob.glob("gas/*.js"):
-              txt = open(p, encoding="utf-8").read()
-              assert os.path.getsize(p) <= 45 * 1024, f"{p} exceeds 45KB"
-              assert not any(ord(c) > 0xFFFF for c in txt), f"Raw 4-byte emoji in {p}"
-              assert not pii.search(txt), f"Hardcoded PII in {p}"
-          print("GAS PRE-DEPLOY QA PASSED!")
+            txt = open(p, encoding="utf-8").read()
+            assert os.path.getsize(p) <= 35 * 1024, f"{p} exceeds 35KB"
+            assert not any(ord(c) > 0xFFFF for c in txt), f"Raw 4-byte emoji in {p}"
+            assert not pii.search(txt), f"Hardcoded PII in {p}"
+          print("GAS PRE-DEPLOY QA PASSED (V5.4.0)!")
           PY
 
       - name: Install clasp v3 & Write Secrets Credentials
@@ -48,12 +48,12 @@ jobs:
         run: |
           clasp push --force
           if [ -n "$GAS_DEPLOYMENT_ID" ]; then
-            clasp deploy --deploymentId "$GAS_DEPLOYMENT_ID" --description "V5.3.1 CI ${GITHUB_SHA::8}"
+            clasp deploy --deploymentId "$GAS_DEPLOYMENT_ID" --description "V5.4.0 CI ${GITHUB_SHA::8}"
           else
             echo "WARNING: GAS_DEPLOYMENT_ID not set; pushed code only without changing /exec deployment."
           fi
 
-      - name: Sync Latest Live Code to Google Drive WP10_LIVE_CURRENT (via GAS API, zero 0GB issue)
+      - name: Sync Latest Live Code & _SYNC_MANIFEST.txt to Google Drive WP10_LIVE_CURRENT
         continue-on-error: true
         env:
           GAS_WEBAPP_URL: ${{ secrets.GAS_WEBAPP_URL }}
@@ -64,31 +64,50 @@ jobs:
             exit 0
           fi
           python3 - <<'PY'
-          import os, json, glob, urllib.request
+          import os, json, glob, hashlib, urllib.request
+          from datetime import datetime, timezone
           files = []
+          manifest_rows = []
+          total_bytes = 0
           patterns = [
-              "gas/*.js", "gas/appsscript.json",
-              "web/index.html", "web/sw.js", "web/manifest.json",
-              "web/css/*.css", "web/js/*.js",
-              "tests/golden_test.mjs",
-              ".github/workflows/*.yml"
+            "gas/*.js", "gas/appsscript.json",
+            "web/index.html", "web/sw.js", "web/manifest.json",
+            "web/css/*.css", "web/js/*.js",
+            "tests/golden_*.mjs",
+            ".github/workflows/*.yml"
           ]
           for pat in patterns:
-              for p in sorted(glob.glob(pat)):
-                  flat = p.replace("/", "__")
-                  if flat.endswith((".json", ".yml")): flat += ".txt"
-                  files.append({"name": flat, "content": open(p, encoding="utf-8").read()})
+            for p in sorted(glob.glob(pat)):
+              if p.startswith("tools/"): continue
+              raw = open(p, "rb").read()
+              text = raw.decode("utf-8")
+              flat = p.replace("/", "__")
+              if flat.endswith((".json", ".yml")): flat += ".txt"
+              md5 = hashlib.md5(raw).hexdigest()
+              sz = len(raw)
+              total_bytes += sz
+              files.append({"name": flat, "content": text})
+              manifest_rows.append(f"{flat} | {p} | {sz} | {sz/1024:.2f} | {md5}")
+          sha = os.environ.get("GITHUB_SHA", "")[:8] or "manual"
+          now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          header = [
+            "# WP10_LIVE_CURRENT _SYNC_MANIFEST.txt (V5.4.0)",
+            f"# Commit: {sha} | Synced_UTC: {now_utc} | Files: {len(manifest_rows)} | Total_Bytes: {total_bytes}",
+            "Drive_Filename | Repo_Path | Bytes | KB | MD5",
+            "-" * 88
+          ]
+          files.append({"name": "_SYNC_MANIFEST.txt", "content": "\n".join(header + manifest_rows) + "\n"})
           payload = {
-              "action": "syncMirror",
-              "token": os.environ["WP10_V5_API_TOKEN"],
-              "payload": {"commit": os.environ.get("GITHUB_SHA", "")[:8], "pruneStale": True, "files": files}
+            "action": "syncMirror",
+            "token": os.environ["WP10_V5_API_TOKEN"],
+            "payload": {"commit": sha, "pruneStale": True, "files": files}
           }
           req = urllib.request.Request(
-              os.environ["GAS_WEBAPP_URL"],
-              data=json.dumps(payload).encode("utf-8"),
-              headers={"Content-Type": "text/plain;charset=utf-8"},
-              method="POST"
+            os.environ["GAS_WEBAPP_URL"],
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "text/plain;charset=utf-8"},
+            method="POST"
           )
-          with urllib.request.urlopen(req, timeout=60) as resp:
-              print("Drive Mirror Response:", resp.read().decode("utf-8"))
+          with urllib.request.urlopen(req, timeout=90) as resp:
+            print("Drive Mirror Response:", resp.read().decode("utf-8"))
           PY
