@@ -4,7 +4,7 @@
  * resolveParentNode保raw優先、isFounderSelf非空交叉自判、parentId雙語核驗、O(1) lookupMasterExact
  */
 import { APP } from './api.js';
-import { normKey, escHtml, FOREIGN_EN_FALLBACK } from './engine_dict.js';
+import { normKey, escHtml, FOREIGN_EN_FALLBACK, classifyMasterSource } from './engine_dict.js';
 import { renderRichHorseNameHtml } from './engine_kana.js';
 
 export function getSchedParam(key, fallback, ctx = APP) {
@@ -170,7 +170,8 @@ export function buildGraphIndex(ctx = APP, forceRebuild = false) {
    const yrs = pool.map((c) => Number(c.birthYear) || 0).filter((y) => y > 1800);
    if (yrs.length > 1 && (Math.max(...yrs) - Math.min(...yrs)) > 5) return null;
   }
-  pool.sort((a, b) => (b._pri - a._pri) || (countPedSlots(b) - countPedSlots(a)));
+  const nonStub = (x) => (classifyMasterSource(x).isRetireStub ? 0 : 1);
+  pool.sort((a, b) => (nonStub(b) - nonStub(a)) || (b._pri - a._pri) || (countPedSlots(b) - countPedSlots(a)));
   return pool[0];
  };
 
@@ -185,7 +186,8 @@ export function buildGraphIndex(ctx = APP, forceRebuild = false) {
    pool = pool.filter((c) => { const mby = Number(c.birthYear) || 0; return mby > 1800 && Math.abs(mby - by) <= 1; });
    if (!pool.length) return null;
   } else if (pool.length > 1) return null;
-  pool.sort((a, b) => countPedSlots(b) - countPedSlots(a));
+  const nonStub = (x) => (classifyMasterSource(x).isRetireStub ? 0 : 1);
+  pool.sort((a, b) => (nonStub(b) - nonStub(a)) || (countPedSlots(b) - countPedSlots(a)));
   return pool[0];
  };
 
@@ -470,7 +472,7 @@ export function buildGraphIndex(ctx = APP, forceRebuild = false) {
  _pedBuildSeq += 1;
  const graph = {
   sysByKey, byId, byNameList, enByJpKey, ownedKeySet, masterPedByKey,
-  namesMatchAlias, lookupParent, lookupHorse, lookupMasterExact,
+  getAliasKeys, namesMatchAlias, lookupParent, lookupHorse, lookupMasterExact,
   getSysOfHorse, getParentSysName, getShiftWarn, resolvePed3, resolvePed4, resolvePed5, _buildSeq: _pedBuildSeq
  };
  if (ctx === APP) { _pedCache = graph; _pedSig = curSig; }
@@ -523,11 +525,22 @@ export function getHorseNameMeta(horseOrName, opts = {}, ctx = APP) {
 
 export function formatHorseName(horseOrName, opts = {}, ctx = APP) {
  const mode = opts.langMode || ctx.langMode || 'ps5', meta = getHorseNameMeta(horseOrName, opts, ctx);
- if (meta.isJp || !meta.en) return { primary: meta.jp, secondary: '', meta };
- if (mode === 'jp') return { primary: meta.jp, secondary: '', meta };
- if (opts.inPedigree) return mode === 'ps5' ? { primary: meta.owned ? meta.jp : meta.en, secondary: '', meta } : { primary: meta.jp, secondary: meta.en, meta };
- if (mode === 'ps5') return meta.owned ? { primary: meta.jp, secondary: meta.en, meta } : { primary: meta.en, secondary: '', meta };
- return meta.owned ? { primary: meta.jp, secondary: meta.en, meta } : { primary: meta.en, secondary: meta.jp, meta };
+ let primary = meta.jp, secondary = '';
+ if (!meta.isJp && meta.en && mode !== 'jp') {
+  if (opts.inPedigree) {
+   if (mode === 'ps5') primary = meta.owned ? meta.jp : meta.en;
+   else { primary = meta.jp; secondary = meta.en; }
+  } else if (mode === 'ps5') {
+   if (meta.owned) { primary = meta.jp; secondary = meta.en; }
+   else primary = meta.en;
+  } else {
+   if (meta.owned) { primary = meta.jp; secondary = meta.en; }
+   else { primary = meta.en; secondary = meta.jp; }
+  }
+ }
+ const pk = normKey(primary);
+ if (secondary && pk && pk === normKey(secondary)) secondary = '';
+ return { primary, secondary, meta };
 }
 
 export function formatHorseNameHtml(horseOrName, opts = {}, ctx = APP) {

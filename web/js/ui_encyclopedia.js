@@ -12,7 +12,7 @@ import {
   escHtml, normKey, ALL_10_COATS, getRareCoatCatalog, parseCoatInfo, renderCoatBadgesHtml, normalizeCoatName,
   getOutcrossSiresList, buildGraphIndex, inferRegionFromCountry, compareGojuon,
   renderPedigreeTreeHtml, invalidateGraph, formatHorseNameHtml,
-  formatHorseName, renderUmaBadgeHtml, getBannedRootList, buildBannedDescendantSet,
+  formatHorseName, renderUmaBadgeHtml, getBannedRootList, buildBannedDescendantSet, isHorseBanned,
   previewBanImpact, classifyMasterSource, buildBossRadarNameSet, buildMasterHexPayload, predictEstablishTrait, renderTraitTransitionHtml
 } from './engine_graph.js';
 import { renderHorseCapabilityBlockHtml } from './ui_specs.js';
@@ -40,7 +40,7 @@ const E = {
   turfMin: 'ALL',
   dirtMin: 'ALL',
   sortBy: 'kodashi',
-  showBanned: true,
+  showBanned: false,
   advOpen: (typeof window !== 'undefined' ? window.innerWidth >= 769 : true),
   expKey: '',
   gen4Map: {}
@@ -52,7 +52,7 @@ function resetEncycFilters() {
   E.q = ''; E.sex = 'ALL'; E.region = 'ALL'; E.yMin = 1965; E.yMax = 2005; E.exactYear = 'ALL';
   E.sources.clear(); E.coats.clear(); E.exactCoat = 'ALL'; E.flags.clear(); E.factors.clear(); E.amulets.clear();
   E.doubleFactor = false; E.kMin = 0; E.kMax = 10; E.spMin = 0; E.spMax = 99; E.subMin = 0;
-  E.turfMin = 'ALL'; E.dirtMin = 'ALL'; E.sortBy = 'kodashi'; E.showBanned = true;
+  E.turfMin = 'ALL'; E.dirtMin = 'ALL'; E.sortBy = 'kodashi'; E.showBanned = false;
 }
 
 function countActiveAdvFilters() {
@@ -212,6 +212,7 @@ function renderEncycBody(pane) {
   if (APP.pendingEncycQuery) {
     E.q = APP.pendingEncycQuery;
     E.yMin = 1940; E.yMax = 2030;
+    E.showBanned = true;
     APP.pendingEncycQuery = '';
     const inp = pane.querySelector('#enQ');
     if (inp) inp.value = E.q;
@@ -220,21 +221,24 @@ function renderEncycBody(pane) {
   }
 
   const allMaster = APP.master || [];
-  const playableMaster = allMaster.filter((h) => !classifyMasterSource(h).isExternalAncestor);
+  const playableMaster = allMaster.filter((h) => { const s = classifyMasterSource(h); return !s.isExternalAncestor && !s.isRetireStub; });
   const rareCat = getRareCoatCatalog(APP);
   const outSet = new Set(getOutcrossSiresList(APP).map((o) => normKey(o.name)));
   const bossSet = buildBossRadarNameSet(APP.meta);
   const graph = buildGraphIndex(APP);
   const banRoots = getBannedRootList(APP);
-  const banRootKeys = new Set(banRoots.map((r) => r.key));
+  const isSameBanRoot = (h, rName, rYear) => {
+    const hBy = Number(h.birthYear || 0);
+    if (rYear && hBy && Math.abs(hBy - rYear) > 1) return false;
+    return Boolean((h.nameJp && graph.namesMatchAlias(h.nameJp, rName)) || (h.nameEn && graph.namesMatchAlias(h.nameEn, rName)));
+  };
   const banDesc = buildBannedDescendantSet(APP);
   const minEditY = APP.editWindow === 'BEFORE_APR' ? APP.gameYear : APP.gameYear + 1;
 
   let filtered = playableMaster.filter((h) => {
     const by = Number(h.birthYear || 0);
-    const hk = normKey(h.nameJp || h.nameEn);
     const src = classifyMasterSource(h);
-    const isBanned = banDesc.bannedKeys.has(hk) || (h.id && banDesc.bannedIds.has(String(h.id)));
+    const isBanned = isHorseBanned(h, banDesc);
 
     if (E.flags.has('BANNED_ONLY')) { if (!isBanned) return false; }
     else if (!E.showBanned && isBanned) return false;
@@ -298,6 +302,10 @@ function renderEncycBody(pane) {
   });
 
   filtered.sort((a, b) => {
+    if (!E.flags.has('BANNED_ONLY')) {
+      const ba = isHorseBanned(a, banDesc) ? 1 : 0, bb = isHorseBanned(b, banDesc) ? 1 : 0;
+      if (ba !== bb) return ba - bb;
+    }
     if (E.sortBy === 'gojuon') return compareGojuon(a.nameJp, b.nameJp);
     if (E.sortBy === 'year_desc') return ((Number(b.birthYear) || 0) - (Number(a.birthYear) || 0)) || compareGojuon(a.nameJp, b.nameJp);
     if (E.sortBy === 'year' || E.sortBy === 'year_asc') return ((Number(a.birthYear) || 0) - (Number(b.birthYear) || 0)) || compareGojuon(a.nameJp, b.nameJp);
@@ -388,9 +396,8 @@ function renderEncycBody(pane) {
     const effH = mergeHorseWithMaster(h, null);
     const sys = graph.getSysOfHorse(h), sw = graph.getShiftWarn(h);
     const src = classifyMasterSource(h);
-    const hk = normKey(h.nameJp || h.nameEn);
-    const isRootBan = banRootKeys.has(hk);
-    const isDescBan = !isRootBan && (banDesc.bannedKeys.has(hk) || (h.id && banDesc.bannedIds.has(String(h.id))));
+    const isRootBan = banRoots.some((r) => isSameBanRoot(h, r.name, Number(r.birthYear) || 0));
+    const isDescBan = !isRootBan && isHorseBanned(h, banDesc);
     const k = `${h.nameJp}_${h.birthYear}_${i}`, exp = E.expKey === k;
     const canEdit = Number(h.birthYear || 0) >= minEditY;
     const willMaxBuy = Boolean(APP.editFlowMode) && canEdit && !src.isBroodmareOnly;
@@ -436,7 +443,7 @@ function renderEncycBody(pane) {
 
       ${exp ? renderPedigreeTreeHtml(h, APP, { showGen4: Boolean(E.gen4Map[k]), treeId: k }) : ''}
     </div>`;
-  }).join('') || '<div class="card muted">查無符合條件馬匹（可點右上角「↺ 重設篩選」）。</div>'}</div>`;
+  }).join('') || '<div class="card muted">查無符合條件馬匹（可點右上角「↺ 重設篩選」；若對象已被封殺，可勾選「👁️顯示已封殺」）。</div>'}</div>`;
 
   box.querySelectorAll('.en-exp').forEach((el) => el.addEventListener('click', (e) => { if (e.target && e.target.closest && e.target.closest('.tts-btn, .tts-karaoke')) return; E.expKey = E.expKey === el.dataset.k ? '' : el.dataset.k; renderEncycBody(pane); }));
   box.querySelectorAll('.ped-toggle-g4').forEach((b) => b.addEventListener('click', () => { E.gen4Map[b.dataset.tid] = !E.gen4Map[b.dataset.tid]; renderEncycBody(pane); }));
@@ -486,7 +493,8 @@ function renderEncycBody(pane) {
   box.querySelectorAll('.en-ban-chk').forEach((chk) => chk.addEventListener('change', async () => {
     const h = shown[Number(chk.dataset.i)];
     if (!h) return;
-    const entry = h.birthYear ? `${h.nameJp}(${h.birthYear})` : h.nameJp;
+    const hNm = h.nameJp || h.nameEn || '';
+    const entry = h.birthYear ? `${hNm}(${h.birthYear})` : hNm;
     const curRoots = getBannedRootList(APP).map((r) => r.raw);
     let nextList = [];
     if (chk.checked) {
@@ -496,7 +504,12 @@ function renderEncycBody(pane) {
       if (!ok) { chk.checked = false; return; }
       nextList = [...new Set([...curRoots, entry])];
     } else {
-      nextList = curRoots.filter((x) => normKey(x.replace(/\(\d{4}\)/, '')) !== normKey(h.nameJp));
+      nextList = curRoots.filter((x) => {
+        const m = String(x || '').trim().match(/^([^\(（]+)[\(（]?(\d{4})?[\)）]?$/);
+        const rName = m ? m[1].trim() : String(x || '').trim();
+        const rYear = (m && m[2]) ? parseInt(m[2], 10) : 0;
+        return !isSameBanRoot(h, rName, rYear);
+      });
     }
     try {
       const r = await gasCall('saveBannedHorses', { bannedList: nextList });

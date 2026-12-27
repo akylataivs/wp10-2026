@@ -170,71 +170,122 @@ export function getBannedRootList(ctx = APP) {
   });
 }
 
+const BAN_PH_RE = /^[-—–?？不明,\s]+$/;
+const normId = (v) => (v == null ? '' : String(v).trim());
+function safeBanKey(raw) {
+  const s = raw == null ? '' : String(raw).trim();
+  return (!s || BAN_PH_RE.test(s)) ? '' : normKey(s);
+}
+
+export function isHorseBanned(h, banDesc) {
+  if (!h || !banDesc) return false;
+  const idStr = normId(h.id);
+  if (idStr && banDesc.scannedIds && banDesc.scannedIds.has(idStr)) return Boolean(banDesc.bannedIds && banDesc.bannedIds.has(idStr));
+  const k1 = safeBanKey(h.nameJp), k2 = safeBanKey(h.nameEn);
+  const keys = k1 ? (k2 && k2 !== k1 ? [k1, k2] : [k1]) : (k2 ? [k2] : []);
+  if (!keys.length) return false;
+  const by = Number(h.birthYear) || 0;
+  if (by > 1800) {
+    if (!banDesc.bannedKeyYears) return false;
+    return keys.some((k) => { const ys = banDesc.bannedKeyYears.get(k); if (!ys) return false; for (const y of ys) if (Math.abs(by - y) <= 1) return true; return false; });
+  }
+  return Boolean(banDesc.bannedKeys && keys.some((k) => banDesc.bannedKeys.has(k)));
+}
+
 export function buildBannedDescendantSet(ctx = APP, customRoots = null) {
   const curSig = (!customRoots && ctx === APP) ? makeBannedSig(ctx) : null;
   if (!customRoots && ctx === APP && _bannedCache && sameBannedSig(_bannedSig, curSig)) return _bannedCache;
   const roots = customRoots || getBannedRootList(ctx);
-  const bannedKeys = new Set();
-  const bannedIds = new Set();
-  const g = buildGraphIndex(ctx);
+  const bannedKeys = new Set(), bannedIds = new Set(), scannedIds = new Set();
+  const bannedIdYear = new Map(), bannedKeyMinYear = new Map(), bannedKeyYears = new Map();
+  const g = buildGraphIndex(ctx), master = ctx.master || [], scanPool = [...master, ...(ctx.extAncestors || [])];
+  for (let i = 0; i < scanPool.length; i++) { const id = normId(scanPool[i] && scanPool[i].id); if (id) scannedIds.add(id); }
 
-  roots.forEach((r) => {
-    const k = normKey(r.name || r);
+  const getAl = (k) => (typeof g.getAliasKeys === 'function' ? g.getAliasKeys(k) : (k ? [k] : []));
+  const regKey = (k, y) => {
     if (!k) return;
     bannedKeys.add(k);
-    const hit = g.lookupHorse(r.name || r, r.birthYear || 0);
-    if (hit) {
-      if (hit.id) bannedIds.add(String(hit.id));
-      if (hit.nameJp) bannedKeys.add(normKey(hit.nameJp));
-      if (hit.nameEn) bannedKeys.add(normKey(hit.nameEn));
+    if (y > 1800) {
+      const p = bannedKeyMinYear.get(k); if (p === undefined || y < p) bannedKeyMinYear.set(k, y);
+      let ys = bannedKeyYears.get(k); if (!ys) { ys = new Set(); bannedKeyYears.set(k, ys); } ys.add(y);
     }
-    if (g.enByJpKey.has(k)) bannedKeys.add(normKey(g.enByJpKey.get(k)));
+  };
+  const regEnt = (idVal, names, effY) => {
+    const y = Number(effY) > 1800 ? Number(effY) : 0, id = normId(idVal);
+    if (id) { bannedIds.add(id); if (y > 1800) { const p = bannedIdYear.get(id); if (p === undefined || y < p) bannedIdYear.set(id, y); } }
+    names.forEach((nm) => { const k = safeBanKey(nm); if (k) getAl(k).forEach((ak) => regKey(ak, y)); });
+  };
+
+  roots.forEach((r) => {
+    const rn = typeof r === 'string' ? r : ((r && (r.name || r.raw)) || ''), rk = safeBanKey(rn);
+    if (!rk) return;
+    const ry = (r && Number(r.birthYear)) || 0, matched = [], seen = new Set();
+    getAl(rk).forEach((ak) => (g.byNameList.get(ak) || []).forEach((c) => {
+      if (seen.has(c)) return; seen.add(c);
+      const cy = Number(c.birthYear) || 0;
+      if (ry > 1800 ? (cy > 1800 && Math.abs(cy - ry) <= 1) : true) matched.push(c);
+    }));
+    if (matched.length) matched.forEach((hit) => regEnt(hit.id, [rn, hit.nameJp, hit.nameEn], Number(hit.birthYear) > 1800 ? Number(hit.birthYear) : (ry > 1800 ? ry : 0)));
+    else regEnt(null, [rn], ry > 1800 ? ry : 0);
   });
 
-  if (bannedKeys.size === 0) {
-    const empty = { bannedKeys, bannedIds, count: 0, sTierCount: 0, whiteCount: 0 };
-    if (!customRoots && ctx === APP) { _bannedCache = empty; _bannedSig = curSig; }
-    return empty;
-  }
+  const res = { bannedKeys, bannedIds, scannedIds, bannedIdYear, bannedKeyMinYear, bannedKeyYears, count: 0, sTierCount: 0, whiteCount: 0 };
+  if (!bannedKeys.size && !bannedIds.size) { if (!customRoots && ctx === APP) { _bannedCache = res; _bannedSig = curSig; } return res; }
 
-  // 僅針對純遊戲名冊 ctx.master 遞迴屏蔽與統計，外部祖先零污染
-  const master = ctx.master || [];
+  const marked = new Set();
+  for (let i = 0; i < scanPool.length; i++) { const id = normId(scanPool[i] && scanPool[i].id); if (id && bannedIds.has(id)) marked.add(i); }
+  const hitTier = (raw, cy, lo, hi) => {
+    if (cy <= 1800) return false;
+    const pk = safeBanKey(raw); if (!pk) return false;
+    for (const ak of getAl(pk)) {
+      const ys = bannedKeyYears.get(ak);
+      if (ys && ys.size) { for (const y of ys) { const d = cy - y; if (d >= lo && d <= hi) return true; } }
+      else { const my = bannedKeyMinYear.get(ak); if (my > 1800 && (cy - my) >= lo && (cy - my) <= hi) return true; }
+    }
+    return false;
+  };
+
   let changed = true, loops = 0;
   while (changed && loops < 10) {
     changed = false; loops++;
-    for (let i = 0; i < master.length; i++) {
-      const h = master[i];
-      const hk = normKey(h.nameJp || h.nameEn);
-      if (bannedKeys.has(hk) || (h.id && bannedIds.has(String(h.id)))) continue;
-      const parents = [h.sireRaw, h.damRaw, ...(Array.isArray(h.ped2) ? h.ped2 : []), ...(Array.isArray(h.ped3) ? h.ped3 : [])];
-      const hitId = (h.sireId && bannedIds.has(String(h.sireId))) || (h.damId && bannedIds.has(String(h.damId)));
-      const hitName = parents.some((p) => p && bannedKeys.has(normKey(p)));
-      if (hitId || hitName) {
-        if (hk) bannedKeys.add(hk);
-        if (h.nameEn) bannedKeys.add(normKey(h.nameEn));
-        if (h.id) bannedIds.add(String(h.id));
-        changed = true;
+    for (let i = 0; i < scanPool.length; i++) {
+      if (marked.has(i)) continue;
+      const h = scanPool[i]; if (!h) continue;
+      const id = normId(h.id); if (id && bannedIds.has(id)) { marked.add(i); continue; }
+      const cy = Number(h.birthYear) || 0;
+      let hit = false, estY = 0;
+      for (const pid of [h.sireId, h.damId]) {
+        const ps = normId(pid); if (!ps || !bannedIds.has(ps)) continue;
+        const py = bannedIdYear.get(ps) || 0;
+        if (cy > 1800 && py > 1800) { if (cy >= py + 3) { hit = true; estY = cy; break; } }
+        else { hit = true; estY = py > 1800 ? (py + 3) : (cy > 1800 ? cy : 0); break; }
       }
+      if (!hit && cy > 1800) {
+        if (hitTier(h.sireRaw, cy, 3, 40) || hitTier(h.damRaw, cy, 3, 40) ||
+            (Array.isArray(h.ped2) && h.ped2.some((p) => hitTier(p, cy, 6, 80))) ||
+            (Array.isArray(h.ped3) && h.ped3.some((p) => hitTier(p, cy, 9, 120)))) { hit = true; estY = cy; }
+      }
+      if (hit) { marked.add(i); regEnt(h.id, [h.nameJp, h.nameEn], cy > 1800 ? cy : estY); changed = true; }
     }
   }
 
-  let count = 0, sTierCount = 0, whiteCount = 0;
   master.forEach((h) => {
-    const hk = normKey(h.nameJp || h.nameEn);
-    if (bannedKeys.has(hk) || (h.id && bannedIds.has(String(h.id)))) {
-      count++;
-      if (h.tier === 'S' || Number(h.subOutput || 0) >= 8) sTierCount++;
-      if (String(h.coat || '').includes('白毛')) whiteCount++;
+    const src = classifyMasterSource(h);
+    if (src.isExternalAncestor || src.isRetireStub) return;
+    if (isHorseBanned(h, res)) {
+      res.count++;
+      if (h.tier === 'S' || Number(h.subOutput || 0) >= 8) res.sTierCount++;
+      if (String(h.coat || '').includes('白毛')) res.whiteCount++;
     }
   });
-  const res = { bannedKeys, bannedIds, count, sTierCount, whiteCount };
   if (!customRoots && ctx === APP) { _bannedCache = res; _bannedSig = curSig; }
   return res;
 }
 
 export function previewBanImpact(horse, ctx = APP) {
-  const entry = horse.birthYear ? `${horse.nameJp}(${horse.birthYear})` : horse.nameJp;
-  return buildBannedDescendantSet(ctx, [{ name: horse.nameJp, birthYear: horse.birthYear || 0, raw: entry }]);
+  const nm = (horse && (horse.nameJp || horse.nameEn)) || '';
+  const entry = horse && horse.birthYear ? `${nm}(${horse.birthYear})` : nm;
+  return buildBannedDescendantSet(ctx, [{ name: nm, birthYear: (horse && horse.birthYear) || 0, raw: entry }]);
 }
 
 export function calcFounderGeneration(horse, ctx = APP) {

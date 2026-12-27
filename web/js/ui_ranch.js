@@ -14,7 +14,7 @@ import {
   parseCoatInfo, renderCoatBadgesHtml, compareGojuon, classifyMasterSource, buildGraphIndex,
   inferRegionFromCountry, renderPedigreeTreeHtml, invalidateGraph,
   formatHorseName, formatHorseNameHtml, renderUmaBadgeHtml, renderAceAndGenBadgesHtml,
-  isAceHorse, buildBannedDescendantSet, buildMasterHexPayload, renderTraitTransitionHtml, renderOffspringTraitBadgeHtml
+  isAceHorse, buildBannedDescendantSet, isHorseBanned, buildMasterHexPayload, renderTraitTransitionHtml, renderOffspringTraitBadgeHtml
 } from './engine_graph.js';
 import { calcBreedingV51 } from './engine_breeding.js';
 import { renderHorseCapabilityBlockHtml } from './ui_specs.js';
@@ -78,7 +78,7 @@ function getSires() {
     ? ranch.filter((h) => h.sex === '牡' && ['舊檔封存', '已退役售出'].includes(h.ranchStatus))
     : [];
   const mMap = new Map();
-  (APP.master || []).forEach((h) => { if (h.sex === '牡') mMap.set(normKey(h.nameJp), h); });
+  (APP.master || []).forEach((h) => { if (h.sex !== '牡') return; const s = classifyMasterSource(h); if (!s.isExternalAncestor && !s.isRetireStub) mMap.set(normKey(h.nameJp), h); });
   const futureSires = [];
   getOutcrossSiresList(APP).forEach((o) => {
     if ([...aceOwnSires, ...ownedSires].some((r) => normKey(r.nameJp) === normKey(o.name))) return;
@@ -116,9 +116,9 @@ function getDams(bannedSet, ranchStatusMap) {
     list = (APP.master || []).filter((h) => {
       if (h.sex !== '牝') return false;
       const src = classifyMasterSource(h);
-      if (src.isExternalAncestor) return false;
+      if (src.isExternalAncestor || src.isRetireStub) return false;
+      if (isHorseBanned(h, bannedSet)) return false;
       const hk = normKey(h.nameJp || h.nameEn);
-      if (bannedSet.bannedKeys.has(hk) || (h.id && bannedSet.bannedIds.has(String(h.id)))) return false;
       if (ST.hideOwnedOrWish && ranchStatusMap.has(hk)) return false;
       const by = Number(h.birthYear || 0);
       if (ST.exactYear !== 'ALL') { if (by !== Number(ST.exactYear)) return false; }
@@ -209,7 +209,7 @@ function renderSireHits(pane) {
   const q = ST.sireSearch.trim();
   if (q.length < 2) { box.style.display = 'none'; box.innerHTML = ''; return; }
   const low = q.toLowerCase();
-  const hits = (APP.master || []).filter((h) => h.sex === '牡' && !classifyMasterSource(h).isExternalAncestor && (String(h.nameJp || '').toLowerCase().includes(low) || String(h.nameEn || '').toLowerCase().includes(low))).slice(0, 10);
+  const hits = (APP.master || []).filter((h) => { if (h.sex !== '牡') return false; const s = classifyMasterSource(h); if (s.isExternalAncestor || s.isRetireStub) return false; return String(h.nameJp || '').toLowerCase().includes(low) || String(h.nameEn || '').toLowerCase().includes(low); }).slice(0, 10);
   if (!hits.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
   box.style.display = 'flex';
   box.innerHTML = hits.map((s, i) => {

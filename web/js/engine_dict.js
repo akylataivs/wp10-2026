@@ -170,6 +170,12 @@ export function inferRegionFromCountry(birthCountry) {
   return 'US';
 }
 
+const _STUB_PH_RE = /^[-—–?？不明,\s]+$/;
+const _hasCoreVal = (v) => {
+  const s = String(v === null || v === undefined ? '' : v).trim();
+  return Boolean(s && !_STUB_PH_RE.test(s));
+};
+
 export function classifyMasterSource(h) {
   const srcList = Array.isArray(h && h.sources)
     ? h.sources.map((x) => String(x || '').trim()).filter(Boolean)
@@ -181,17 +187,22 @@ export function classifyMasterSource(h) {
   const isExternalAncestor = srcList.some((x) => x.includes('外部祖先')) || srcJoined.includes('外部祖先');
   const hasRaceTag = srcList.some((x) => /日本馬|海外馬|競走|超級|sh/i.test(x));
   const hasBroodTag = srcJoined.includes('brood') || srcJoined.includes('繁殖');
+  const isSuperHorse = srcList.some((x) => /超級|SH/i.test(x)) || srcJoined.includes('superhorse');
   const isBroodmareOnly = !isExternalAncestor && Boolean(
     (h && (h.broodmareOnly || h.isBroodmareOnly)) ||
     (hasBroodTag && !hasRaceTag) ||
     (h && !h.speed && !h.spGrade && h.sex === '牝' && Number(h.birthYear || 0) <= 1966)
   );
-  const reg = inferRegionFromCountry((h && (h.birthCountry || h.country || h.region)) || '');
+  const isRetireStub = !isExternalAncestor && !isSuperHorse && !isBroodmareOnly && !hasRaceTag && !hasBroodTag && Boolean(
+    h && !(Number(h.speed || 0) > 0) && !_hasCoreVal(h.spGrade || h.speedGrade) &&
+    !_hasCoreVal(h.s7) && !(Number(h.subOutput || 0) > 0) && !_hasCoreVal(h.coat) && !_hasCoreVal(h.damRaw)
+  );
+  const rawCountry = (h && (h.birthCountry || h.country || h.region)) || '';
+  const reg = (isRetireStub && !_hasCoreVal(rawCountry)) ? '-' : inferRegionFromCountry(rawCountry);
   const retireY = Number((h && (h.retireRaceYear || h.retireYear)) || 0);
   const directBuyYear = retireY ? (retireY + 1) : (h && h.birthYear ? (Number(h.birthYear) + 4) : 0);
-  const isSuperHorse = srcList.some((x) => /超級|SH/i.test(x)) || srcJoined.includes('superhorse');
-  const sourceKey = isExternalAncestor ? 'EXT' : (isSuperHorse ? 'SH' : (isBroodmareOnly ? 'BROOD' : (reg === 'JP' ? 'JP_RACE' : 'OVERSEAS_RACE')));
-  return { isBroodmareOnly, isExternalAncestor, isSuperHorse, sourceKey, region: reg, directBuyYear };
+  const sourceKey = isExternalAncestor ? 'EXT' : (isSuperHorse ? 'SH' : (isBroodmareOnly ? 'BROOD' : (isRetireStub ? 'RETIRE_STUB' : (reg === 'JP' ? 'JP_RACE' : 'OVERSEAS_RACE'))));
+  return { isBroodmareOnly, isExternalAncestor, isSuperHorse, isRetireStub, sourceKey, region: reg, directBuyYear };
 }
 
 export function isAceHorse(horse) {

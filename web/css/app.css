@@ -183,4 +183,15 @@ body.hide-zh-phonetic .zh-phonetic { display: none !important; }
 .spec-chip { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 5px; font-size: 11px; background: var(--panel-2); border: 1px solid rgba(51,65,85,0.85); color: #cbd5e1; white-space: nowrap; }
 .hc-traits-line { font-size: 11.5px; color: #fde68a; line-height: 1.38; word-break: break-word; }
 .spec-tr-lbl { color: var(--gold); font-weight: 700; margin-right: 2px; }
-@media (max-width: 540px) { .hc-cap-block { flex-direction: column; align-items: stretch; gap: 6px; } .hc-oct-wrap { flex: none; } }
+@media (max-width: 540px) {
+  .hc-cap-block { flex-direction: row; align-items: center; gap: 6px; padding: 5px 6px; }
+  .hc-oct-wrap { flex: 0 0 124px; justify-content: flex-start; }
+  .oct-svg { width: 124px; height: auto; }
+  .hc-spec-col .spec-chip, .hc-spec-col .badge { white-space: normal; max-width: 100%; }
+  .hc-actions { gap: 4px; }
+  .hc-actions .btn.sm { padding: 3px 5.5px; font-size: 11px; }
+}
+@media (max-width: 350px) {
+  .hc-cap-block { flex-direction: column; align-items: stretch; }
+  .hc-oct-wrap { flex: none; }
+}
