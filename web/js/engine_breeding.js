@@ -1,8 +1,10 @@
 /**
- * WP10 2026 V5.4.3 — Pure Zero-DOM Engine 2/3：engine_breeding.js
- * 100% 實機校準爆發力與選妃綜合評分引擎 + V5.4.3 升級：
- * - 透過 lookupMasterExact() + mergeHorseWithMaster() 為 01 牧場空缺七角/毛色/因子自動安全回退主庫（SP=79 鎖定 S+ 嚴防誤觸疾風/稲妻）
- * - 維持 countAbilityFactors() 排除 SP/ST 系統前綴、三洲同區配種檢核與所有 12 項實機爆發力公式
+ * WP10 2026 V5.5-A — Pure Zero-DOM Engine 2/3：engine_breeding.js
+ * V5.5-A 全面升級：
+ * 1. 路徑遮罩近親精算（2×3 絕不重算 3×4 祖先的祖先）＋ 逐一共通祖先精準辨識 3×4 / 4×3 / 4×4×4 奇跡の血量與全きょうだい
+ * 2. 4 階連鎖 Nicks（フォース/トリプル/ダブル/シングル/なし，O(1) 單追母母母母父）
+ * 3. 模擬未來指定副系確立（opts.simEstablishedSires：母父◎+4 / SP昇華 / 活力源化即時試算）
+ * 4. 軍團選種馬跑分引擎 evaluateArmySires()（達標適配率＋均爆＋異系率＋Nicks/奇跡命中）
  */
 
 import { APP } from './api.js';
@@ -20,10 +22,8 @@ function evalShippuInazuma(sire, dam, ctx) {
   const sShun = normSubGrade(sh.shunpatsu), sKon = normSubGrade(sh.konjo);
   const dShun = normSubGrade(dh.shunpatsu), dKon = normSubGrade(dh.konjo);
   if (!sShun || !sKon || !dShun || !dKon) return null;
-
   const sc = parseCoatInfo(sire && sire.coat, ctx, sire);
   const dc = parseCoatInfo(dam && dam.coat, ctx, dam);
-
   if (GRADE_A_PLUS_SET.has(sShun) && GRADE_A_PLUS_SET.has(dShun) && GRADE_D_MINUS_SET.has(sKon) && GRADE_D_MINUS_SET.has(dKon)) {
     const isShin = sc.isLightInazuma && dc.isLightInazuma;
     return { key: isShin ? 'SHIN_INAZUMA' : 'INAZUMA', bonus: isShin ? 12 : 6, label: isShin ? '⚡真稲妻配合 (+12)' : '⚡稲妻配合 (+6)' };
@@ -44,8 +44,55 @@ function countSpFactors(horse) {
 
 function countAllFactors(horse) { return countAbilityFactors(horse); }
 
-function isEstablishedAncestor(obj, g) {
-  if (!obj) return false;
+function buildSimEstablishedMap(simList, g) {
+  const map = new Map();
+  if (!Array.isArray(simList) || !simList.length) return map;
+  simList.forEach((item) => {
+    const rawName = typeof item === 'string' ? item : (item && (item.name || item.nameJp || item.jp) || '');
+    const nk = normKey(rawName);
+    if (!nk) return;
+    const sysType = (typeof item === 'object' && item && item.sysType) ? item.sysType : 'SP';
+    const doubleFactor = (typeof item === 'object' && item && item.doubleFactor !== undefined) ? Boolean(item.doubleFactor) : true;
+    const nicksTargets = (typeof item === 'object' && item && item.nicksTargets) ? String(item.nicksTargets) : '';
+    const vSys = {
+      jp: rawName, key: rawName, kind: '子', parentJp: rawName, sysType, status: '確立(模擬)',
+      isParent: false, isWorld: false, isRare: false, blocked: sysType === 'ST', nicksTargets,
+      _simulated: true, _doubleFactor: doubleFactor
+    };
+    const keys = typeof g.getAliasKeys === 'function' ? g.getAliasKeys(nk) : [nk];
+    keys.forEach((k) => map.set(k, vSys));
+  });
+  return map;
+}
+
+function matchSimSys(obj, simMap, g) {
+  if (!obj || !simMap || !simMap.size) return null;
+  const ks = [normKey(obj.nameJp), normKey(obj.nameEn)].filter(Boolean);
+  for (const k of ks) {
+    if (simMap.has(k)) return simMap.get(k);
+    const als = typeof g.getAliasKeys === 'function' ? g.getAliasKeys(k) : [];
+    for (const ak of als) if (simMap.has(ak)) return simMap.get(ak);
+  }
+  return null;
+}
+
+function getEffectiveSys(obj, g, simMap) {
+  if (!obj || obj._yearConflict) return null;
+  if (simMap && simMap.size) {
+    const directSim = matchSimSys(obj, simMap, g);
+    if (directSim) return directSim;
+    if (obj.sireRaw) {
+      const sk = normKey(obj.sireRaw);
+      const als = typeof g.getAliasKeys === 'function' ? g.getAliasKeys(sk) : [sk];
+      for (const ak of als) if (simMap.has(ak)) return simMap.get(ak);
+    }
+  }
+  return g.getSysOfHorse(obj);
+}
+
+function isEstablishedAncestor(obj, g, simMap) {
+  if (!obj || obj._yearConflict) return false;
+  if (matchSimSys(obj, simMap, g)) return true;
   const tier = String(obj.stallionFactorTier || '');
   if (tier.includes('世界') || tier.includes('大種') || tier.includes('名種')) return true;
   const direct = g.sysByKey.get(normKey(obj.nameJp)) || g.sysByKey.get(normKey(obj.nameEn));
@@ -60,6 +107,169 @@ function checkNicksMatch(sireSys, targetSys, g) {
   return keys.some((k) => k && targets.includes(k));
 }
 
+function nodeDepth(idx) {
+  if (idx === 1) return 1;
+  if (idx <= 3) return 2;
+  if (idx <= 7) return 3;
+  return 4;
+}
+
+function buildTree15(rootObj, ped) {
+  const arr = new Array(16).fill(null);
+  arr[1] = rootObj || null;
+  if (!ped) return arr;
+  arr[2] = ped.f || null; arr[3] = ped.m || null;
+  arr[4] = ped.ff || null; arr[5] = ped.fm || null; arr[6] = ped.mf || null; arr[7] = ped.mm || null;
+  const g3 = Array.isArray(ped.g3Objs) ? ped.g3Objs : [];
+  for (let i = 0; i < 8; i++) arr[8 + i] = g3[i] || null;
+  return arr;
+}
+
+function canonicalAncKey(obj, g) {
+  if (!obj || obj._yearConflict) return '';
+  const k1 = normKey(obj.nameJp), k2 = normKey(obj.nameEn);
+  const base = k1 || k2;
+  if (!base) return '';
+  if (typeof g.getAliasKeys === 'function') {
+    const als = g.getAliasKeys(base);
+    if (als.length > 1) return [...als].sort()[0];
+  }
+  return base;
+}
+
+export function evalInbreedingMasked(effSire, sPed, effDam, dPed, g) {
+  const sTree = buildTree15(effSire, sPed);
+  const dTree = buildTree15(effDam, dPed);
+  const sKeys = sTree.map((o) => canonicalAncKey(o, g));
+  const dKeys = dTree.map((o) => canonicalAncKey(o, g));
+
+  const pairs = [];
+  for (let si = 1; si <= 15; si++) {
+    if (!sKeys[si]) continue;
+    const sd = nodeDepth(si);
+    for (let di = 1; di <= 15; di++) {
+      if (!dKeys[di]) continue;
+      const dd = nodeDepth(di);
+      pairs.push({ si, di, sd, dd, sum: sd + dd });
+    }
+  }
+  pairs.sort((a, b) => a.sum - b.sum || a.si - b.si || a.di - b.di);
+
+  const masked = new Set();
+  const maskSubtreePair = (si, di) => {
+    const pk = (si << 5) | di;
+    if (masked.has(pk)) return;
+    masked.add(pk);
+    if (si * 2 <= 15 && di * 2 <= 15) {
+      maskSubtreePair(si * 2, di * 2);
+      maskSubtreePair(si * 2 + 1, di * 2 + 1);
+    }
+  };
+
+  const ancGroups = new Map();
+  let rawDanger = 0;
+  let hasFullSiblingInbreed = false;
+
+  for (let i = 0; i < pairs.length; i++) {
+    const { si, di, sd, dd, sum } = pairs[i];
+    if (masked.has((si << 5) | di)) continue;
+    const sk = sKeys[si], dk = dKeys[di];
+    if (sk === dk) {
+      maskSubtreePair(si, di);
+      if (!ancGroups.has(sk)) ancGroups.set(sk, { obj: sTree[si], dObj: dTree[di], sNodes: new Set(), dNodes: new Set(), pairs: [] });
+      const grp = ancGroups.get(sk);
+      grp.sNodes.add(si);
+      grp.dNodes.add(di);
+      grp.pairs.push([sd, dd]);
+      if (sum <= 5) rawDanger += 3;
+      else if (sum === 6) rawDanger += 2;
+      else rawDanger += 1;
+    } else if (sd >= 2 && sd <= 3 && dd >= 2 && dd <= 3) {
+      const sO = sTree[si], dO = dTree[di];
+      const sF = sO && sO.sireRaw, sM = sO && sO.damRaw, dF = dO && dO.sireRaw, dM = dO && dO.damRaw;
+      if (sF && sM && dF && dM && g.namesMatchAlias(sF, dF) && g.namesMatchAlias(sM, dM)) {
+        hasFullSiblingInbreed = true;
+      }
+    }
+  }
+
+  let totalPct = 0, commonSpFactors = 0, has3x4 = false, has4x3 = false, has4x4x4 = false;
+  const commonNames = [], miraclePatterns = [], ancDetails = [];
+
+  ancGroups.forEach((grp, key) => {
+    const sDepths = [...grp.sNodes].map(nodeDepth).sort((a, b) => a - b);
+    const dDepths = [...grp.dNodes].map(nodeDepth).sort((a, b) => a - b);
+    let ancPct = 0;
+    sDepths.forEach((d) => { ancPct += Math.pow(0.5, d) * 100; });
+    dDepths.forEach((d) => { ancPct += Math.pow(0.5, d) * 100; });
+    ancPct = Number(ancPct.toFixed(2));
+    totalPct += ancPct;
+    const nm = (grp.obj && (grp.obj.nameJp || grp.obj.nameEn)) || key;
+    commonNames.push(nm);
+    commonSpFactors += Math.max(countSpFactors(grp.obj), countSpFactors(grp.dObj));
+
+    const allDepths = [...sDepths, ...dDepths];
+    let pat = '';
+    if (Math.abs(ancPct - 18.75) < 0.05) {
+      if (sDepths.length === 1 && dDepths.length === 1 && sDepths[0] === 3 && dDepths[0] === 4) { pat = '3x4'; has3x4 = true; }
+      else if (sDepths.length === 1 && dDepths.length === 1 && sDepths[0] === 4 && dDepths[0] === 3) { pat = '4x3'; has4x3 = true; }
+      else if (allDepths.length === 3 && allDepths.every((d) => d === 4)) { pat = '4x4x4'; has4x4x4 = true; }
+      else pat = allDepths.join('x');
+      if (!miraclePatterns.includes(pat)) miraclePatterns.push(pat);
+    } else {
+      pat = [...sDepths, ...dDepths].join('x');
+    }
+    ancDetails.push({ key, name: nm, pct: ancPct, sDepths, dDepths, pattern: pat, isMiracle: Math.abs(ancPct - 18.75) < 0.05 });
+  });
+
+  return {
+    inbredPct: Number(totalPct.toFixed(2)),
+    rawDanger,
+    commonNames,
+    commonSpFactors,
+    has3x4,
+    has4x3,
+    has4x4x4,
+    miraclePatterns,
+    isMiracleBlood: miraclePatterns.length > 0,
+    hasFullSiblingInbreed,
+    ancDetails
+  };
+}
+
+export function evalNicks4Gen(sireSys, dPed, damGen1Sys, g, preset, ctx, simMap) {
+  if (!sireSys || !sireSys.nicksTargets) {
+    return { tier: 'NONE', label: 'なし', chainLen: 0, totalBonus: 0, hits: [false, false, false, false] };
+  }
+  const damG4Sire = typeof g.resolveDamGen4Sire === 'function' ? g.resolveDamGen4Sire(dPed) : null;
+  const targets = [
+    damGen1Sys,
+    getEffectiveSys(dPed.mf, g, simMap),
+    getEffectiveSys(dPed.g3Objs && dPed.g3Objs[6], g, simMap),
+    getEffectiveSys(damG4Sire, g, simMap)
+  ];
+  const hits = targets.map((tSys) => checkNicksMatch(sireSys, tSys, g));
+  let chainLen = 0;
+  while (chainLen < 4 && hits[chainLen]) chainLen++;
+
+  const base = Number(getBreedParam('NICKS_SINGLE_BONUS', preset, 2, ctx)) || 2;
+  let totalBonus = chainLen * base;
+  let secondaryHits = 0;
+  for (let i = chainLen; i < 4; i++) {
+    if (hits[i]) { totalBonus += 1; secondaryHits++; }
+  }
+  const tierMap = [
+    ['NONE', 'なし'],
+    ['SINGLE', 'シングル'],
+    ['DOUBLE', 'ダブル'],
+    ['TRIPLE', 'トリプル'],
+    ['FOURTH', 'フォース']
+  ];
+  let [tier, label] = tierMap[chainLen];
+  if (chainLen === 0 && secondaryHits > 0) { tier = 'SECONDARY'; label = '二次ニックス'; }
+  return { tier, label, chainLen, secondaryHits, totalBonus, hits };
+}
+
 export function calcBreedingV51(sire, dam, opts = {}, ctx = APP) {
   const g = opts.graph || buildGraphIndex(ctx);
   const effSire = mergeHorseWithMaster(sire, typeof g.lookupMasterExact === 'function' ? g.lookupMasterExact(sire) : null);
@@ -68,6 +278,7 @@ export function calcBreedingV51(sire, dam, opts = {}, ctx = APP) {
   const simTop10 = Boolean(opts.simTop10);
   const simSire3C = Boolean(opts.simTripleCrown);
   const estKijun = opts.estKijun !== undefined ? Boolean(opts.estKijun) : Boolean(getSchedParam('ESTIMATE_KIJUN_KOUBAI', false, ctx));
+  const simMap = buildSimEstablishedMap(opts.simEstablishedSires, g);
 
   const sPed = g.resolvePed3(sire);
   const dPed = g.resolvePed3(dam);
@@ -89,14 +300,14 @@ export function calcBreedingV51(sire, dam, opts = {}, ctx = APP) {
   const parentSysSet = new Set();
   const sysTypesAll = [];
   let missingGen3Slots = 0;
-  const sireGen1Sys = g.getSysOfHorse(sire);
-  const damGen1Sys = g.getSysOfHorse(dam);
-  const sffSys = g.getSysOfHorse(sPed.ff), smfSys = g.getSysOfHorse(sPed.mf);
-  const dffSys = g.getSysOfHorse(dPed.ff), dmfSys = g.getSysOfHorse(dPed.mf);
+  const sireGen1Sys = getEffectiveSys(sire, g, simMap);
+  const damGen1Sys = getEffectiveSys(dam, g, simMap);
+  const sffSys = getEffectiveSys(sPed.ff, g, simMap), smfSys = getEffectiveSys(sPed.mf, g, simMap);
+  const dffSys = getEffectiveSys(dPed.ff, g, simMap), dmfSys = getEffectiveSys(dPed.mf, g, simMap);
 
   gen3Anc8.forEach((anc) => {
-    if (!anc || (!anc.nameJp && !anc.nameEn)) { missingGen3Slots++; return; }
-    const sys = g.getSysOfHorse(anc);
+    if (!anc || anc._yearConflict || (!anc.nameJp && !anc.nameEn)) { missingGen3Slots++; return; }
+    const sys = getEffectiveSys(anc, g, simMap);
     if (sys) { parentSysSet.add(g.getParentSysName(sys)); sysTypesAll.push(sys.sysType || '無'); }
     else parentSysSet.add('UNK_' + normKey(anc.nameJp || anc.nameEn));
   });
@@ -112,57 +323,27 @@ export function calcBreedingV51(sire, dam, opts = {}, ctx = APP) {
   if (damMissingGen2 > 0) pedHints.push(`母祖輩缺 ${damMissingGen2}/4 格（活性化保守計）`);
   else if (damMissingGen3 >= 4) pedHints.push(`母4代缺 ${damMissingGen3}/8 格（不影響活性化）`);
 
-  const sireAncMap = new Map();
-  const addAnc = (map, obj, depth) => {
-    if (!obj) return;
-    const k = normKey(obj.nameJp || obj.nameEn);
-    if (!k) return;
-    if (!map.has(k)) map.set(k, { obj, depths: [] });
-    map.get(k).depths.push(depth);
-  };
-  addAnc(sireAncMap, effSire, 1); addAnc(sireAncMap, sPed.f, 2); addAnc(sireAncMap, sPed.m, 2);
-  [sPed.ff, sPed.fm, sPed.mf, sPed.mm].forEach((x) => addAnc(sireAncMap, x, 3));
-  (sPed.g3Objs || []).forEach((x) => addAnc(sireAncMap, x, 4));
-
-  const damAncMap = new Map();
-  addAnc(damAncMap, effDam, 1); addAnc(damAncMap, dPed.f, 2); addAnc(damAncMap, dPed.m, 2);
-  [dPed.ff, dPed.fm, dPed.mf, dPed.mm].forEach((x) => addAnc(damAncMap, x, 3));
-  (dPed.g3Objs || []).forEach((x) => addAnc(damAncMap, x, 4));
-
-  let inbredPct = 0, inbredDanger = 0, commonSpFactors = 0, has3x4 = false;
-  const commonNames = [];
-
-  sireAncMap.forEach((sv, k) => {
-    if (!damAncMap.has(k)) return;
-    const dv = damAncMap.get(k);
-    commonNames.push(sv.obj.nameJp || sv.obj.nameEn || k);
-    commonSpFactors += Math.max(countSpFactors(sv.obj), countSpFactors(dv.obj));
-    sv.depths.forEach((sd) => {
-      dv.depths.forEach((dd) => {
-        inbredPct += (Math.pow(0.5, sd) + Math.pow(0.5, dd)) * 100;
-        if ((sd === 3 && dd === 4) || (sd === 4 && dd === 3)) has3x4 = true;
-        if (sd + dd <= 5) inbredDanger += 3;
-        else if (sd + dd === 6) inbredDanger += 2;
-        else inbredDanger += 1;
-      });
-    });
-  });
-  inbredPct = Number(inbredPct.toFixed(2));
-  if (bloodCount >= 8) inbredDanger = Math.max(0, inbredDanger - 2);
-
+  const inb = evalInbreedingMasked(effSire, sPed, effDam, dPed, g);
+  const inbredPct = inb.inbredPct;
+  const inbredDanger = bloodCount >= 8 ? Math.max(0, inb.rawDanger - 2) : inb.rawDanger;
   const allowMiracle = Boolean(getBreedParam('ALLOW_MIRACLE_3X4', preset, false, ctx));
-  const isMiracleBlood = (Math.abs(inbredPct - 18.75) < 0.05) || (has3x4 && inbredPct >= 18.0 && inbredPct <= 19.5);
+  const isMiracleBlood = inb.isMiracleBlood;
 
-  if (commonNames.length === 0) {
+  if (inb.commonNames.length === 0) {
     const v = Number(getBreedParam('OUTCROSS_BONUS', preset, 1, ctx));
     explosion += v; breakdown.push(`完全異系0% (+${v})`);
   } else if (isMiracleBlood && allowMiracle) {
     const baseM = Number(getBreedParam('MIRACLE_BASE_BONUS', preset, 3, ctx));
-    const spAdd = commonSpFactors * Number(getBreedParam('INBRED_SP_FACTOR', preset, 3, ctx));
+    const spAdd = inb.commonSpFactors * Number(getBreedParam('INBRED_SP_FACTOR', preset, 3, ctx));
     explosion += baseM + spAdd;
-    breakdown.push(`奇跡の血量18.75% (+${baseM}${spAdd > 0 ? `, スピ+${spAdd}` : ''})`);
+    const patTxt = inb.miraclePatterns.join('/');
+    breakdown.push(`奇跡の血量${patTxt} 18.75% (+${baseM}${spAdd > 0 ? `, スピ+${spAdd}` : ''})`);
   } else {
-    warnings.push(`⚠️ 近親 ${inbredPct}%（危險度${inbredDanger}・共通:${commonNames.slice(0, 2).join('/')}）`);
+    const patHint = isMiracleBlood ? ` [✨奇跡${inb.miraclePatterns.join('/')}]` : '';
+    warnings.push(`⚠️ 近親 ${inbredPct}%${patHint}（危險度${inbredDanger}・共通:${inb.commonNames.slice(0, 2).join('/')}）`);
+  }
+  if (inb.hasFullSiblingInbreed) {
+    adviceBadges.push('🧬 全きょうだいインブリード候補');
   }
 
   const hasBlockedST = Boolean((damGen1Sys && (damGen1Sys.sysType === 'ST' || damGen1Sys.blocked)) || sysTypesAll.includes('ST'));
@@ -171,7 +352,7 @@ export function calcBreedingV51(sire, dam, opts = {}, ctx = APP) {
 
   if (!hasBlockedST && sireGen1Sys && sireGen1Sys.sysType === 'SP' && damGen1Sys && damGen1Sys.sysType === 'SP') {
     const gen2AllSP = [sffSys, smfSys, dffSys, dmfSys].every((s) => s && s.sysType === 'SP');
-    const gen3AllSP = gen2AllSP && missingGen3Slots === 0 && gen3Anc8.every((a) => { const s = g.getSysOfHorse(a); return s && s.sysType === 'SP'; });
+    const gen3AllSP = gen2AllSP && missingGen3Slots === 0 && gen3Anc8.every((a) => { const s = getEffectiveSys(a, g, simMap); return s && s.sysType === 'SP'; });
     if (gen3AllSP) { explosion += 5; breakdown.push('SP昇華Lv3 (+5)'); }
     else if (gen2AllSP) { const v = Number(getBreedParam('SP_SUBL_LV2', preset, 3, ctx)); explosion += v; breakdown.push(`SP昇華Lv2 (+${v})`); }
     else { const v = Number(getBreedParam('SP_SUBL_LV1', preset, 1, ctx)); explosion += v; breakdown.push(`SP昇華Lv1 (+${v})`); }
@@ -187,8 +368,8 @@ export function calcBreedingV51(sire, dam, opts = {}, ctx = APP) {
   const sireSideAnc = [effSire, sPed.f, sPed.ff, sPed.mf, sPed.g3Objs[0], sPed.g3Objs[2], sPed.g3Objs[4], sPed.g3Objs[6]];
   const damSideAnc = [dPed.f, dPed.ff, dPed.mf, dPed.g3Objs[0], dPed.g3Objs[2], dPed.g3Objs[4], dPed.g3Objs[6]];
   let sireEst = 0, damEst = 0;
-  sireSideAnc.forEach((a) => { if (isEstablishedAncestor(a, g)) sireEst++; });
-  damSideAnc.forEach((a) => { if (isEstablishedAncestor(a, g)) damEst++; });
+  sireSideAnc.forEach((a) => { if (isEstablishedAncestor(a, g, simMap)) sireEst++; });
+  damSideAnc.forEach((a) => { if (isEstablishedAncestor(a, g, simMap)) damEst++; });
   const vitalitySourceBonus = Math.min(8, sireEst + damEst);
   if (vitalitySourceBonus > 0) {
     explosion += vitalitySourceBonus; subparaBonus += Math.round(vitalitySourceBonus * 0.5);
@@ -197,28 +378,27 @@ export function calcBreedingV51(sire, dam, opts = {}, ctx = APP) {
 
   const damSireObj = dPed.f;
   const damSireSys = damGen1Sys;
-  if (damSireSys && (damSireSys.status.includes('確立') || damSireSys.isParent || damSireSys.isWorld)) {
-    const isGood2 = countAllFactors(damSireObj) >= 2 || (damSireObj && String(damSireObj.stallionFactorTier || '').includes('大種'));
+  if (damSireSys && (damSireSys.status.includes('確立') || damSireSys.isParent || damSireSys.isWorld || damSireSys._simulated)) {
+    const simDbl = Boolean(damSireSys._simulated && damSireSys._doubleFactor);
+    const isGood2 = simDbl || countAllFactors(damSireObj) >= 2 || (damSireObj && String(damSireObj.stallionFactorTier || '').includes('大種'));
     let dsVal = isGood2 ? 4 : Number(getBreedParam('DAMS_SIRE_GOOD', preset, 2, ctx));
     if (isGood2 && dsVal < 4) dsVal = 4;
     const worldAdd = damSireSys.isWorld ? 1 : 0;
     explosion += dsVal + worldAdd;
-    breakdown.push(`母父${isGood2 ? '◎' : '○'} (+${dsVal}${worldAdd ? '+世界1' : ''})`);
+    breakdown.push(`母父${isGood2 ? '◎' : '○'}${damSireSys._simulated ? '(模擬確立)' : ''} (+${dsVal}${worldAdd ? '+世界1' : ''})`);
   }
 
-  if (sireGen1Sys) {
-    let nicksTotal = 0;
-    const nicksMain = Number(getBreedParam('NICKS_SINGLE_BONUS', preset, 2, ctx));
-    if (checkNicksMatch(sireGen1Sys, damGen1Sys, g)) nicksTotal += nicksMain;
-    if (checkNicksMatch(sireGen1Sys, g.getSysOfHorse(dPed.mf), g)) nicksTotal += 1;
-    if (checkNicksMatch(sireGen1Sys, g.getSysOfHorse(dPed.g3Objs[6]), g)) nicksTotal += 1;
-    nicksTotal = Math.min(4, nicksTotal);
-    if (nicksTotal > 0) { explosion += nicksTotal; subparaBonus += nicksTotal; breakdown.push(`ニックス (+${nicksTotal})`); }
+  const nicksEval = evalNicks4Gen(sireGen1Sys, dPed, damGen1Sys, g, preset, ctx, simMap);
+  if (nicksEval.totalBonus > 0) {
+    explosion += nicksEval.totalBonus;
+    subparaBonus += nicksEval.totalBonus;
+    const nkLbl = nicksEval.chainLen > 0 ? `${nicksEval.label}ニックス` : 'ニックス(二次)';
+    breakdown.push(`${nkLbl} (+${nicksEval.totalBonus})`);
   }
 
-  const damLineSys = [damGen1Sys, g.getSysOfHorse(dPed.mf), g.getSysOfHorse(dPed.mm), g.getSysOfHorse(dPed.g3Objs[6])];
+  const damLineSys = [damGen1Sys, getEffectiveSys(dPed.mf, g, simMap), getEffectiveSys(dPed.mm, g, simMap), getEffectiveSys(dPed.g3Objs[6], g, simMap)];
   const damLineKeys = new Set(damLineSys.filter(Boolean).map((s) => g.getParentSysName(s)));
-  if (commonNames.length === 0 && damLineKeys.size >= 3 && bloodCount >= 7) { explosion += 3; breakdown.push('血脈完全補完 (+3)'); }
+  if (inb.commonNames.length === 0 && damLineKeys.size >= 3 && bloodCount >= 7) { explosion += 3; breakdown.push('血脈完全補完 (+3)'); }
 
   const sireRare = Boolean(sireGen1Sys && sireGen1Sys.isRare);
   const damRare = Boolean(damGen1Sys && damGen1Sys.isRare);
@@ -281,8 +461,66 @@ export function calcBreedingV51(sire, dam, opts = {}, ctx = APP) {
     missingPedCount: damMissingPed, missingDamGen2: damMissingGen2, missingDamGen3: damMissingGen3,
     missingGen3Slots,
     explosion: finalExplosion, compositeScore, effKodashi, subparaBonus, bloodCount, inbredPct, inbredDanger,
-    isMiracleBlood, hasBlockedST, hasFutureSTShift,
+    isMiracleBlood, miraclePatterns: inb.miraclePatterns, has3x4: inb.has3x4, has4x3: inb.has4x3, has4x4x4: inb.has4x4x4,
+    hasFullSiblingInbreed: inb.hasFullSiblingInbreed, inbreedDetails: inb.ancDetails,
+    nicksTier: nicksEval.tier, nicksLabel: nicksEval.label, nicksChainLen: nicksEval.chainLen, nicksBonus: nicksEval.totalBonus,
+    hasBlockedST, hasFutureSTShift,
     damSysName: damGen1Sys ? damGen1Sys.jp : '不明', damSysType: damGen1Sys ? damGen1Sys.sysType : '無',
     breakdown, adviceBadges, warnings, pedHints, coatEval, shippuHit
   };
+}
+
+export function calcBreedingWithSimDelta(sire, dam, opts = {}, ctx = APP) {
+  const baseOpts = Object.assign({}, opts, { simEstablishedSires: [] });
+  const base = calcBreedingV51(sire, dam, baseOpts, ctx);
+  const simList = Array.isArray(opts.simEstablishedSires) ? opts.simEstablishedSires.filter(Boolean) : [];
+  if (!simList.length) return { base, sim: base, deltaExplosion: 0, deltaComposite: 0 };
+  const sim = calcBreedingV51(sire, dam, opts, ctx);
+  return {
+    base, sim,
+    deltaExplosion: (base.forbidden || sim.forbidden) ? 0 : (sim.explosion - base.explosion),
+    deltaComposite: Number((sim.compositeScore - base.compositeScore).toFixed(1))
+  };
+}
+
+export function evaluateArmySires(sires = [], dams = [], opts = {}, ctx = APP) {
+  const g = opts.graph || buildGraphIndex(ctx);
+  const highExpThreshold = Number(opts.highExpThreshold || 18);
+  const avoidST = opts.avoidST !== false;
+  const activeDams = (dams || []).filter(Boolean);
+  if (!activeDams.length || !Array.isArray(sires) || !sires.length) return [];
+
+  // 預熱母馬血統快取，避免內層重複展開
+  activeDams.forEach((d) => { g.resolvePed3(d); g.getSysOfHorse(d); });
+
+  const results = sires.map((sire) => {
+    let validCount = 0, highExpCount = 0, outcrossCount = 0, nicksHits = 0, miracleHits = 0, expSum = 0;
+    const matches = [];
+    for (let i = 0; i < activeDams.length; i++) {
+      const dam = activeDams[i];
+      const res = calcBreedingV51(sire, dam, Object.assign({}, opts, { graph: g }), ctx);
+      if (res.forbidden) continue;
+      if (avoidST && res.hasBlockedST) continue;
+      validCount++;
+      expSum += res.explosion;
+      if (res.explosion >= highExpThreshold) highExpCount++;
+      if (res.inbredPct === 0) outcrossCount++;
+      if (res.nicksBonus > 0) nicksHits++;
+      if (res.isMiracleBlood) miracleHits++;
+      matches.push({ dam, res });
+    }
+    matches.sort((a, b) => b.res.explosion - a.res.explosion || b.res.compositeScore - a.res.compositeScore);
+    const total = activeDams.length;
+    const avgExplosion = validCount > 0 ? Number((expSum / validCount).toFixed(1)) : 0;
+    const fitRatePct = total > 0 ? Math.round((highExpCount / total) * 100) : 0;
+    const validRatePct = total > 0 ? Math.round((validCount / total) * 100) : 0;
+    const outcrossRatePct = validCount > 0 ? Math.round((outcrossCount / validCount) * 100) : 0;
+    return {
+      sire, totalDams: total, validCount, highExpCount, fitRatePct, validRatePct,
+      avgExplosion, outcrossRatePct, nicksHits, miracleHits,
+      topMatches: matches.slice(0, 5)
+    };
+  });
+
+  return results.sort((a, b) => (b.fitRatePct - a.fitRatePct) || (b.avgExplosion - a.avgExplosion) || (Number(b.sire.subOutput || 0) - Number(a.sire.subOutput || 0)));
 }

@@ -1,10 +1,6 @@
 /**
- * WP10 2026 V5.4.3 — Pure Zero-DOM Shared Capability & PS5 Octagon Radar UI Module (ui_specs.js)
- * 職責：
- * 1. renderHorseOctagonHtml(effH)：純 SVG 遊戲同款八角雷達圖（零外部套件、約 154x133px）
- *    嚴格依 PS5 WP10 2026 順時針 8 軸：12點 スピード -> 1:30 勝負根性 -> 3點 パワー -> 4:30 健康 -> 6點 賢さ -> 7:30 精神力 -> 9點 柔軟性 -> 10:30 瞬発力
- * 2. renderHorseSpecsBarHtml(effH, opts)：全站統一規格條＋特性全文（含 [固] 標示與耐力推估誠實註記）
- * 3. renderHorseCapabilityBlockHtml(effH, opts)：左圖右文並排統一封裝，供 4 頁單行呼叫（手機自動折行）
+ * WP10 2026 V5.5-A — Pure Zero-DOM Shared Capability & PS5 Octagon Radar UI Module (ui_specs.js)
+ * V5.5-A 升級：瞬/持/消規格條補印總分 (計N) 並依 ≥22/≥18 高亮；異常競退/繁退年亮紅標 ⚠️異常告警
  */
 
 import { escHtml } from './engine_dict.js';
@@ -12,6 +8,7 @@ import {
   cleanPlaceholder, cleanHexGrade, parseMasterS7,
   normalizeTemper, normalizeRunningStyle
 } from './engine_params.js';
+import { isRetireRaceYearValid, isRetireBreedYearValid } from './engine_filter_sort.js';
 
 export const OCTAGON_AXES = [
   { key: 'sp', label: 'スピード', short: 'SP', deg: -90 },
@@ -151,7 +148,11 @@ export function renderHorseSpecsBarHtml(effH, opts = {}) {
     pills.push(`<span class="spec-chip">~${maxD}m</span>`);
   }
   const shun = Number(h.shun) || 0, ji = Number(h.ji) || 0, sho = Number(h.sho) || 0;
-  if (shun > 0 || ji > 0 || sho > 0) pills.push(`<span class="spec-chip">瞬${shun}/持${ji}/消${sho}</span>`);
+  const fit3 = shun + ji + sho;
+  if (fit3 > 0) {
+    const fitCls = fit3 >= 22 ? 'badge b-ace' : (fit3 >= 18 ? 'badge b-sp' : 'spec-chip');
+    pills.push(`<span class="${fitCls}">瞬${shun}/持${ji}/消${sho} (計${fit3})</span>`);
+  }
 
   const growth = cleanPlaceholder(h.growth), gp = cleanPlaceholder(h.growthPower);
   if (growth) pills.push(`<span class="spec-chip">成長:${escHtml(growth)}${gp ? `(${escHtml(gp)})` : ''}</span>`);
@@ -168,8 +169,17 @@ export function renderHorseSpecsBarHtml(effH, opts = {}) {
   if (drama && drama !== '無') pills.push(`<span class="badge b-warn">ドラマ:${escHtml(drama)}</span>`);
   const uma = cleanPlaceholder(h.umaSona);
   if (uma) pills.push(`<span class="badge b-purple">ウマソナ:${escHtml(uma)}</span>`);
-  if (Number(h.retireRaceYear) > 0) pills.push(`<span class="spec-chip">競退:${Number(h.retireRaceYear)}</span>`);
-  if (Number(h.retireBreedYear) > 0) pills.push(`<span class="spec-chip">繁退:${Number(h.retireBreedYear)}</span>`);
+
+  const by = Number(h.birthYear) || 0;
+  const rr = Number(h.retireRaceYear) || 0, rb = Number(h.retireBreedYear) || 0;
+  if (rr > 0) {
+    if (by > 1800 && !isRetireRaceYearValid(by, rr)) pills.push(`<span class="badge b-danger" title="生年${by}與競退${rr}歲差異常">⚠️競退異常:${rr}</span>`);
+    else pills.push(`<span class="spec-chip">競退:${rr}</span>`);
+  }
+  if (rb > 0) {
+    if (by > 1800 && !isRetireBreedYearValid(by, rb, h.sex || '牝', rr)) pills.push(`<span class="badge b-danger" title="生年${by}與繁退${rb}歲差異常">⚠️繁退異常:${rb}</span>`);
+    else pills.push(`<span class="spec-chip">繁退:${rb}</span>`);
+  }
 
   const trait = cleanPlaceholder(h.uniqueTrait);
   const traitHtml = trait

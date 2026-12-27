@@ -255,6 +255,10 @@ function dispatchApiAction_(action, payload) {
       return apiUpdateHorseRegion_(payload.nameJp, payload.birthYear, payload.region);
     case 'batchUpdateRegion':
       return apiBatchUpdateRegion_(payload.items, payload.region);
+    case 'batchDeleteRanchHorses':
+      return apiBatchDeleteRanchHorses_(payload.items, payload.alsoDeleteActive);
+    case 'batchSetHorseMark':
+      return apiBatchSetHorseMark_(payload.items, payload.mark, payload.syncToActive);
     case 'renameHorseCascade':
       return apiRenameHorseCascade_(payload);
     case 'saveSystems':

@@ -22,6 +22,7 @@ import { runV540Tests } from './golden_v540.mjs';
 import { runV541Tests } from './golden_v541.mjs';
 import { runV542Tests } from './golden_v542.mjs';
 import { runV543Tests } from './golden_v543.mjs';
+import { runV550Tests } from './golden_v550.mjs';
 
 const MOCK_CTX = {
   preset: 'presetA',
@@ -639,5 +640,6 @@ runV540Tests(test, MOCK_CTX);
 runV541Tests(test, MOCK_CTX);
 runV542Tests(test, MOCK_CTX);
 runV543Tests(test, MOCK_CTX);
+runV550Tests(test, MOCK_CTX);
 
 console.log(`\nALL ${passed} GOLDEN TESTS PASSED! (WP10 2026 V5.4.3)`);
