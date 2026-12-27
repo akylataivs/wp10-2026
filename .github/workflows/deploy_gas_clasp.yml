@@ -1,4 +1,4 @@
-name: WP10 V5.4.0 Auto-Deploy GAS (clasp) & Sync Drive Mirror
+name: WP10 V5.4.1 Auto-Deploy GAS (clasp) & Sync Drive Mirror
 
 on:
   push:
@@ -25,7 +25,7 @@ jobs:
             assert os.path.getsize(p) <= 35 * 1024, f"{p} exceeds 35KB"
             assert not any(ord(c) > 0xFFFF for c in txt), f"Raw 4-byte emoji in {p}"
             assert not pii.search(txt), f"Hardcoded PII in {p}"
-          print("GAS PRE-DEPLOY QA PASSED (V5.4.0)!")
+          print("GAS PRE-DEPLOY QA PASSED (V5.4.1)!")
           PY
 
       - name: Install clasp v3 & Write Secrets Credentials
@@ -48,7 +48,7 @@ jobs:
         run: |
           clasp push --force
           if [ -n "$GAS_DEPLOYMENT_ID" ]; then
-            clasp deploy --deploymentId "$GAS_DEPLOYMENT_ID" --description "V5.4.0 CI ${GITHUB_SHA::8}"
+            clasp deploy --deploymentId "$GAS_DEPLOYMENT_ID" --description "V5.4.1 CI ${GITHUB_SHA::8}"
           else
             echo "WARNING: GAS_DEPLOYMENT_ID not set; pushed code only without changing /exec deployment."
           fi
@@ -91,7 +91,7 @@ jobs:
           sha = os.environ.get("GITHUB_SHA", "")[:8] or "manual"
           now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
           header = [
-            "# WP10_LIVE_CURRENT _SYNC_MANIFEST.txt (V5.4.0)",
+            "# WP10_LIVE_CURRENT _SYNC_MANIFEST.txt (V5.4.1)",
             f"# Commit: {sha} | Synced_UTC: {now_utc} | Files: {len(manifest_rows)} | Total_Bytes: {total_bytes}",
             "Drive_Filename | Repo_Path | Bytes | KB | MD5",
             "-" * 88

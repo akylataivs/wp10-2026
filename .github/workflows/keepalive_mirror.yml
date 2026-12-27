@@ -1,4 +1,4 @@
-name: WP10 V5.4.0 Monthly OAuth Keepalive & Drive Mirror Sync
+name: WP10 V5.4.1 Monthly OAuth Keepalive & Drive Mirror Sync
 
 on:
   schedule:
@@ -61,7 +61,7 @@ jobs:
           sha = os.environ.get("GITHUB_SHA", "")[:8] or "scheduled"
           now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
           header = [
-            "# WP10_LIVE_CURRENT _SYNC_MANIFEST.txt (V5.4.0)",
+            "# WP10_LIVE_CURRENT _SYNC_MANIFEST.txt (V5.4.1)",
             f"# Commit: {sha} | Synced_UTC: {now_utc} | Files: {len(manifest_rows)} | Total_Bytes: {total_bytes}",
             "Drive_Filename | Repo_Path | Bytes | KB | MD5",
             "-" * 88
