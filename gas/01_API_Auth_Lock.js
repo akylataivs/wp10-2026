@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * WP10 2026 V5.4.0 滿血永續版微後端 — 檔案 1/3：01_API_Auth_Lock.js
+ * WP10 2026 V5.4.2 滿血永續版微後端 — 檔案 1/3：01_API_Auth_Lock.js
  * 職責：
  * 1. doGet 僅保留無敏 health 存活檢測；所有資料讀寫嚴格走 doPost + Token
  * 2. ScriptProperties API 金鑰常數時間比對（程式碼零硬編碼個資）
@@ -11,7 +11,7 @@
  */
 
 const CONFIG = {
-  VERSION: 'V5.4.1 PWA-Clasp',
+  VERSION: 'V5.4.2 PWA-Clasp',
   SCHEMA_VERSION: 54,
   SHEET_RANCH: '01_我的牧場_繁殖母馬',
   SHEET_SYSTEMS: '02_動態系統確立控制表',
@@ -289,7 +289,6 @@ function getOrCreateSubFolder_(parent, name) {
 function apiSyncDriveMirror_(payload) {
   const files = Array.isArray(payload.files) ? payload.files : [];
   if (!files.length) return { ok: false, error: 'syncMirror 缺少 files 陣列' };
-  // P1-1 隔離：改用 ScriptLock 避免 34-38 秒同步卡死試算表 DocumentLock (15s)
   return withMirrorScriptLock_(function() {
     const base = getParentFolder_();
     const mirrorRoot = getOrCreateSubFolder_(base, CONFIG.MIRROR_FOLDER_NAME);
@@ -455,7 +454,6 @@ function loadMasterArrayServer_() {
       arr = JSON.parse(Utilities.ungzip(Utilities.newBlob(bytes, 'application/x-gzip')).getDataAsString('UTF-8'));
     }
   }
-  // P0-5 零污染契約：排除僅 8 欄之外部祖先 X{n}，避免 03 一鍵修補誤配回寫 01 牧場表
   return Array.isArray(arr) ? arr.filter(function(h) { return !isExternalAncestorRecord_(h); }) : [];
 }
 
@@ -605,4 +603,26 @@ function apiPurgeDiscardedFoals_(birthYear) {
     toDel.forEach(function(rIdx) { sh.deleteRow(rIdx); });
     return { ok: true, removed: toDel.length, digests: getHotDigests_(ss), foals: readFoalsSheet_(ss) };
   });
+}
+
+function apiSaveCustomCsv_(filename, csvString) {
+  const safeName = String(filename || 'WP10_Export.csv').replace(/[\\/:*?"<>|]/g, '_');
+  const folder = getParentFolder_(), it = folder.getFilesByName(safeName);
+  const file = it.hasNext() ? it.next().setContent(csvString) : folder.createFile(safeName, csvString, MimeType.CSV);
+  return { ok: true, name: file.getName(), url: file.getUrl() };
+}
+
+function repairWP10SACsv() {
+  const allHorses = loadMasterArrayServer_();
+  if (!allHorses.length) throw new Error('Drive 找不到主庫檔');
+  const esc = function(v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; };
+  const sa = allHorses.filter(function(h) { return h.tier === 'S' || h.tier === 'A'; });
+  const rows = [['ID', '剛性分級', '日文馬名', '英文馬名', '生年', '性別', '毛色', '仔出', '瞬', '持', '消', '因子', '父馬名', '母馬名'].join(',')];
+  sa.forEach(function(h) {
+    rows.push([h.id || '', h.tier || '', esc(h.nameJp), esc(h.nameEn), h.birthYear || '', h.sex || '', esc(h.coat), h.subOutput || 0, h.shun || 0, h.ji || 0, h.sho || 0, esc(Array.isArray(h.factors) ? h.factors.join(' ') : ''), esc(h.sireRaw), esc(h.damRaw)].join(','));
+  });
+  apiSaveCustomCsv_(CONFIG.SA_CSV_NAME, '\uFEFF' + rows.join('\n'));
+  const msg = '\u2705 V5.4.2 S+A CSV 重建完成！共 ' + sa.length + ' 筆。';
+  try { SpreadsheetApp.getUi().alert(msg); } catch (ignore) {}
+  return { ok: true, msg: msg };
 }

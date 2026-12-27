@@ -1,6 +1,7 @@
 /**
- * WP10 2026 V5.3 微後端 — 檔案 2/3：02_Sheets_IO.js
- * 職責：01~09 全分頁讀寫、千分位防截斷、單列原子 Upsert/Delete、退役保留原備註與主力標籤、09 轉入 01、02 新增系統
+ * WP10 2026 V5.4.2 微後端 — 檔案 2/3：02_Sheets_IO.js
+ * 職責：01~09 全分頁讀寫、千分位防截斷、單列原子 Upsert(接 03 檔防撞與跨表改名聯動)/Delete、退役保留原備註與主力標籤、09 轉入 01、02 新增系統
+ * 備註：COAT_ABBREV_GAS_ 與 normalizeCoatName_ 已依 P0-4 搬移至 03_Sync_Repair_Menu.js（同專案全域共用，鎖定本檔 <= 34.5 KB）
  */
 
 function parseCleanInt_(v, defVal) {
@@ -15,22 +16,6 @@ function parseCleanFloat_(v, defVal) {
   const s = String(v === null || v === undefined ? '' : v).replace(/[,\s]/g, '').trim();
   const n = parseFloat(s);
   return isNaN(n) ? (defVal || 0) : n;
-}
-
-const COAT_ABBREV_GAS_ = {
-  '尾栗': '尾花栗毛', '尾花栗': '尾花栗毛', '尾栃': '尾花栃栗毛', '尾栃栗': '尾花栃栗毛', '尾花栃栗': '尾花栃栗毛',
-  '黒鹿': '黒鹿毛', '青鹿': '青鹿毛', '栃栗': '栃栗毛', '白': '白毛', '芦': '芦毛', '青': '青毛', '鹿': '鹿毛', '栗': '栗毛'
-};
-
-function normalizeCoatName_(rawCoat, horseName) {
-  const nk = normKey_(horseName || '');
-  if (nk === 'サッカーボーイ' || nk === 'soccerboy') return '尾花栃栗毛';
-  const raw = String(rawCoat || '').trim();
-  if (!raw) return '';
-  const toks = raw.split(/[｜|,，/\s]+/).map(function(x) { return x.trim(); }).filter(function(t) { return t && t.indexOf('派手') < 0; });
-  const base = toks[0] || '';
-  if (!base) return '';
-  return COAT_ABBREV_GAS_[base] || base;
 }
 
 function ranchObjToRow_(h) {
@@ -99,7 +84,7 @@ function activeObjToRow_(h) {
     h.nameJp || '', parseCleanInt_(h.birthYear, 1972), parseCleanInt_(h.age, 3), h.sex || '牡', h.sireRaw || '', h.origin || 'JP',
     h.speedGrade || 'A', h.shunpatsu || 'B', h.konjo || 'B', h.power || 'B', h.junan || 'B', h.seishin || 'B+', h.kashikosa || 'B', h.kenko || 'A',
     h.turf || '◎', h.dirt || '×', parseCleanInt_(h.shun, 0), parseCleanInt_(h.ji, 0), parseCleanInt_(h.sho, 0),
-    parseCleanInt_(h.minDist, 1600), parseCleanInt_(h.maxDist, 2400), h.growth || '早め',
+    parseCleanInt_(h.minDist, 1600) || 1600, parseCleanInt_(h.maxDist, 2400) || 2400, h.growth || '早め',
     h.role || '\uD83D\uDC51主力王牌', h.density || '一般', Boolean(h.debut2yoApproved), h.debut2yoWeek || '',
     Boolean(h.locked), h.templateId || '', h.uniqueTrait || '', parseCleanFloat_(h.g1Wins, 0),
     JSON.stringify(compactSched), cleanMojibakeText_(h.note || '')
@@ -335,11 +320,7 @@ function apiUpsertRanchHorse_(horse, originalKey) {
     const searchName = (originalKey && originalKey.nameJp) ? originalKey.nameJp : horse.nameJp;
     const searchYear = (originalKey && originalKey.birthYear) ? originalKey.birthYear : horse.birthYear;
     const rowIdx = findRowByNameYear_(sh, searchName, searchYear);
-    const rowData = ranchObjToRow_(horse);
-    if (rowIdx >= 2) sh.getRange(rowIdx, 1, 1, RANCH_HEADERS_V51.length).setValues([rowData]);
-    else sh.getRange(sh.getLastRow() + 1, 1, 1, RANCH_HEADERS_V51.length).setValues([rowData]);
-    const rev = bumpRevisionToken_(ss, CONFIG.PROP_REV_RANCH, CONFIG.SHEET_RANCH);
-    return { ok: true, mode: rowIdx >= 2 ? 'update' : 'insert', rev: rev, digests: getHotDigests_(ss), ranch: readRanchSheet_(ss) };
+    return runRanchRenameCascadeHookUnlocked_(ss, sh, horse, originalKey, rowIdx);
   });
 }
 
@@ -429,9 +410,9 @@ function apiUpsertActiveHorse_(horse, originalKey, syncToRanch) {
             const rk = k === 'speedGrade' ? 'spGrade' : k;
             if (horse[k]) target[rk] = horse[k];
           });
-          if (Number(horse.shun) > 0) target.shun = Number(horse.shun);
-          if (Number(horse.ji) > 0) target.ji = Number(horse.ji);
-          if (Number(horse.sho) > 0) target.sho = Number(horse.sho);
+          if (Number(horse.shun) >= 0) target.shun = Number(horse.shun);
+          if (Number(horse.ji) >= 0) target.ji = Number(horse.ji);
+          if (Number(horse.sho) >= 0) target.sho = Number(horse.sho);
           if (Number(horse.minDist) > 0) target.minDist = Number(horse.minDist);
           if (Number(horse.maxDist) > 0) target.maxDist = Number(horse.maxDist);
           if (horse.origin) target.region = horse.origin;
@@ -564,7 +545,6 @@ function apiRetireActiveHorse_(h) {
     const sh01 = ss.getSheetByName(CONFIG.SHEET_RANCH);
     const rIdx = findRowByNameYear_(sh01, h.nameJp, h.birthYear);
     const base = readRanchSheet_(ss).find(function(r) { return normKey_(r.nameJp) === normKey_(h.nameJp) && Number(r.birthYear) === Number(h.birthYear); }) || {};
-    // P0-4 修正：保留原 01 表備註（含 [主力] 標籤與 [幼名:...]），追加退役紀錄絕不覆蓋清空！
     const retireTag = '\uD83C\uDF93現役轉入・G1:' + (h.g1Wins || 0) + '勝';
     const prevNote = String(base.note || '').trim();
     const actNote = String(h.note || '').trim();

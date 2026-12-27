@@ -1,13 +1,10 @@
 /**
- * WP10 2026 V5.3 — 分頁 3：🧬 實機校準選妃引擎
- * V5.3 升級：
- * 1. 卡片直接露出 SP（魔改79金亮）、サ計、芝ダ、遺傳因子與 [固] 固有特性，同時支援「Edit流」與「不修改流」
- * 2. 主庫來源支援複選（純繁殖 / 日本競賽 / 外國競賽 / 超級馬SH），自動排除外部祖先；單選純繁殖自動放寬生年自 1955 起
- * 3. 主庫新增 SP ≥、區域、因子快篩、⭐含[固]、隱藏已在籍/待買 與 ⚡速度SP 排序，防重複買馬
- * 4. 牧場池標示 🏇現役 / 🍼幼駒；買入連動全域 APP.editFlowMode（原味流完整帶入主庫原 SP/七角）
+ * WP10 2026 V5.4.2 — 分頁 3：🧬 實機校準選妃引擎
+ * V5.4.2 升級：雙因子快篩改採 countAbilityFactors() 排除 SP/ST 系統前綴；買入/待買自動轉正気性與脚質
  */
 
 import { APP, gasCall, toast } from './api.js';
+import { countAbilityFactors, normalizeTemper, normalizeRunningStyle } from './engine_params.js';
 import {
   escHtml, normKey, ALL_10_COATS, getSchedParam, getOutcrossSiresList, getRareCoatCatalog, normalizeCoatName,
   parseCoatInfo, renderCoatBadgesHtml, compareGojuon, classifyMasterSource,
@@ -22,7 +19,7 @@ const ST = {
   sireSearch: '',
   includeArchivedSires: false,
   pool: 'ranch_active',
-  sources: new Set(), // 空集合=全部來源；非空=組內OR ('BROOD','JP_RACE','OVERSEAS_RACE','SH')
+  sources: new Set(),
   timeFilter: 'ALL',
   regionFilter: 'ALL',
   sysFilter: 'NO_ST',
@@ -139,9 +136,8 @@ function getDams(bannedSet, ranchStatusMap) {
   if (ST.onlyUniqueTrait) list = list.filter((h) => String(h.uniqueTrait || '').includes('[固]'));
   if (ST.factorFilter !== 'ALL') {
     list = list.filter((h) => {
-      const ft = getHorseFactorText(h);
-      if (ST.factorFilter === 'DOUBLE') return ft.split(/[\s,，]+/).filter(Boolean).length >= 2;
-      return ft.includes(ST.factorFilter);
+      if (ST.factorFilter === 'DOUBLE') return countAbilityFactors(h) >= 2;
+      return getHorseFactorText(h).includes(ST.factorFilter);
     });
   }
   if (ST.coatFilter !== 'ALL' || ST.exactCoat !== 'ALL') {
@@ -282,7 +278,6 @@ function renderBreedBody(pane) {
   pane.querySelector('#brPool').value = ST.pool;
   pane.querySelector('#brSort').value = ST.sortBy;
 
-  // 主庫複選來源＋時間軸＋能力門檻
   const mCtrl = pane.querySelector('#brMasterCtrls');
   if (ST.pool === 'master') {
     const srcBtns = [['BROOD','🔒純繁殖(不可練高)'],['JP_RACE','🏇日本競賽'],['OVERSEAS_RACE','🌍外國競賽'],['SH','⚡超級馬SH']];
@@ -481,9 +476,9 @@ function renderBreedBody(pane) {
       ranchStatus: status, editLocation: !APP.editFlowMode ? '史實無改' : (src.isBroodmareOnly ? '繁殖牝馬Edit' : '競走馬Edit'),
       region: src.region || inferRegionFromCountry(dam.birthCountry || dam.country),
       turf: dam.turf || '', dirt: dam.dirt || '', growth: dam.growth || '',
-      temper: dam.temper || '', runningStyle: dam.runningStyle || '',
+      temper: normalizeTemper(dam.temper || ''), runningStyle: normalizeRunningStyle(dam.runningStyle || ''),
       uniqueTrait: dam.uniqueTrait || '', coat: normalizeCoatName(dam.coat, dam),
-      note: isDirectBuy ? 'V5.3選妃直接買入' : 'V5.3選妃加入待買'
+      note: isDirectBuy ? 'V5.4.2選妃直接買入' : 'V5.4.2選妃加入待買'
     }, hexPatch);
     try {
       const r = await gasCall('upsertRanchHorse', { horse: payload });
@@ -505,7 +500,5 @@ export function renderRanch() {
 }
 
 APP.onChange((reason) => {
-  if (['all', 'bootstrap', 'master', 'ranch', 'systems', 'preset', 'time', 'lang', 'editMode', 'tab:ranch'].includes(reason) && APP.activeTab === 'ranch') {
-    renderRanch();
-  }
+  if (['all', 'bootstrap', 'master', 'ranch', 'systems', 'preset', 'time', 'lang', 'editMode', 'tab:ranch'].includes(reason) && APP.activeTab === 'ranch') renderRanch();
 });

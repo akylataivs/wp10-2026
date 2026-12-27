@@ -1,5 +1,5 @@
 /**
- * WP10 2026 V5.4.0 PWA — API Client, IndexedDB, Magic Bytes Gzip Guard,
+ * WP10 2026 V5.4.2 PWA — API Client, IndexedDB, Magic Bytes Gzip Guard,
  * 外部祖先零污染三路徑自動分流、P0-7 .gz 異動背景自動偵測更新、全域 Edit流/不修改流開關、History API 返回防跳離與馬名 TTS
  */
 
@@ -17,7 +17,7 @@ const LANG_ORDER = ['ps5', 'bilingual', 'jp'];
 const LANG_LABELS = { ps5: '🌐 實機', bilingual: '🔤 雙語', jp: '日文' };
 
 export const APP = {
-  version: 'V5.4.1 PWA',
+  version: 'V5.4.2 PWA',
   schemaVersion: 54,
   gameYear: Number(lsGet('wp10_v5_year', '1972')),
   editWindow: lsGet('wp10_v5_win', ''),
@@ -486,6 +486,10 @@ export async function syncHotSmart(silent = false) {
     if (Array.isArray(hot.systems)) APP.systems = hot.systems;
     if (Array.isArray(hot.activeHorses) && !APP.scheduleDirty) APP.activeHorses = hot.activeHorses;
     if (Array.isArray(hot.foals)) APP.foals = hot.foals;
+    if (hot.revisions) {
+      if (hot.revisions.ranch) APP.revisions.ranch = hot.revisions.ranch;
+      if (hot.revisions.active && !APP.scheduleDirty) APP.revisions.active = hot.revisions.active;
+    }
     if (hot.digests) APP.hotDigests = Object.assign({}, APP.hotDigests, hot.digests);
     const snap = await idbGet('sheets_snapshot');
     if (snap) {
@@ -658,7 +662,14 @@ function initShell() {
   document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
   document.getElementById('btnSyncNow')?.addEventListener('click', () => bootstrapAll(false));
   document.getElementById('btnSyncActiveTop')?.addEventListener('click', async () => {
-    try { toast(`🔄 依 ${APP.gameYear} 年同步 01 → 05...`); const r = await gasCall('syncActiveByYear', { gameYear: APP.gameYear }); if (r.activeHorses) APP.activeHorses = r.activeHorses; APP.emit('active'); toast(r.msg || '✅ 同步完成'); } catch (e) { toast('❌ ' + e.message); }
+    if (APP.scheduleDirty && !confirm('排程頁尚有未存草稿，同步現役將覆蓋目前未存排程，確定繼續？')) return;
+    try {
+      toast(`🔄 依 ${APP.gameYear} 年同步 01 → 05...`);
+      const r = await gasCall('syncActiveByYear', { gameYear: APP.gameYear });
+      if (r.activeHorses) { APP.activeHorses = r.activeHorses; APP.scheduleDirty = false; }
+      APP.emit('active');
+      toast(r.msg || '✅ 同步完成');
+    } catch (e) { toast('❌ ' + e.message); }
   });
 
   const modal = document.getElementById('connModal');

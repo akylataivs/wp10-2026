@@ -1,17 +1,22 @@
 /**
- * WP10 2026 V5.3 — 排程雙 Modal：
+ * WP10 2026 V5.4.2 — 排程雙 Modal：
  * 1. openBrickScheduleModal(idx)：積木排程與同週換場 + 一鍵確認鎖定
- * 2. openActiveHorseModal(horse, idx)：現役馬完整 8 格六角編輯 + ⚡魔改79全S+ + 🗑️刪除現役馬
+ * 2. openActiveHorseModal(horse, idx)：現役馬完整 8 格六角與下拉參數化 + 既有馬名/生年唯讀防斷鍊 + 精準保留 0 值
  */
 
 import { APP, gasCall, toast, openModalWithHistory, closeTopModal } from './api.js';
+import {
+  GRADES, SP_LIST, FIT_LIST, GROWTHS, SHUN_JI_SHO_LIST, DIST_LIST,
+  ACTIVE_ROLE_LIST, ACTIVE_DENSITY_LIST, REGION_LIST
+} from './engine_params.js';
 import { escHtml, invalidateGraph } from './engine_graph.js';
 import { buildTripleCrownGroups, isHorseEligibleForRace, hasWeekConflict, calcHorseScheduleStats } from './engine_schedule.js';
 
-const GRADES = ['S+', 'S', 'A+', 'A', 'B+', 'B', 'C+', 'C', 'D+', 'D', 'E+', 'E', 'F+', 'F', 'G+', 'G'];
-const SP_LIST = ['79', '78', '75', '70', '65', ...GRADES];
-const GROWTHS = ['早熟', '早め', '普通', '遅め', '晩成', '覚醒', '早熟鍋底', '早め鍋底', '普通鍋底', '遅め鍋底', '晩成鍋底', '覚醒鍋底'];
-const ROLES = ['👑主力王牌', '🔥魔改異質種馬', '💎魔改史實母馬', '🛡️次等支線', '💰賺錢提款', '🌱育成養生', '🎓已退役'];
+function keepZeroInt(v, defVal) {
+  if (v === '' || v === null || v === undefined) return defVal;
+  const n = Number(v);
+  return isNaN(n) ? defVal : n;
+}
 
 export function openBrickScheduleModal(idx, onUpdated) {
   const horse = APP.activeHorses[idx];
@@ -212,11 +217,12 @@ export function openActiveHorseModal(horseObj = null, idx = -1) {
     locked: false, templateId: '', uniqueTrait: '', g1Wins: 0, schedule: [], note: ''
   };
   const opt = (arr, v) => {
-    const sv = String(v || '');
-    const full = (sv && !arr.includes(sv)) ? [sv, ...arr] : arr;
-    return full.map((x) => `<option value="${escHtml(x)}" ${sv===x?'selected':''}>${x}</option>`).join('');
+    const sv = (v === null || v === undefined) ? '' : String(v);
+    const full = (sv !== '' && !arr.includes(sv)) ? [sv, ...arr] : arr;
+    return full.map((x) => `<option value="${escHtml(x)}" ${sv===x?'selected':''}>${escHtml(x)}</option>`).join('');
   };
   const body = document.getElementById('editModalBody');
+  const roAttr = !isNew ? 'readonly style="opacity:0.75;cursor:not-allowed"' : '';
 
   body.innerHTML = `
     <div class="card-hd">
@@ -226,15 +232,16 @@ export function openActiveHorseModal(horseObj = null, idx = -1) {
         <button class="btn sm" id="amClose">✕</button>
       </div>
     </div>
+    ${!isNew ? '<div class="muted" style="font-size:11px;margin-bottom:6px">🔒 改名或修正生年請由 01 牧場編輯或命名助手執行，自動聯動三表與後代（此處鎖定防 01/05 斷鍊）。</div>' : ''}
     <div class="grid-4">
-      <div class="field"><label>馬名 *</label><input type="text" id="amName" value="${escHtml(h.nameJp)}"></div>
-      <div class="field"><label>生年</label><input type="number" id="amYr" value="${h.birthYear}"></div>
+      <div class="field"><label>馬名 *</label><input type="text" id="amName" value="${escHtml(h.nameJp)}" ${roAttr}></div>
+      <div class="field"><label>生年</label><input type="number" id="amYr" value="${h.birthYear}" ${roAttr}></div>
       <div class="field"><label>年齡</label><input type="number" id="amAge" value="${h.age}"></div>
       <div class="field"><label>性別</label><select id="amSex">${opt(['牡','牝'], h.sex)}</select></div>
       <div class="field"><label>父馬名</label><input type="text" id="amSire" value="${escHtml(h.sireRaw||'')}"></div>
-      <div class="field"><label>定位</label><select id="amRole">${opt(ROLES, h.role)}</select></div>
-      <div class="field"><label>廄舍國別 (JP/US/EU)</label><select id="amOrig">${opt(['JP','US','EU'], h.origin)}</select></div>
-      <div class="field"><label>出賽密度</label><select id="amDens">${opt(['最密集','一般','寬鬆'], h.density)}</select></div>
+      <div class="field"><label>定位</label><select id="amRole">${opt(ACTIVE_ROLE_LIST, h.role)}</select></div>
+      <div class="field"><label>廄舍國別 (JP/US/EU)</label><select id="amOrig">${opt(REGION_LIST, h.origin)}</select></div>
+      <div class="field"><label>出賽密度</label><select id="amDens">${opt(ACTIVE_DENSITY_LIST, h.density)}</select></div>
       <div class="field"><label>SP速度</label><select id="amSP">${opt(SP_LIST, h.speedGrade)}</select></div>
       <div class="field"><label>瞬発</label><select id="amShunp">${opt(GRADES, h.shunpatsu)}</select></div>
       <div class="field"><label>根性</label><select id="amKonjo">${opt(GRADES, h.konjo)}</select></div>
@@ -243,9 +250,9 @@ export function openActiveHorseModal(horseObj = null, idx = -1) {
       <div class="field"><label>精神</label><select id="amSeish">${opt(GRADES, h.seishin)}</select></div>
       <div class="field"><label>賢さ</label><select id="amKashi">${opt(GRADES, h.kashikosa)}</select></div>
       <div class="field"><label>健康</label><select id="amKenko">${opt(GRADES, h.kenko)}</select></div>
-      <div class="field"><label>芝 / ダ</label><div style="display:flex;gap:4px"><select id="amTurf">${opt(['◎','○','▲','△','×'], h.turf)}</select><select id="amDirt">${opt(['◎','○','▲','△','×'], h.dirt)}</select></div></div>
-      <div class="field"><label>瞬 / 持 / 消</label><div style="display:flex;gap:3px"><input type="number" id="amShun" value="${h.shun||5}"><input type="number" id="amJi" value="${h.ji||5}"><input type="number" id="amSho" value="${h.sho||4}"></div></div>
-      <div class="field"><label>最短 / 最長距離</label><div style="display:flex;gap:3px"><input type="number" id="amMinD" value="${h.minDist||1600}"><input type="number" id="amMaxD" value="${h.maxDist||2400}"></div></div>
+      <div class="field"><label>芝 / ダ</label><div style="display:flex;gap:4px"><select id="amTurf">${opt(FIT_LIST, h.turf)}</select><select id="amDirt">${opt(FIT_LIST, h.dirt)}</select></div></div>
+      <div class="field"><label>瞬 / 持 / 消</label><div style="display:flex;gap:3px"><select id="amShun">${opt(SHUN_JI_SHO_LIST, h.shun ?? 5)}</select><select id="amJi">${opt(SHUN_JI_SHO_LIST, h.ji ?? 5)}</select><select id="amSho">${opt(SHUN_JI_SHO_LIST, h.sho ?? 4)}</select></div></div>
+      <div class="field"><label>最短 / 最長距離</label><div style="display:flex;gap:3px"><select id="amMinD">${opt(DIST_LIST, h.minDist || 1600)}</select><select id="amMaxD">${opt(DIST_LIST, h.maxDist || 2400)}</select></div></div>
       <div class="field"><label>成長型（含鍋底）</label><select id="amGrow">${opt(GROWTHS, h.growth)}</select></div>
       <div class="field"><label>已贏 G1 數</label><input type="number" step="0.5" id="amG1" value="${h.g1Wins||0}"></div>
       <div class="field"><label>套用 07 範本</label><select id="amTpl"><option value="">自動</option>${APP.ps5Templates.map((t)=>`<option value="${escHtml(t.id)}" ${h.templateId===t.id?'selected':''}>${escHtml(t.id)}-${escHtml(t.name)}</option>`).join('')}</select></div>
@@ -277,7 +284,8 @@ export function openActiveHorseModal(horseObj = null, idx = -1) {
     const nm = body.querySelector('#amName').value.trim();
     if (!nm) return toast('請輸入馬名');
     const updated = Object.assign({}, h, {
-      nameJp: nm, birthYear: Number(body.querySelector('#amYr').value) || (APP.gameYear - 3),
+      nameJp: isNew ? nm : h.nameJp,
+      birthYear: isNew ? (Number(body.querySelector('#amYr').value) || (APP.gameYear - 3)) : h.birthYear,
       age: Number(body.querySelector('#amAge').value) || 3, sex: body.querySelector('#amSex').value,
       sireRaw: body.querySelector('#amSire').value.trim(), role: body.querySelector('#amRole').value,
       origin: body.querySelector('#amOrig').value, density: body.querySelector('#amDens').value,
@@ -286,9 +294,11 @@ export function openActiveHorseModal(horseObj = null, idx = -1) {
       junan: body.querySelector('#amJunan').value, seishin: body.querySelector('#amSeish').value,
       kashikosa: body.querySelector('#amKashi').value, kenko: body.querySelector('#amKenko').value,
       turf: body.querySelector('#amTurf').value, dirt: body.querySelector('#amDirt').value,
-      shun: Number(body.querySelector('#amShun').value) || 5, ji: Number(body.querySelector('#amJi').value) || 5,
-      sho: Number(body.querySelector('#amSho').value) || 4,
-      minDist: Number(body.querySelector('#amMinD').value) || 1600, maxDist: Number(body.querySelector('#amMaxD').value) || 2400,
+      shun: keepZeroInt(body.querySelector('#amShun').value, 0),
+      ji: keepZeroInt(body.querySelector('#amJi').value, 0),
+      sho: keepZeroInt(body.querySelector('#amSho').value, 0),
+      minDist: keepZeroInt(body.querySelector('#amMinD').value, 1600) || 1600,
+      maxDist: keepZeroInt(body.querySelector('#amMaxD').value, 2400) || 2400,
       growth: body.querySelector('#amGrow').value, g1Wins: Number(body.querySelector('#amG1').value) || 0,
       templateId: body.querySelector('#amTpl').value, debut2yoApproved: body.querySelector('#am2yo').checked,
       debut2yoWeek: body.querySelector('#am2wk').value.trim(), uniqueTrait: body.querySelector('#amTrait').value.trim(),
@@ -301,7 +311,7 @@ export function openActiveHorseModal(horseObj = null, idx = -1) {
       if (r.activeHorses) APP.activeHorses = r.activeHorses;
       if (r.ranch) APP.ranch = r.ranch;
       invalidateGraph(); APP.emit('all');
-      toast(`✅ 已儲存 ${nm}${sync01 ? '（已同步 01 表）' : ''}`);
+      toast(`✅ 已儲存 ${updated.nameJp}${sync01 ? '（已同步 01 表）' : ''}`);
     } catch (err) { toast('❌ ' + err.message); }
   });
 
@@ -312,7 +322,7 @@ export function openActiveHorseModal(horseObj = null, idx = -1) {
       const r = await gasCall('deleteActiveHorse', { nameJp: h.nameJp, birthYear: h.birthYear, alsoDeleteRanch: false });
       if (r.activeHorses) APP.activeHorses = r.activeHorses;
       APP.emit('active');
-      toast(`🗑️ 已自 05 表移除 ${h.nameJp}`);
+      toast(`🗑️ 已刪除現役馬：${h.nameJp}`);
     } catch (err) { toast('❌ ' + err.message); }
   });
 }

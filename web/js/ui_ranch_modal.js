@@ -1,27 +1,85 @@
 /**
- * WP10 2026 V5.3 — 牧場三合一彈窗：
- * 1. openRanchModal(horse, idx)：41 欄四區編輯 + ⚡一鍵魔改 79 全S+ + P0-8「🧬帶入主庫」完整帶入原SP與7項六角
- * 2. openNamingModal(horse, opts)：2 歲入廄命名助手（アキラトキーマイ / 父ー母ー序）+ 跨表聯動改名
+ * WP10 2026 V5.4.2 — 牧場三合一彈窗：
+ * 1. openRanchModal(horse, idx)：41 欄全參數下拉化 + 3 格因子(SP/ST+雙能力+額外保留提示) + 跨表原子改名聯動
+ * 2. openNamingModal(horse, opts)：2 歲入廄命名助手 + 共用 applyCascadeRenameResult_ 防洗白鎖與防蒸發排程
  * 3. openFoalModal(foal)：09_幼駒觀察庫編輯與刪除
  */
 
 import { APP, gasCall, toast, openModalWithHistory, closeTopModal, speakHorseName } from './api.js';
 import {
-  escHtml, normKey, ALL_10_COATS, normalizeCoatName, parseCoatInfo, inferRegionFromCountry, buildGraphIndex,
+  GRADES, SP_LIST, FIT_LIST, GROWTHS, TEMPER_LIST, RUNNING_STYLE_LIST,
+  SYS_FACTOR_LIST, ABILITY_FACTOR_LIST, SHUN_JI_SHO_LIST, VITALITY_LIST,
+  DIST_LIST, SUB_OUTPUT_LIST, RANCH_STATUS_LIST, EDIT_LOCATION_LIST,
+  RIVAL_BONUS_LIST, STALLION_TIER_LIST, FACILITY_TOP10_LIST, DRAMA_FACTOR_LIST,
+  REGION_LIST, FOAL_STATUS_LIST,
+  normalizeTemper, normalizeRunningStyle, parseFactorSlots, composeFactorSlots
+} from './engine_params.js';
+import {
+  escHtml, normKey, ALL_10_COATS, normalizeCoatName, inferRegionFromCountry, buildGraphIndex,
   renderPedigreeTreeHtml, invalidateGraph, isAceHorse, toggleAceTagInNote,
   countPs5Chars, generateFoalNameSuggestions, formatHorseName, formatTemporaryFoalName, extractMasterHex7
 } from './engine_graph.js';
 
-const GRADES = ['', 'S+', 'S', 'A+', 'A', 'B+', 'B', 'C+', 'C', 'D+', 'D', 'E+', 'E', 'F+', 'F', 'G+', 'G'];
-const SP_LIST = ['', '79', '78', '77', '76', '75', '74', '73', '72', '71', '70', '68', '66', '65', '62', '60', '58', '55', '50', ...GRADES.slice(1)];
-const FIT_LIST = ['', '◎', '○', '▲', '△', '×'];
-const GROWTHS = ['', '早熟', '早め', '普通', '遅め', '晩成', '覚醒', '早熟鍋底', '早め鍋底', '普通鍋底', '遅め鍋底', '晩成鍋底', '覚醒鍋底'];
-const FACTORS = ['', 'スピ', 'スタ', 'パワ', '瞬発', '根性', '柔軟', '早熟', '晩成', '気性', '賢さ', '健康'];
-
 function optHtml(list, val) {
-  const sVal = String(val || '');
-  const full = (sVal && !list.includes(sVal)) ? [sVal, ...list] : list;
-  return full.map((x) => `<option value="${escHtml(x)}" ${sVal===x?'selected':''}>${x || '-'}</option>`).join('');
+  const sVal = (val === null || val === undefined) ? '' : String(val);
+  const full = (sVal !== '' && !list.includes(sVal)) ? [sVal, ...list] : list;
+  return full.map((x) => `<option value="${escHtml(x)}" ${sVal===x?'selected':''}>${x !== '' ? escHtml(x) : '-'}</option>`).join('');
+}
+
+/**
+ * 共用跨表改名回寫器（openRanchModal 與 openNamingModal 共用）：
+ * 1. 嚴格判真回寫 revActive（絕不以 null 洗白樂觀鎖）
+ * 2. APP.scheduleDirty === true 時採就地局部 patch（不蒸發未存排程，且子代套用同一生年防誤傷守門）
+ */
+export function applyCascadeRenameResult_(r, opts = {}, ctx = APP) {
+  if (!r || typeof r !== 'object') return false;
+  if (Array.isArray(r.ranch)) ctx.ranch = r.ranch;
+  if (Array.isArray(r.foals)) ctx.foals = r.foals;
+  if (ctx.revisions) {
+    if (r.rev) ctx.revisions.ranch = r.rev;
+    if (r.revRanch) ctx.revisions.ranch = r.revRanch;
+    if (r.revActive) ctx.revisions.active = r.revActive;
+  }
+  let touchedMulti = Boolean(Array.isArray(r.foals));
+  if (Array.isArray(r.activeHorses)) {
+    touchedMulti = true;
+    if (!ctx.scheduleDirty) {
+      ctx.activeHorses = r.activeHorses;
+    } else {
+      const oldName = String(opts.oldName || '').trim();
+      const newName = String(opts.newName || '').trim();
+      const oldY = Number(opts.oldBirthYear) || 0;
+      const newY = Number(opts.newBirthYear) || oldY;
+      const parentY = oldY || newY || 0;
+      const oldK = normKey(oldName);
+      const newK = normKey(newName);
+      const didRename = Boolean(oldK && newK && oldK !== newK);
+      const didChangeYear = Boolean(oldY > 0 && newY > 0 && oldY !== newY);
+      const curList = Array.isArray(ctx.activeHorses) ? ctx.activeHorses : [];
+      let foundSelf = false;
+      curList.forEach((a) => {
+        if (oldK && normKey(a.nameJp) === oldK && (!oldY || Number(a.birthYear) === oldY)) {
+          if (didRename) a.nameJp = newName;
+          if (didChangeYear) {
+            a.birthYear = newY;
+            a.age = Math.max(2, Number(a.age || 2) + (oldY - newY));
+          }
+          if (opts.region) a.origin = opts.region;
+          foundSelf = true;
+        }
+        if (didRename && normKey(a.sireRaw) === oldK) {
+          const childY = Number(a.birthYear) || 0;
+          if (!parentY || childY === 0 || childY > parentY) a.sireRaw = newName;
+        }
+      });
+      if (opts.promoteToActive && !foundSelf && newName) {
+        const addedSelf = r.activeHorses.find((x) => normKey(x.nameJp) === newK && (!newY || Number(x.birthYear) === newY));
+        if (addedSelf) curList.push(Object.assign({}, addedSelf));
+      }
+      ctx.activeHorses = curList;
+    }
+  }
+  return touchedMulti;
 }
 
 export function openRanchModal(horseObj = null, idx = -1) {
@@ -34,16 +92,18 @@ export function openRanchModal(horseObj = null, idx = -1) {
     ranchStatus: '在籍中', editLocation: '自家架空', hasTripleCrown: false,
     stallionFactorTier: '', femaleFamily: '', facilityTop10: '', vitality: 0, dramaFactor: '',
     spGrade: '', shunpatsu: '', konjo: '', junan: '', seishin: '', kashikosa: '', power: '', kenko: '',
-    turf: '◎', dirt: '△', minDist: 1600, maxDist: 2400, growth: '早め', temper: '普通', runningStyle: '先',
+    turf: '◎', dirt: '△', minDist: 1600, maxDist: 2400, growth: '早め', temper: '普通', runningStyle: '先行',
     region: 'JP', uniqueTrait: '', coat: ''
   };
 
-  const facArr = String(h.factorsRaw || '').trim().split(/[\s,，]+/).filter(Boolean);
+  const facSlots = parseFactorSlots(h);
+  let preservedExtraFactors = facSlots.extra.slice();
   const baseCoat = normalizeCoatName(h.coat, h);
   const aceChecked = isAceHorse(h);
 
   const sireOpts = [...new Set((APP.ranch || []).filter((x) => x.sex === '牡').map((x) => x.nameJp))];
   const damOpts = [...new Set((APP.ranch || []).filter((x) => x.sex === '牝').map((x) => x.nameJp))];
+  const famOpts = [...new Set((APP.ranch || []).map((x) => String(x.femaleFamily || '').trim()).filter(Boolean))];
 
   const body = document.getElementById('editModalBody');
   body.innerHTML = `
@@ -51,25 +111,26 @@ export function openRanchModal(horseObj = null, idx = -1) {
       <div class="card-title">${isNew ? '➕ 新增牧場馬匹 (41欄)' : '✏️ 編輯 41 欄：' + escHtml(h.nameJp)}</div>
       <div class="ctl-row" style="margin:0">
         <button class="btn sm gold" id="rmMax79" title="一鍵填入速度 79、7 項全 S+、早め鍋底">⚡ 魔改79全S+</button>
-        <button class="btn sm warn" id="rmFillMaster" title="依馬名從 2.1 萬筆主庫帶入父母/仔出/原SP與7項六角/毛色">🧬 帶入主庫</button>
+        <button class="btn sm warn" id="rmFillMaster" title="依馬名從 2.1 萬筆主庫帶入父母/仔出/距離/原SP與7項六角/毛色">🧬 帶入主庫</button>
         <button class="btn sm" id="rmClose">✕</button>
       </div>
     </div>
 
     <datalist id="dlSires">${sireOpts.map((n) => `<option value="${escHtml(n)}">`).join('')}</datalist>
     <datalist id="dlDams">${damOpts.map((n) => `<option value="${escHtml(n)}">`).join('')}</datalist>
+    <datalist id="dlFams">${famOpts.map((n) => `<option value="${escHtml(n)}">`).join('')}</datalist>
 
     <details class="acc" open>
       <summary>① 基本身分、日歐美區域、👑主力標記、毛色 (41欄) 與狀態</summary>
       <div class="grid-3" style="margin-top:7px">
-        <div class="field"><label>馬名 *</label><input type="text" id="rmName" value="${escHtml(h.nameJp)}"></div>
+        <div class="field"><label>${isNew ? '馬名 *' : '馬名 *（改名自動聯動三表與後代）'}</label><input type="text" id="rmName" value="${escHtml(h.nameJp)}"></div>
         <div class="field"><label>生年</label><input type="number" id="rmYear" value="${h.birthYear || APP.gameYear}"></div>
         <div class="field"><label>性別</label><select id="rmSex">${optHtml(['牝', '牡'], h.sex)}</select></div>
         <div class="field"><label>父馬名（自動聯結血統）</label><input type="text" id="rmSire" list="dlSires" value="${escHtml(h.sireRaw||'')}"></div>
         <div class="field"><label>母馬名（自動繼承牝系）</label><input type="text" id="rmDam" list="dlDams" value="${escHtml(h.damRaw||'')}"></div>
-        <div class="field"><label>狀態標籤</label><select id="rmStatus">${optHtml(['幼駒','現役中','在籍中','待買清單','🌟未來副系種馬','舊檔封存','已退役售出'], h.ranchStatus)}</select></div>
-        <div class="field"><label>繫養地 / 區域（連動配種與賽程）</label><select id="rmReg">${optHtml(['JP','US','EU'], h.region || 'JP')}</select></div>
-        <div class="field"><label>Edit 位置</label><select id="rmEdit">${optHtml(['自家架空','競走馬Edit','繁殖牝馬Edit','史實無改'], h.editLocation)}</select></div>
+        <div class="field"><label>狀態標籤</label><select id="rmStatus">${optHtml(RANCH_STATUS_LIST, h.ranchStatus)}</select></div>
+        <div class="field"><label>繫養地 / 區域（連動配種與賽程）</label><select id="rmReg">${optHtml(REGION_LIST, h.region || 'JP')}</select></div>
+        <div class="field"><label>Edit 位置</label><select id="rmEdit">${optHtml(EDIT_LOCATION_LIST, h.editLocation)}</select></div>
         <div class="field"><label>毛色（41欄 AO・10大史實毛色）</label><select id="rmCoatBase">${optHtml(['', ...ALL_10_COATS], baseCoat)}</select></div>
         <div class="field"><label>自家主力標記（配種/牧場金框）</label>
           <label style="display:flex;align-items:center;gap:6px;padding:5px;background:rgba(251,191,36,0.12);border:1px solid var(--gold);border-radius:7px;cursor:pointer">
@@ -81,21 +142,22 @@ export function openRanchModal(horseObj = null, idx = -1) {
     </details>
 
     <details class="acc" open>
-      <summary>② 剛性配種基因（仔出 / 瞬持消 / 雙因子 / 宿敵 / 三冠 / 10傑 / 活力 / 牝系）</summary>
+      <summary>② 剛性配種基因（仔出 / 瞬持消 / 3格因子 / 宿敵 / 三冠 / 10傑 / 活力 / 牝系）</summary>
       <div class="grid-4" style="margin-top:7px">
-        <div class="field"><label>動態推估仔出</label><input type="number" step="0.5" id="rmSub" value="${h.subOutput||0}"></div>
-        <div class="field"><label>瞬適</label><input type="number" id="rmShun" value="${h.shun||0}"></div>
-        <div class="field"><label>持適</label><input type="number" id="rmJi" value="${h.ji||0}"></div>
-        <div class="field"><label>消適</label><input type="number" id="rmSho" value="${h.sho||0}"></div>
-        <div class="field"><label>因子 1</label><select id="rmFac1">${optHtml(FACTORS, facArr[0] || '')}</select></div>
-        <div class="field"><label>因子 2</label><select id="rmFac2">${optHtml(FACTORS, facArr[1] || '')}</select></div>
-        <div class="field"><label>宿敵繁殖獎勵</label><select id="rmRival">${optHtml(['無','S+','S','A+','A','B'], h.rivalBonus || '無')}</select></div>
+        <div class="field"><label>動態推估仔出</label><select id="rmSub">${optHtml(SUB_OUTPUT_LIST, String(h.subOutput ?? 0))}</select></div>
+        <div class="field"><label>瞬適</label><select id="rmShun">${optHtml(SHUN_JI_SHO_LIST, String(h.shun ?? 0))}</select></div>
+        <div class="field"><label>持適</label><select id="rmJi">${optHtml(SHUN_JI_SHO_LIST, String(h.ji ?? 0))}</select></div>
+        <div class="field"><label>消適</label><select id="rmSho">${optHtml(SHUN_JI_SHO_LIST, String(h.sho ?? 0))}</select></div>
+        <div class="field"><label>系統因子 (SP/ST)</label><select id="rmFacSys">${optHtml(SYS_FACTOR_LIST, facSlots.sys)}</select></div>
+        <div class="field"><label>能力因子 1</label><select id="rmFac1">${optHtml(ABILITY_FACTOR_LIST, facSlots.fac1)}</select></div>
+        <div class="field"><label>能力因子 2</label><select id="rmFac2">${optHtml(ABILITY_FACTOR_LIST, facSlots.fac2)}</select></div>
+        <div class="field"><label>宿敵繁殖獎勵</label><select id="rmRival">${optHtml(RIVAL_BONUS_LIST, h.rivalBonus || '無')}</select></div>
         <div class="field"><label>評價額/種付料(萬)</label><input type="number" id="rmVal" value="${h.valuationWan||0}"></div>
-        <div class="field"><label>種牡馬因子層級</label><select id="rmSF">${optHtml(['','無','名種牡馬','大種牡馬','世界種牡馬'], h.stallionFactorTier)}</select></div>
-        <div class="field"><label>10傑 / 施設Lv</label><select id="rmTop10">${optHtml(['','Lv0','Lv1','Lv2','Lv3','10傑Lv3(+6)'], h.facilityTop10)}</select></div>
-        <div class="field"><label>所屬牝系</label><input type="text" id="rmFam" value="${escHtml(h.femaleFamily||'')}"></div>
-        <div class="field"><label>ドラマ因子</label><input type="text" id="rmDrama" value="${escHtml(h.dramaFactor||'')}" placeholder="如 有 / A"></div>
-        <div class="field"><label>母馬活力 (0~10)</label><input type="number" min="0" max="10" id="rmVit" value="${h.vitality||0}"></div>
+        <div class="field"><label>種牡馬因子層級</label><select id="rmSF">${optHtml(STALLION_TIER_LIST, h.stallionFactorTier)}</select></div>
+        <div class="field"><label>10傑 / 施設Lv</label><select id="rmTop10">${optHtml(FACILITY_TOP10_LIST, h.facilityTop10)}</select></div>
+        <div class="field"><label>所屬牝系</label><input type="text" id="rmFam" list="dlFams" value="${escHtml(h.femaleFamily||'')}"></div>
+        <div class="field"><label>ドラマ因子</label><select id="rmDrama">${optHtml(DRAMA_FACTOR_LIST, h.dramaFactor || '')}</select></div>
+        <div class="field"><label>母馬活力 (0~10)</label><select id="rmVit">${optHtml(VITALITY_LIST, String(h.vitality ?? 0))}</select></div>
         <div class="field"><label>G1產駒數</label><input type="number" id="rmG1Off" value="${h.g1Offspring||0}"></div>
         <div class="field"><label>官方三冠資格</label>
           <label style="display:flex;align-items:center;gap:6px;padding:5px;background:var(--panel-2);border-radius:7px">
@@ -103,26 +165,29 @@ export function openRanchModal(horseObj = null, idx = -1) {
           </label>
         </div>
       </div>
+      <div id="rmFacExtraHint" style="margin-top:5px;font-size:11.5px;display:${preservedExtraFactors.length?'block':'none'}">
+        <span class="badge b-warn">ℹ️ 保留額外因子：${escHtml(preservedExtraFactors.join(' '))}（存檔自動附回）</span>
+      </div>
     </details>
 
     <details class="acc" open>
       <summary>③ 完整賽道能力（SP＋7 項六角、芝/ダ、距離帶、成長/気性/脚質、固有特性）</summary>
       <div class="grid-4" style="margin-top:7px">
-        <div class="field"><label>SP</label><select id="rmSP">${optHtml(SP_LIST, h.spGrade)}</select></div>
-        <div class="field"><label>瞬発力</label><select id="rmShunp">${optHtml(GRADES, h.shunpatsu)}</select></div>
-        <div class="field"><label>勝負根性</label><select id="rmKonjo">${optHtml(GRADES, h.konjo)}</select></div>
-        <div class="field"><label>柔軟性</label><select id="rmJunan">${optHtml(GRADES, h.junan)}</select></div>
-        <div class="field"><label>精神力</label><select id="rmSeish">${optHtml(GRADES, h.seishin)}</select></div>
-        <div class="field"><label>賢さ</label><select id="rmKashi">${optHtml(GRADES, h.kashikosa)}</select></div>
-        <div class="field"><label>パワー</label><select id="rmPower">${optHtml(GRADES, h.power)}</select></div>
-        <div class="field"><label>健康</label><select id="rmKenko">${optHtml(GRADES, h.kenko)}</select></div>
-        <div class="field"><label>芝適性</label><select id="rmTurf">${optHtml(FIT_LIST, h.turf)}</select></div>
-        <div class="field"><label>ダート適性</label><select id="rmDirt">${optHtml(FIT_LIST, h.dirt)}</select></div>
-        <div class="field"><label>距離下限</label><input type="number" id="rmMinD" value="${h.minDist||''}"></div>
-        <div class="field"><label>距離上限</label><input type="number" id="rmMaxD" value="${h.maxDist||''}"></div>
-        <div class="field"><label>成長型</label><select id="rmGrow">${optHtml(GROWTHS, h.growth)}</select></div>
-        <div class="field"><label>気性</label><select id="rmTemp">${optHtml(['','大人','普通','荒','荒い','激','超激'], h.temper)}</select></div>
-        <div class="field"><label>脚質</label><select id="rmStyle">${optHtml(['','大逃','逃','逃げ','先','先行','差','差し','追','追込','自在','自先','自差'], h.runningStyle)}</select></div>
+        <div class="field"><label>SP</label><select id="rmSP">${optHtml(['', ...SP_LIST], h.spGrade)}</select></div>
+        <div class="field"><label>瞬発力</label><select id="rmShunp">${optHtml(['', ...GRADES], h.shunpatsu)}</select></div>
+        <div class="field"><label>勝負根性</label><select id="rmKonjo">${optHtml(['', ...GRADES], h.konjo)}</select></div>
+        <div class="field"><label>柔軟性</label><select id="rmJunan">${optHtml(['', ...GRADES], h.junan)}</select></div>
+        <div class="field"><label>精神力</label><select id="rmSeish">${optHtml(['', ...GRADES], h.seishin)}</select></div>
+        <div class="field"><label>賢さ</label><select id="rmKashi">${optHtml(['', ...GRADES], h.kashikosa)}</select></div>
+        <div class="field"><label>パワー</label><select id="rmPower">${optHtml(['', ...GRADES], h.power)}</select></div>
+        <div class="field"><label>健康</label><select id="rmKenko">${optHtml(['', ...GRADES], h.kenko)}</select></div>
+        <div class="field"><label>芝適性</label><select id="rmTurf">${optHtml(['', ...FIT_LIST], h.turf)}</select></div>
+        <div class="field"><label>ダート適性</label><select id="rmDirt">${optHtml(['', ...FIT_LIST], h.dirt)}</select></div>
+        <div class="field"><label>距離下限</label><select id="rmMinD">${optHtml(['', ...DIST_LIST], h.minDist ? String(h.minDist) : '')}</select></div>
+        <div class="field"><label>距離上限</label><select id="rmMaxD">${optHtml(['', ...DIST_LIST], h.maxDist ? String(h.maxDist) : '')}</select></div>
+        <div class="field"><label>成長型</label><select id="rmGrow">${optHtml(['', ...GROWTHS], h.growth)}</select></div>
+        <div class="field"><label>気性</label><select id="rmTemp">${optHtml(['', ...TEMPER_LIST], normalizeTemper(h.temper))}</select></div>
+        <div class="field"><label>脚質</label><select id="rmStyle">${optHtml(['', ...RUNNING_STYLE_LIST], normalizeRunningStyle(h.runningStyle))}</select></div>
         <div class="field"><label>固有特性</label><input type="text" id="rmTrait" value="${escHtml(h.uniqueTrait||'')}"></div>
       </div>
     </details>
@@ -141,6 +206,18 @@ export function openRanchModal(horseObj = null, idx = -1) {
     </div>
   `;
   openModalWithHistory('editModal');
+
+  const updateExtraHint = () => {
+    const el = body.querySelector('#rmFacExtraHint');
+    if (!el) return;
+    if (preservedExtraFactors.length) {
+      el.style.display = 'block';
+      el.innerHTML = `<span class="badge b-warn">ℹ️ 保留額外因子：${escHtml(preservedExtraFactors.join(' '))}（存檔自動附回）</span>`;
+    } else {
+      el.style.display = 'none';
+      el.innerHTML = '';
+    }
+  };
 
   const refreshPed = () => {
     const tmp = {
@@ -182,7 +259,7 @@ export function openRanchModal(horseObj = null, idx = -1) {
   });
 
   const setSelectVal = (sel, val) => {
-    if (!sel || !val) return;
+    if (!sel || val === null || val === undefined || val === '') return;
     const s = String(val);
     if (![...sel.options].some((o) => o.value === s)) {
       const opt = document.createElement('option');
@@ -202,20 +279,26 @@ export function openRanchModal(horseObj = null, idx = -1) {
     if (m.sex) body.querySelector('#rmSex').value = m.sex;
     if (m.sireRaw) body.querySelector('#rmSire').value = m.sireRaw;
     if (m.damRaw) body.querySelector('#rmDam').value = m.damRaw;
-    if (m.subOutput) body.querySelector('#rmSub').value = m.subOutput;
-    if (m.shun) body.querySelector('#rmShun').value = m.shun;
-    if (m.ji) body.querySelector('#rmJi').value = m.ji;
-    if (m.sho) body.querySelector('#rmSho').value = m.sho;
-    if (Array.isArray(m.factors)) { body.querySelector('#rmFac1').value = m.factors[0] || ''; body.querySelector('#rmFac2').value = m.factors[1] || ''; }
+    if (m.subOutput !== undefined && m.subOutput !== null && m.subOutput !== '') setSelectVal(body.querySelector('#rmSub'), String(m.subOutput));
+    if (m.shun !== undefined && m.shun !== null && m.shun !== '') setSelectVal(body.querySelector('#rmShun'), String(m.shun));
+    if (m.ji !== undefined && m.ji !== null && m.ji !== '') setSelectVal(body.querySelector('#rmJi'), String(m.ji));
+    if (m.sho !== undefined && m.sho !== null && m.sho !== '') setSelectVal(body.querySelector('#rmSho'), String(m.sho));
+    const mf = parseFactorSlots(m);
+    body.querySelector('#rmFacSys').value = mf.sys || '';
+    body.querySelector('#rmFac1').value = mf.fac1 || '';
+    body.querySelector('#rmFac2').value = mf.fac2 || '';
+    preservedExtraFactors = mf.extra.slice();
+    updateExtraHint();
     const normC = normalizeCoatName(m.coat, m); if (normC) setSelectVal(body.querySelector('#rmCoatBase'), normC);
     if (m.birthCountry || m.country) body.querySelector('#rmReg').value = inferRegionFromCountry(m.birthCountry || m.country);
     if (m.turf) body.querySelector('#rmTurf').value = m.turf;
     if (m.dirt) body.querySelector('#rmDirt').value = m.dirt;
+    if (m.minDist) setSelectVal(body.querySelector('#rmMinD'), String(m.minDist));
+    if (m.maxDist) setSelectVal(body.querySelector('#rmMaxD'), String(m.maxDist));
     if (m.growth) setSelectVal(body.querySelector('#rmGrow'), m.growth);
-    if (m.temper) setSelectVal(body.querySelector('#rmTemp'), m.temper);
-    if (m.runningStyle) setSelectVal(body.querySelector('#rmStyle'), m.runningStyle);
+    if (m.temper) setSelectVal(body.querySelector('#rmTemp'), normalizeTemper(m.temper));
+    if (m.runningStyle) setSelectVal(body.querySelector('#rmStyle'), normalizeRunningStyle(m.runningStyle));
     if (m.uniqueTrait) body.querySelector('#rmTrait').value = m.uniqueTrait;
-    // P0-8 完整帶入主庫原 SP 與 7 項六角
     if (m.speed) setSelectVal(body.querySelector('#rmSP'), String(m.speed));
     const hx = extractMasterHex7(m);
     if (hx.shunpatsu) setSelectVal(body.querySelector('#rmShunp'), hx.shunpatsu);
@@ -226,7 +309,7 @@ export function openRanchModal(horseObj = null, idx = -1) {
     if (hx.power) setSelectVal(body.querySelector('#rmPower'), hx.power);
     if (hx.kenko) setSelectVal(body.querySelector('#rmKenko'), hx.kenko);
     refreshPed();
-    toast(`✅ 已從主庫帶入「${m.nameJp}」剛性基因、原 SP/七角與毛色！`);
+    toast(`✅ 已從主庫帶入「${m.nameJp}」剛性基因、距離帶、原 SP/七角與毛色！`);
   });
 
   body.querySelector('#rmClose').addEventListener('click', () => closeTopModal(false));
@@ -234,7 +317,12 @@ export function openRanchModal(horseObj = null, idx = -1) {
   const collectHorse = (statusOverride = '') => {
     const nm = body.querySelector('#rmName').value.trim();
     const coat = normalizeCoatName(body.querySelector('#rmCoatBase').value, nm);
-    const facs = [body.querySelector('#rmFac1').value, body.querySelector('#rmFac2').value].filter(Boolean).join(' ');
+    const facs = composeFactorSlots({
+      sys: body.querySelector('#rmFacSys').value,
+      fac1: body.querySelector('#rmFac1').value,
+      fac2: body.querySelector('#rmFac2').value,
+      extra: preservedExtraFactors
+    });
     const note = toggleAceTagInNote(body.querySelector('#rmNote').value.trim(), body.querySelector('#rmAce').checked);
     return Object.assign({}, h, {
       nameJp: nm, birthYear: Number(body.querySelector('#rmYear').value) || APP.gameYear,
@@ -242,11 +330,13 @@ export function openRanchModal(horseObj = null, idx = -1) {
       damRaw: body.querySelector('#rmDam').value.trim(), ranchStatus: statusOverride || body.querySelector('#rmStatus').value,
       region: body.querySelector('#rmReg').value, editLocation: body.querySelector('#rmEdit').value,
       coat, note,
-      subOutput: Number(body.querySelector('#rmSub').value) || 0, shun: Number(body.querySelector('#rmShun').value) || 0,
-      ji: Number(body.querySelector('#rmJi').value) || 0, sho: Number(body.querySelector('#rmSho').value) || 0,
+      subOutput: Number(body.querySelector('#rmSub').value) || 0,
+      shun: Number(body.querySelector('#rmShun').value) || 0,
+      ji: Number(body.querySelector('#rmJi').value) || 0,
+      sho: Number(body.querySelector('#rmSho').value) || 0,
       factorsRaw: facs, rivalBonus: body.querySelector('#rmRival').value, valuationWan: Number(body.querySelector('#rmVal').value) || 0,
       stallionFactorTier: body.querySelector('#rmSF').value, facilityTop10: body.querySelector('#rmTop10').value,
-      femaleFamily: body.querySelector('#rmFam').value.trim(), dramaFactor: body.querySelector('#rmDrama').value.trim(),
+      femaleFamily: body.querySelector('#rmFam').value.trim(), dramaFactor: body.querySelector('#rmDrama').value,
       vitality: Number(body.querySelector('#rmVit').value) || 0, g1Offspring: Number(body.querySelector('#rmG1Off').value) || 0,
       hasTripleCrown: body.querySelector('#rm3C').checked,
       spGrade: body.querySelector('#rmSP').value, shunpatsu: body.querySelector('#rmShunp').value,
@@ -255,32 +345,43 @@ export function openRanchModal(horseObj = null, idx = -1) {
       power: body.querySelector('#rmPower').value, kenko: body.querySelector('#rmKenko').value,
       turf: body.querySelector('#rmTurf').value, dirt: body.querySelector('#rmDirt').value,
       minDist: Number(body.querySelector('#rmMinD').value) || 0, maxDist: Number(body.querySelector('#rmMaxD').value) || 0,
-      growth: body.querySelector('#rmGrow').value, temper: body.querySelector('#rmTemp').value,
-      runningStyle: body.querySelector('#rmStyle').value, uniqueTrait: body.querySelector('#rmTrait').value.trim()
+      growth: body.querySelector('#rmGrow').value,
+      temper: normalizeTemper(body.querySelector('#rmTemp').value),
+      runningStyle: normalizeRunningStyle(body.querySelector('#rmStyle').value),
+      uniqueTrait: body.querySelector('#rmTrait').value.trim()
     });
   };
 
-  body.querySelector('#rmSave').addEventListener('click', async () => {
+  const commitUpsert = async (payloadHorse, successLabel) => {
+    closeTopModal(false);
+    try {
+      const r = await gasCall('upsertRanchHorse', { horse: payloadHorse, originalKey: origKey });
+      const touchedMulti = applyCascadeRenameResult_(r, {
+        oldName: origKey ? origKey.nameJp : '',
+        newName: payloadHorse.nameJp,
+        oldBirthYear: origKey ? origKey.birthYear : 0,
+        newBirthYear: payloadHorse.birthYear,
+        region: payloadHorse.region
+      }, APP);
+      invalidateGraph();
+      APP.emit(touchedMulti ? 'all' : 'ranch');
+      if (r.renamed || r.updatedRefs > 0) {
+        toast(`✅ ${successLabel}並跨表聯動：${payloadHorse.nameJp}（同步後代與三表 ${r.updatedRefs || 0} 處）`);
+      } else {
+        toast(`✅ ${successLabel}：${payloadHorse.nameJp}`);
+      }
+    } catch (err) { toast('❌ 儲存失敗：' + err.message); }
+  };
+
+  body.querySelector('#rmSave').addEventListener('click', () => {
     const payloadHorse = collectHorse();
     if (!payloadHorse.nameJp) return toast('請填寫馬名');
-    closeTopModal(false);
-    try {
-      const r = await gasCall('upsertRanchHorse', { horse: payloadHorse, originalKey: origKey });
-      if (r.ranch) APP.ranch = r.ranch;
-      invalidateGraph(); APP.emit('ranch');
-      toast(`✅ 單列 Upsert 成功：${payloadHorse.nameJp}`);
-    } catch (err) { toast('❌ 儲存失敗：' + err.message); }
+    commitUpsert(payloadHorse, '單列 Upsert 成功');
   });
 
-  body.querySelector('#rmArchive')?.addEventListener('click', async () => {
+  body.querySelector('#rmArchive')?.addEventListener('click', () => {
     const payloadHorse = collectHorse('舊檔封存');
-    closeTopModal(false);
-    try {
-      const r = await gasCall('upsertRanchHorse', { horse: payloadHorse, originalKey: origKey });
-      if (r.ranch) APP.ranch = r.ranch;
-      invalidateGraph(); APP.emit('ranch');
-      toast(`📦 已轉封存（血統樹保持連貫）：${payloadHorse.nameJp}`);
-    } catch (err) { toast('❌ ' + err.message); }
+    commitUpsert(payloadHorse, '已轉封存（血統樹保持連貫）');
   });
 
   body.querySelector('#rmDel')?.addEventListener('click', async () => {
@@ -289,7 +390,10 @@ export function openRanchModal(horseObj = null, idx = -1) {
     try {
       const r = await gasCall('deleteRanchHorse', { nameJp: h.nameJp, birthYear: h.birthYear, alsoDeleteActive: true });
       if (r.ranch) APP.ranch = r.ranch;
-      if (r.activeHorses) APP.activeHorses = r.activeHorses;
+      if (Array.isArray(r.activeHorses)) {
+        if (!APP.scheduleDirty) APP.activeHorses = r.activeHorses;
+        else APP.activeHorses = (APP.activeHorses || []).filter((a) => !(normKey(a.nameJp) === normKey(h.nameJp) && Number(a.birthYear) === Number(h.birthYear)));
+      }
       invalidateGraph(); APP.emit('all');
       toast(`🗑️ 已刪除 ${h.nameJp}`);
     } catch (err) { toast('❌ ' + err.message); }
@@ -386,9 +490,11 @@ export function openNamingModal(horse, opts = {}) {
           oldName: horse.nameJp, newName: finalName, birthYear: horse.birthYear,
           region: reg, promoteToActive, gameYear: APP.gameYear
         });
-        if (r.ranch) APP.ranch = r.ranch;
-        if (r.activeHorses) APP.activeHorses = r.activeHorses;
-        if (r.foals) APP.foals = r.foals;
+        applyCascadeRenameResult_(r, {
+          oldName: horse.nameJp, newName: finalName,
+          oldBirthYear: horse.birthYear, newBirthYear: horse.birthYear,
+          region: reg, promoteToActive
+        }, APP);
         invalidateGraph(); APP.emit('all');
         toast(`✅ 定名完成：${finalName}（同步子代引用 ${r.updatedRefs || 0} 處）`);
       } catch (err) { toast('❌ 改名失敗：' + err.message); }
@@ -419,7 +525,7 @@ export function openFoalModal(foal = null) {
       <div class="field"><label>毛色</label><select id="fmCoat">${optHtml(['', ...ALL_10_COATS], normalizeCoatName(f.coat))}</select></div>
       <div class="field"><label>評價額</label><input type="text" id="fmVal" value="${escHtml(f.valuationText)}" placeholder="如 3.2億"></div>
       <div class="field"><label>河童/印數</label><input type="text" id="fmMarks" value="${escHtml(f.marksText)}" placeholder="如 ◎4 ○2"></div>
-      <div class="field"><label>狀態</label><select id="fmStatus">${optHtml(['觀察','🔮預跑已驗','✅定案','🗑️SL捨棄'], f.status || '觀察')}</select></div>
+      <div class="field"><label>狀態</label><select id="fmStatus">${optHtml(FOAL_STATUS_LIST, f.status || '觀察')}</select></div>
     </div>
     <div class="field" style="margin-top:7px"><label>牧場長評語／S/L 預跑探查能力備註</label><input type="text" id="fmNote" value="${escHtml(f.note)}"></div>
     <div class="ctl-row" style="margin-top:10px;justify-content:space-between">

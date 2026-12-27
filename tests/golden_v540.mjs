@@ -66,7 +66,7 @@ export function runV540Tests(test, MOCK_CTX) {
     assert.equal(p5[1].id, 'X5');
 
     const sw = fs.readFileSync('web/sw.js', 'utf8');
-    assert.ok(/wp10-v54[01]-/.test(sw) && sw.includes('./js/engine_pedigree.js'));
+    assert.ok(/wp10-v54[012]-/.test(sw) && sw.includes('./js/engine_pedigree.js'));
     const dp = fs.readFileSync('.github/workflows/deploy_pages.yml', 'utf8');
     const dg = fs.readFileSync('.github/workflows/deploy_gas_clasp.yml', 'utf8');
     const km = fs.readFileSync('.github/workflows/keepalive_mirror.yml', 'utf8');
@@ -89,7 +89,6 @@ export function runV540Tests(test, MOCK_CTX) {
     assert.equal(isExternalAncestorRecord(raw[2]), true);
     assert.equal(isExternalAncestorRecord(raw[0]), false);
 
-    // 外部祖先不應膨脹 buildBannedDescendantSet 封殺統計
     const banBefore = EG.buildBannedDescendantSet(MOCK_CTX);
     const ctxWithExt = Object.assign({}, MOCK_CTX, { extAncestors: sp.extAncestors });
     const banAfter = EG.buildBannedDescendantSet(ctxWithExt);
@@ -110,7 +109,6 @@ export function runV540Tests(test, MOCK_CTX) {
         { id: 7001, nameJp: '修正對象馬', birthYear: 1955, sex: '牡', sireRaw: '舊誤父', sireId: 'X10', damRaw: '舊真母', damId: 'X11' }
       ],
       ancestors: [
-        // 03 字典只修父、不填母（damRaw 為空）
         { jp: '修正對象馬', en: 'FixTarget', birthYear: 1955, sex: '牡', sireRaw: '修正新父', damRaw: '' }
       ]
     });
@@ -142,7 +140,6 @@ export function runV540Tests(test, MOCK_CTX) {
       invalidatePedigreeCache();
     }
 
-    // 1-hop 自迴圈 (A -> A) 與 2-hop 迴圈 (LoopA -> LoopB -> LoopA)
     const cycCtx = Object.assign({}, MOCK_CTX, {
       master: [
         { id: 8201, nameJp: '自迴圈馬', birthYear: 1960, sex: '牡', sireRaw: '自迴圈馬', damRaw: '' },
@@ -168,19 +165,16 @@ export function runV540Tests(test, MOCK_CTX) {
       const g1 = buildGraphIndex(APP);
       const seq1 = g1._buildSeq;
 
-      // 切頁、切語系、切年份、切劇本、切Edit、切現役 皆禁止重建圖譜
       ['tab:ranch', 'tab:encyclopedia', 'lang', 'time', 'preset', 'editMode', 'active'].forEach((ev) => {
         APP.emit(ev);
         const gCheck = buildGraphIndex(APP);
         assert.equal(gCheck._buildSeq, seq1, `Event "${ev}" must NOT rebuild pedigree graph!`);
       });
 
-      // ancestors 異動必須重建
       APP.emit('ancestors');
       const g2 = buildGraphIndex(APP);
       assert.ok(g2._buildSeq > seq1, 'Event "ancestors" must invalidate and rebuild pedigree graph');
 
-      // invalidateGraph() 必須清空血統快取
       EG.invalidateGraph();
       const g3 = buildGraphIndex(APP);
       assert.ok(g3._buildSeq > g2._buildSeq, 'invalidateGraph() must clear pedigree cache');
@@ -199,7 +193,6 @@ export function runV540Tests(test, MOCK_CTX) {
         { id: 'X33', nameJp: '缺生年母', birthYear: 0, sex: '牝', sireRaw: 'Hyperion', damRaw: '同名母馬', sources: ['外部祖先'] }
       ],
       master: [
-        // 子馬生年 1966 -> 缺生年母推估 estYear=1956 (isEstYear=true) -> 同名母馬 X31 (1940, diff=16) 與 X30 (1938, diff=18)，靠 ped3[6]='Nearco' 鎖定 X31
         { id: 8301, nameJp: '無年母之子', birthYear: 1966, sex: '牡', sireRaw: 'ナスルーラ', damRaw: '缺生年母', ped2: ['Nearco', 'M', 'Hyperion', '同名母馬'], ped3: ['', '', '', '', '', '', 'Nearco', ''] }
       ]
     });
@@ -207,7 +200,6 @@ export function runV540Tests(test, MOCK_CTX) {
     const p3 = g.resolvePed3(ctx.master[0]);
     assert.equal(p3.mm.id, 'X31', 'hintSireName=Nearco + estYear cascade must pick X31 (1940) over X30 (1938) & X32 (1900)');
 
-    // 驗證 isEstYear=true 放寬母馬育齡至 32（diff=29 仍不誤殺）
     const wideHit = g.lookupParent('同名母馬', 1967, null, '牝', { isEstYear: true, hintSireName: 'Hyperion' });
     assert.equal(wideHit.id, 'X30');
   });

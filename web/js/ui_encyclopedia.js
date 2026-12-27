@@ -1,14 +1,10 @@
 /**
- * WP10 2026 V5.3 — 分頁 4：🔍 全量查馬百科（全方位複選篩選器 ＋ 不修改流支援 ＋ ⛔封殺連鎖）
- * V5.3 全面升級：
- * 1. 同組複選 OR（來源庫 / 毛色 / 遺傳因子 / 護符）、跨組交集 AND（避ST / 純SP / 可Edit / [固]特性 / 鍋底 / 異質 / 魔王 / 封殺脈）＋ ↺重設全部篩選
- * 2. P0-2 修復「🔥 歷代魔王」改用 buildBossRadarNameSet(APP.meta) 精準解析真實歷代三洲魔王清單，不再誤顯 (1)
- * 3. 新增可折疊「🎚️ 進階能力與因子篩選」抽屜（桌機預設展開、手機預設收合並顯示已啟用數）：
- *    仔出範圍、速度SP範圍、サ計下限、遺傳因子複選＋雙因子、區域、芝/ダ適性、護符顏色複選
- * 4. P0-8 買入連動全域 APP.editFlowMode 並完整帶入原 SP + s7 七角，同時自動隱藏「外部祖先」節點
+ * WP10 2026 V5.4.2 — 分頁 4：🔍 全量查馬百科（全方位複選篩選器 ＋ 不修改流支援 ＋ ⛔封殺連鎖）
+ * V5.4.2 升級：雙因子篩選改採 countAbilityFactors() 排除 SP/ST 系統前綴；買入/待買自動轉正気性與脚質
  */
 
 import { APP, gasCall, toast, switchTab } from './api.js';
+import { countAbilityFactors, normalizeTemper, normalizeRunningStyle } from './engine_params.js';
 import {
   escHtml, normKey, ALL_10_COATS, getRareCoatCatalog, parseCoatInfo, renderCoatBadgesHtml, normalizeCoatName,
   getOutcrossSiresList, buildGraphIndex, inferRegionFromCountry, compareGojuon,
@@ -27,17 +23,17 @@ const E = {
   yMin: 1965,
   yMax: 2005,
   exactYear: 'ALL',
-  sources: new Set(),   // OR: 'BROOD','JP_RACE','OVERSEAS_RACE','SH'
-  coats: new Set(),     // OR: 'ANY_RARE','WHITE','FLAXEN_CHESTNUT','FLAXEN_LIVER','GRAY','DARK_SHIPPU'
+  sources: new Set(),
+  coats: new Set(),
   exactCoat: 'ALL',
-  flags: new Set(),     // AND: 'OUTCROSS','BOSS','NON_ST','PURE_SP','EDITABLE','UNIQUE_TRAIT','POT_BOTTOM','BANNED_ONLY'
-  factors: new Set(),   // OR: 'スピ','スタ',...
+  flags: new Set(),
+  factors: new Set(),
   doubleFactor: false,
-  amulets: new Set(),   // OR: '虹','金','銀','銅','緑','無'
+  amulets: new Set(),
   kMin: 0, kMax: 10,
   spMin: 0, spMax: 99,
   subMin: 0,
-  turfMin: 'ALL',       // 'ALL' | 'BEST' (◎) | 'GOOD' (◎/○)
+  turfMin: 'ALL',
   dirtMin: 'ALL',
   sortBy: 'kodashi',
   showBanned: true,
@@ -245,7 +241,6 @@ function renderEncycBody(pane) {
     if (E.exactYear !== 'ALL') { if (by !== Number(E.exactYear)) return false; }
     else if (by && (by < E.yMin || by > E.yMax)) return false;
 
-    // 數值區間（仔出 / SP / サ計 / 場地）
     const kd = Number(h.subOutput || 0);
     if (kd < E.kMin || kd > E.kMax) return false;
     const sp = Number(h.speed || 0);
@@ -254,18 +249,16 @@ function renderEncycBody(pane) {
     if (E.subMin > 0 && Number(h.subTotal || 0) < E.subMin) return false;
     if (!matchFitMin(h.turf, E.turfMin) || !matchFitMin(h.dirt, E.dirtMin)) return false;
 
-    // 因子複選 (OR) & 雙因子
+    // 因子複選 (OR) & 雙因子（P0-1：排除 SP/ST 系統前綴）
     const facs = Array.isArray(h.factors) ? h.factors.filter(Boolean) : String(h.factorsRaw || '').trim().split(/[\s,，]+/).filter(Boolean);
-    if (E.doubleFactor && facs.length < 2) return false;
+    if (E.doubleFactor && countAbilityFactors(h) < 2) return false;
     if (E.factors.size > 0 && !facs.some((f) => [...E.factors].some((t) => f.includes(t)))) return false;
 
-    // 護符複選 (OR)
     if (E.amulets.size > 0) {
       const am = String(h.amulet || '無').trim() || '無';
       if (!E.amulets.has(am)) return false;
     }
 
-    // 毛色複選 (OR) + 指定 10 色精準下拉
     const ci = parseCoatInfo(h.coat, APP, h);
     if (E.exactCoat !== 'ALL' && ci.baseCoat !== E.exactCoat) return false;
     if (E.coats.size > 0) {
@@ -277,7 +270,6 @@ function renderEncycBody(pane) {
       if (!hitCoat) return false;
     }
 
-    // 戰略標籤複選 (AND)
     if (E.flags.has('OUTCROSS') && !outSet.has(normKey(h.nameJp))) return false;
     if (E.flags.has('EDITABLE') && by < minEditY) return false;
     if (E.flags.has('BOSS') && !bossSet.has(normKey(h.nameJp)) && !bossSet.has(normKey(h.nameEn))) return false;
@@ -321,7 +313,6 @@ function renderEncycBody(pane) {
   pane.querySelector('#enSort').value = E.sortBy;
   pane.querySelector('#enShowBan').checked = E.showBanned;
 
-  // 1. 來源庫複選 (OR)
   pane.querySelector('#enSourceChips').innerHTML = `
     <span class="filter-lbl">來源庫(複選OR)：</span>
     <button class="chip ${E.sources.size===0?'active':''}" data-esrc="ALL">全部來源</button>
@@ -339,7 +330,6 @@ function renderEncycBody(pane) {
     renderEncycBody(pane);
   }));
 
-  // 2. 毛色複選 (OR) — 4 大稀有 + 真疾風黑毛組
   pane.querySelector('#enCoatChips').innerHTML = `
     <span class="filter-lbl">毛色(複選OR)：</span>
     <button class="chip ${E.coats.size===0?'active':''}" data-cc="ALL">全毛色</button>
@@ -355,7 +345,6 @@ function renderEncycBody(pane) {
     renderEncycBody(pane);
   }));
 
-  // 3. 戰略條件複選 (AND)
   const flagDefs = [
     ['NON_ST', '🧬避ST安全'],
     ['PURE_SP', '⚡僅純SP系'],
@@ -489,9 +478,9 @@ function renderEncycBody(pane) {
       ranchStatus: status, editLocation: !APP.editFlowMode ? '史實無改' : (src.isBroodmareOnly ? '繁殖牝馬Edit' : '競走馬Edit'),
       region: src.region || inferRegionFromCountry(h.birthCountry || h.country),
       turf: h.turf || '', dirt: h.dirt || '', growth: h.growth || '',
-      temper: h.temper || '', runningStyle: h.runningStyle || '',
+      temper: normalizeTemper(h.temper || ''), runningStyle: normalizeRunningStyle(h.runningStyle || ''),
       uniqueTrait: h.uniqueTrait || '', coat: normalizeCoatName(h.coat, h),
-      note: isBuyNow ? 'V5.3查馬百科確定買入' : 'V5.3查馬百科加入待買'
+      note: isBuyNow ? 'V5.4.2查馬百科確定買入' : 'V5.4.2查馬百科加入待買'
     }, hexPatch);
     try {
       const r = await gasCall('upsertRanchHorse', { horse: payload });
@@ -536,7 +525,5 @@ export function renderEncyclopedia() {
 }
 
 APP.onChange((reason) => {
-  if (['all', 'master', 'bootstrap', 'time', 'lang', 'editMode', 'tab:encyclopedia'].includes(reason) && APP.activeTab === 'encyclopedia') {
-    renderEncyclopedia();
-  }
+  if (['all', 'master', 'bootstrap', 'time', 'lang', 'editMode', 'tab:encyclopedia'].includes(reason) && APP.activeTab === 'encyclopedia') renderEncyclopedia();
 });

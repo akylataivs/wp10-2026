@@ -1,12 +1,12 @@
 /**
- * WP10 2026 V5.2.2 — Pure Zero-DOM Engine 2/3：engine_breeding.js
- * 100% 實機校準爆發力與選妃綜合評分引擎 + V5.2.2 修正：
- * - 配合 engine_graph V5.2.2 自動借用主庫 ped2/ped3 與祖輩父馬反掛，徹底消除牧場視角假缺洞
- * - 血統缺格提醒改為兩段式低調 pedHints（不混入紅字 warnings 洗版），僅祖輩4格缺洞時提示活性化保守計
- * - 維持三洲同區配種檢核（regionMismatch）與所有 12 項實機爆發力公式
+ * WP10 2026 V5.4.2 — Pure Zero-DOM Engine 2/3：engine_breeding.js
+ * 100% 實機校準爆發力與選妃綜合評分引擎 + V5.4.2 修正：
+ * - P0-1 匯入零依賴 engine_params.js 之 countAbilityFactors()，排除 SP/ST 系統前綴，防活力源化與母父◎虛計
+ * - 維持三洲同區配種檢核（regionMismatch）、兩段式低調 pedHints 與所有 12 項實機爆發力公式
  */
 
 import { APP } from './api.js';
+import { countAbilityFactors } from './engine_params.js';
 import { normKey, getBreedParam, getSchedParam, buildGraphIndex, evaluateCoatBreeding, extractMasterHex7, parseCoatInfo } from './engine_graph.js';
 
 const GRADE_A_PLUS_SET = new Set(['S+', 'S', 'A+', 'A']);
@@ -47,10 +47,7 @@ function countSpFactors(horse) {
 }
 
 function countAllFactors(horse) {
-  if (!horse) return 0;
-  if (Array.isArray(horse.factors)) return horse.factors.filter(Boolean).length;
-  const raw = String(horse.factorsRaw || '').trim();
-  return raw ? raw.split(/[\s,，、/|]+/).filter(Boolean).length : 0;
+  return countAbilityFactors(horse);
 }
 
 function isEstablishedAncestor(obj, g) {
