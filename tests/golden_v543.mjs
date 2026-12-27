@@ -64,20 +64,26 @@ export function runV543Tests(test, MOCK_CTX) {
       master: [
         { id: 9101, nameJp: 'Volta', birthYear: 1972, sex: '牝', sireRaw: 'リボー', ped2: ['セントサイモン', 'BadDam', 'リボー', 'BadDam2'] },
         { id: 9102, nameJp: 'Sun Worship', birthYear: 1985, sex: '牡', sireRaw: 'リボー', ped2: ['リボー', 'X', 'リボー', 'Y'] },
-        { id: 9103, nameJp: '古馬テスト', birthYear: 1932, sex: '牡', sireRaw: 'Volta', damRaw: 'Sun Worship', ped2: ['WrongFallbackSire', 'M', 'WrongFallbackDam', 'M2'] }
+        { id: 9103, nameJp: '古馬テスト', birthYear: 1932, sex: '牡', sireRaw: 'Volta', damRaw: 'Sun Worship' },
+        { id: 9104, nameJp: '古馬優先テスト', birthYear: 1932, sex: '牡', sireRaw: 'Volta1912', damRaw: '', ped2: ['WrongFallbackSire', 'M', '', ''] }
       ],
       ancestors: [
-        { jp: '古馬テスト', en: 'OldTest', birthYear: 1932, sex: '牡', sireRaw: 'Volta', damRaw: 'Sun Worship' }
+        { jp: '古馬テスト', en: 'OldTest', birthYear: 1932, sex: '牡', sireRaw: 'Volta', damRaw: 'Sun Worship' },
+        { jp: 'Volta1912', en: 'Volta1912', birthYear: 1912, sex: '牡', sireRaw: 'Valens', damRaw: '' }
       ]
     });
     const g = buildGraphIndex(ctx, true);
     const p3 = g.resolvePed3(ctx.master[2]);
-    assert.equal(p3.f.nameJp, 'Volta', 'Unresolvable raw must downgrade to raw, NOT WrongFallbackSire');
+    assert.equal(p3.f.nameJp, 'Volta', 'Unresolvable sire must downgrade to raw Volta');
     assert.equal(p3.f._isFallback, true);
     assert.equal(p3.f.sireRaw, undefined, '_isFallback node must NEVER be re-enriched by 1972 Volta');
     assert.equal(p3.m.nameJp, 'Sun Worship');
     assert.equal(p3.m._isFallback, true);
     assert.equal(g.getSysOfHorse(p3.f), null, 'getSysOfHorse must NOT pull 1972 Ribot ST via _isFallback');
+
+    const p3Pri = g.resolvePed3(ctx.master[3]);
+    assert.equal(p3Pri.ff.nameJp, 'Valens', '03 dict raw sire (Valens) must beat outer ped2 WrongFallbackSire');
+    assert.equal(p3Pri.ff._isFallback, true);
   });
 
   test('V543-03 P0-2 isFounderSelf 非空交叉自判（滅空字串誤判與純英文始祖漏判）＋ parentId 雙語核驗', () => {
