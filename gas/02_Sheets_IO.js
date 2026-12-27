@@ -307,7 +307,7 @@ function readFoalsSheet_(ss) {
     const yr = parseCleanInt_(g(m.cYear), 1972);
     out.push({
       rowIndex: r + 1, birthYear: yr, damRaw: dam, sireRaw: sire,
-      foalName: g(m.cName) || (dam + '-' + String(yr).slice(-2)),
+      foalName: g(m.cName) || (dam + String(yr).slice(-2)),
       sex: g(m.cSex).indexOf('牝') >= 0 ? '牝' : '牡', coat: g(m.cCoat),
       valuationText: g(m.cVal), marksText: g(m.cMarks), status: cleanMojibakeText_(g(m.cStatus)), note: cleanMojibakeText_(g(m.cNote))
     });
@@ -377,6 +377,16 @@ function apiSaveRanch_(list, expectedRev, force) {
   });
 }
 
+function toggleAceTagInNoteGas_(noteStr, enable) {
+  const tag = '[\uD83D\uDC51主力]';
+  const cleaned = String(noteStr || '')
+    .replace(/\[\uD83D\uDC51主力\]\s*/g, '')
+    .replace(/｜\s*｜+/g, '｜')
+    .replace(/^｜+|｜+$/g, '')
+    .trim();
+  return enable ? (tag + (cleaned ? ' ' + cleaned : '')) : cleaned;
+}
+
 function apiUpsertActiveHorse_(horse, originalKey, syncToRanch) {
   if (!horse || !horse.nameJp) return { ok: false, error: '缺少現役馬名' };
   return withDocLock_(function() {
@@ -385,6 +395,24 @@ function apiUpsertActiveHorse_(horse, originalKey, syncToRanch) {
     const sName = (originalKey && originalKey.nameJp) ? originalKey.nameJp : horse.nameJp;
     const sYear = (originalKey && originalKey.birthYear) ? originalKey.birthYear : horse.birthYear;
     const rowIdx = findRowByNameYear_(sh, sName, sYear);
+    if (horse._noteOnly === true) {
+      if (rowIdx < 2) return { ok: false, error: '05 表找不到現役馬：' + horse.nameJp };
+      sh.getRange(rowIdx, 32).setValue(cleanMojibakeText_(horse.note || ''));
+      const revA = bumpRevisionToken_(ss, CONFIG.PROP_REV_ACTIVE, CONFIG.SHEET_ACTIVE);
+      let ranchOut = null, revR = null;
+      if (syncToRanch) {
+        const sh01 = ss.getSheetByName(CONFIG.SHEET_RANCH);
+        const rIdx = sh01 ? findRowByNameYear_(sh01, horse.nameJp, horse.birthYear) : -1;
+        if (rIdx >= 2) {
+          const prev01Note = cleanMojibakeText_(sh01.getRange(rIdx, 15).getValue());
+          const next01Note = toggleAceTagInNoteGas_(prev01Note, Boolean(horse._aceEnable));
+          sh01.getRange(rIdx, 15).setValue(next01Note);
+          revR = bumpRevisionToken_(ss, CONFIG.PROP_REV_RANCH, CONFIG.SHEET_RANCH);
+          ranchOut = readRanchSheet_(ss);
+        }
+      }
+      return { ok: true, mode: 'noteOnly', revActive: revA, revRanch: revR, digests: getHotDigests_(ss), activeHorses: readActiveHorsesSheet_(ss), ranch: ranchOut };
+    }
     const rowData = activeObjToRow_(horse);
     if (rowIdx >= 2) sh.getRange(rowIdx, 1, 1, ACTIVE_HEADERS_V51.length).setValues([rowData]);
     else sh.getRange(sh.getLastRow() + 1, 1, 1, ACTIVE_HEADERS_V51.length).setValues([rowData]);
@@ -518,7 +546,7 @@ function apiSavePs5Templates_(list) {
 function apiPromoteFoalToRanch_(foal) {
   if (!foal || (!foal.damRaw && !foal.foalName)) return { ok: false, error: '缺少幼駒資料' };
   const yr = parseCleanInt_(foal.birthYear, 1972);
-  const name = String(foal.foalName || (foal.damRaw + '-' + String(yr).slice(-2))).trim();
+  const name = String(foal.foalName || (foal.damRaw + String(yr).slice(-2))).trim();
   return apiUpsertRanchHorse_({
     nameJp: name, birthYear: yr, sex: foal.sex === '牝' ? '牝' : '牡', sireRaw: foal.sireRaw || '', damRaw: foal.damRaw || '',
     subOutput: 0, shun: 0, ji: 0, sho: 0, factorsRaw: '',

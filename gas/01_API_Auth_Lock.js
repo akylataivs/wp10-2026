@@ -11,7 +11,7 @@
  */
 
 const CONFIG = {
-  VERSION: 'V5.4.0 PWA-Clasp',
+  VERSION: 'V5.4.1 PWA-Clasp',
   SCHEMA_VERSION: 54,
   SHEET_RANCH: '01_我的牧場_繁殖母馬',
   SHEET_SYSTEMS: '02_動態系統確立控制表',
@@ -555,7 +555,7 @@ function apiUpsertFoal_(foal, rowIndex) {
       if (m.cYear >= 0) rowVals[m.cYear] = Number(foal.birthYear) || 1972;
       if (m.cDam >= 0) rowVals[m.cDam] = foal.damRaw || '';
       if (m.cSire >= 0) rowVals[m.cSire] = foal.sireRaw || '';
-      if (m.cName >= 0) rowVals[m.cName] = foal.foalName || (foal.damRaw + '-' + String(foal.birthYear || 1972).slice(-2));
+      if (m.cName >= 0) rowVals[m.cName] = foal.foalName || (foal.damRaw + String(foal.birthYear || 1972).slice(-2));
       if (m.cSex >= 0) rowVals[m.cSex] = foal.sex || '牡';
       if (m.cCoat >= 0) rowVals[m.cCoat] = foal.coat || '';
       if (m.cVal >= 0) rowVals[m.cVal] = foal.valuationText || '';
