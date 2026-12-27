@@ -10,15 +10,15 @@ const lsGet = (k, def = '') => (typeof localStorage !== 'undefined' ? (localStor
 const lsSet = (k, v) => { if (typeof localStorage !== 'undefined') localStorage.setItem(k, String(v)); };
 
 const TAB_LABELS = {
-  commander: '指揮', myranch: '牧場', ranch: '選妃',
+  commander: '指揮', myranch: '牧場', ranch: '選配',
   encyclopedia: '百科', schedule: '排程', admin: '管理'
 };
 const LANG_ORDER = ['ps5', 'bilingual', 'jp'];
 const LANG_LABELS = { ps5: '🌐 實機', bilingual: '🔤 雙語', jp: '日文' };
 
 export const APP = {
-  version: 'V5.4.3 PWA',
-  schemaVersion: 54,
+  version: 'V5.5.0 PWA',
+  schemaVersion: 55,
   gameYear: Number(lsGet('wp10_v5_year', '1972')),
   editWindow: lsGet('wp10_v5_win', ''),
   preset: lsGet('wp10_v5_preset', 'presetA'),
@@ -41,6 +41,8 @@ export const APP = {
   pendingBreedSire: '',
   pendingFocusActive: '',
   pendingEncycQuery: '',
+  pendingMyRanchCat: '',
+  comparePool: [],
   listeners: new Set(),
   onChange(fn) { this.listeners.add(fn); },
   emit(reason = 'all') {
@@ -422,7 +424,7 @@ export function applyBootstrapPayload(data) {
 export function updateTopBadges() {
   if (typeof document === 'undefined') return;
   const bS = document.getElementById('badgeSheetStat'), bM = document.getElementById('badgeMasterStat');
-  if (bS) { const act = (APP.activeHorses || []).filter((h) => !String(h.role || '').includes('已退役')).length; bS.textContent = `📊 牧${(APP.ranch || []).length}/役${act}/幼${(APP.foals || []).length}`; }
+  if (bS) { const rch = APP.ranch || []; const own = rch.filter((h) => ['在籍中', '現役中', '幼駒'].includes(h.ranchStatus)).length; const wsh = rch.filter((h) => ['待買清單', '🌟未來副系種馬'].includes(h.ranchStatus)).length; const act = (APP.activeHorses || []).filter((h) => !String(h.role || '').includes('已退役')).length; bS.textContent = `📊 在籍${own}｜待買${wsh}｜役${act}｜幼${(APP.foals || []).length}`; }
   if (bM) {
     const mLen = (APP.master || []).length;
     const eLen = (APP.extAncestors || []).length;
@@ -647,7 +649,15 @@ function initShell() {
     }
   }, { capture: true });
 
-  yr?.addEventListener('change', () => { APP.gameYear = Math.max(1968, Math.min(2045, Number(yr.value) || 1972)); lsSet('wp10_v5_year', APP.gameYear); APP.emit('time'); });
+  const setGameYear = (ny) => {
+    APP.gameYear = Math.max(1968, Math.min(2045, Number(ny) || 1972));
+    if (yr) yr.value = APP.gameYear;
+    lsSet('wp10_v5_year', APP.gameYear);
+    APP.emit('time');
+  };
+  yr?.addEventListener('change', () => setGameYear(yr.value));
+  document.getElementById('btnYearPrev')?.addEventListener('click', () => setGameYear(APP.gameYear - 1));
+  document.getElementById('btnYearNext')?.addEventListener('click', () => setGameYear(APP.gameYear + 1));
   wn?.addEventListener('change', () => { APP.editWindow = wn.value; lsSet('wp10_v5_win', APP.editWindow); APP.emit('time'); });
   pr?.addEventListener('change', () => { APP.preset = pr.value; lsSet('wp10_v5_preset', APP.preset); APP.emit('preset'); });
   em?.addEventListener('change', () => {

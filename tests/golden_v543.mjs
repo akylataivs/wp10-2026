@@ -255,7 +255,7 @@ export function runV543Tests(test, MOCK_CTX) {
     const dp = fs.readFileSync('.github/workflows/deploy_pages.yml', 'utf8');
     assert.ok(/wp10-v5(43|50)-/.test(sw) && sw.includes('./js/ui_specs.js'));
     assert.ok(/V5\.(4\.3|5\.0)/.test(idx) && idx.includes('./js/ui_specs.js'));
-    assert.ok(/V5\.(4\.3|5\.0)/.test(api) && /V5\.(4\.3|5\.0)/.test(dp) && /\b(84|94|102|110)-Group\b/.test(dp));
+    assert.ok(/V5\.(4\.3|5\.0)/.test(api) && /V5\.(4\.3|5\.0)/.test(dp) && /\b(84|94|102)-Group\b/.test(dp));
     assert.ok(eg.includes('renderHexStripHtml'), 'engine_graph.js must preserve renderHexStripHtml for backward compatibility');
   });
 

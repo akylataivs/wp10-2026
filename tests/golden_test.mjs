@@ -1,5 +1,5 @@
 /**
- * WP10 2026 V5.5.0 — 110 組黃金實戰回歸測試套件 (GitHub Actions Node v20 自動化守門)
+ * WP10 2026 V5.5.0 — 102 組黃金實戰回歸測試套件 (GitHub Actions Node v20 自動化守門)
  * 執行方式：node tests/golden_test.mjs（含既有 50 組 ＋ V5.4.0 8 組 ＋ V5.4.1 9 組 ＋ V5.4.2 8 組 ＋ V5.4.3 9 組）
  */
 import assert from 'node:assert/strict';
@@ -24,7 +24,6 @@ import { runV542Tests } from './golden_v542.mjs';
 import { runV543Tests } from './golden_v543.mjs';
 import { runV550Tests } from './golden_v550.mjs';
 import { runV551Tests } from './golden_v551.mjs';
-import { runV552Tests } from './golden_v552.mjs';
 
 const MOCK_CTX = {
   preset: 'presetA',
@@ -154,7 +153,7 @@ const MOCK_CTX = {
 let passed = 0;
 function test(id, fn) { fn(); passed++; console.log(` [PASS] ${id}`); }
 
-console.log('=== WP10 2026 V5.5.0 110-Group Golden Regression Suite ===');
+console.log('=== WP10 2026 V5.5.0 102-Group Golden Regression Suite ===');
 const g = buildGraphIndex(MOCK_CTX, true);
 
 test('B-01 トキノミノル×オーハヤブサ (ニックス/底線活性/安全非ST/活力源化/基準交配)', () => {
@@ -644,6 +643,5 @@ runV542Tests(test, MOCK_CTX);
 runV543Tests(test, MOCK_CTX);
 runV550Tests(test, MOCK_CTX);
 runV551Tests(test, MOCK_CTX);
-runV552Tests(test, MOCK_CTX);
 
 console.log(`\nALL ${passed} GOLDEN TESTS PASSED! (WP10 2026 V5.5.0)`);

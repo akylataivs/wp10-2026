@@ -174,7 +174,7 @@ export function runV542Tests(test, MOCK_CTX) {
     const earlyPos = repBody.indexOf('if (!cands.length) return;');
     assert.ok(normPos > 0 && earlyPos > 0 && normPos < earlyPos, 'Repair norm call must run BEFORE early return inside runV51MigrationAndRepair');
     assert.ok(/V5\.4\.[2-9]/.test(g1) && g3.includes('19組') && g3.includes('11組'));
-    assert.ok(/V5\.4\.[2-9]/.test(api) && /V5\.4\.[2-9]/.test(idx) && /wp10-v54[2-9]-/.test(sw) && sw.includes('./js/engine_params.js'));
-    assert.ok(/V5\.4\.[2-9]/.test(mf) && /V5\.4\.[2-9]/.test(dp) && /\b(75|8\d)-Group\b/.test(dp));
+    assert.ok(/V5\.(4\.[2-9]|5\.[0-9])/.test(api) && /V5\.(4\.[2-9]|5\.[0-9])/.test(idx) && /wp10-v5(4[2-9]|5[0-9])-/.test(sw) && sw.includes('./js/engine_params.js'));
+    assert.ok(/V5\.(4\.[2-9]|5\.[0-9])/.test(mf) && /V5\.(4\.[2-9]|5\.[0-9])/.test(dp) && /\b(75|[89]\d|1\d\d)-Group\b/.test(dp));
   });
 }

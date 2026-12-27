@@ -477,12 +477,31 @@ export function calcBreedingWithSimDelta(sire, dam, opts = {}, ctx = APP) {
   const baseOpts = Object.assign({}, opts, { simEstablishedSires: [] });
   const base = calcBreedingV51(sire, dam, baseOpts, ctx);
   const simList = Array.isArray(opts.simEstablishedSires) ? opts.simEstablishedSires.filter(Boolean) : [];
-  if (!simList.length) return { base, sim: base, deltaExplosion: 0, deltaComposite: 0 };
+  if (!simList.length) return { base, sim: base, baseExplosion: base.explosion, simExplosion: base.explosion, deltaExplosion: 0, deltaComposite: 0, deltaItems: [] };
   const sim = calcBreedingV51(sire, dam, opts, ctx);
+  const parsePts = (arr) => {
+    const mp = new Map();
+    (arr || []).forEach((s) => {
+      const m = String(s || '').match(/^([^(（]+).*?\(\+(\d+)/);
+      if (m) {
+        const lbl = m[1].replace(/\(模擬確立\)/g, '').trim();
+        mp.set(lbl, (mp.get(lbl) || 0) + Number(m[2]));
+      }
+    });
+    return mp;
+  };
+  const bMap = parsePts(base.breakdown), sMap = parsePts(sim.breakdown), deltaItems = [];
+  sMap.forEach((sv, lbl) => {
+    const diff = sv - (bMap.get(lbl) || 0);
+    if (diff > 0) deltaItems.push(`+${lbl}${diff}`);
+  });
   return {
     base, sim,
+    baseExplosion: base.explosion,
+    simExplosion: sim.explosion,
     deltaExplosion: (base.forbidden || sim.forbidden) ? 0 : (sim.explosion - base.explosion),
-    deltaComposite: Number((sim.compositeScore - base.compositeScore).toFixed(1))
+    deltaComposite: Number((sim.compositeScore - base.compositeScore).toFixed(1)),
+    deltaItems
   };
 }
 

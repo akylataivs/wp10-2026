@@ -33,6 +33,7 @@ export const SORT_FIELD_DEFS = [
   { key: 'rigid', label: '🧬 剛性基因分(Edit流)', defaultDir: 'desc' },
   { key: 'kodashi', label: '💎 仔出', defaultDir: 'desc' },
   { key: 'fit3', label: '⚡ 瞬消持總分', defaultDir: 'desc' },
+  { key: 'factor_cnt', label: '🧬 因子數', defaultDir: 'desc' },
   { key: 'age', label: '🎂 現在年齡', defaultDir: 'asc' },
   { key: 'birthYear', label: '📅 出生年', defaultDir: 'desc' },
   { key: 'sex', label: '⚥ 性別(牡→牝)', defaultDir: 'asc' },
@@ -437,6 +438,7 @@ export function extractSortFieldValue(h, key, extra = {}) {
     case 'sex': return h.sex === '牡' ? 1 : 2;
     case 'kodashi': return extra.res ? Number(extra.res.effKodashi || 0) : Number(h.subOutput || 0);
     case 'fit3': return calcFit3Total(h);
+    case 'factor_cnt': return countAbilityFactors(h);
     case 'rigid': return extra.rigidScore !== undefined ? extra.rigidScore : (extra.graph ? calcRigidGeneScore(h, extra.graph, extra.ctx || APP) : 0);
     case 'explosion': return extra.res ? Number(extra.res.explosion) : -999;
     case 'composite': return extra.res ? Number(extra.res.compositeScore) : -999;
