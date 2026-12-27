@@ -53,7 +53,7 @@ jobs:
           print("STATIC QA PASSED (V5.5.0)!")
           PY
 
-      - name: Run 102-Group Golden Regression Test Suite (Node.js)
+      - name: Run 110-Group Golden Regression Test Suite (Node.js)
         run: |
           if [ ! -f "tests/golden_test.mjs" ]; then
             echo "ERROR: 找不到 tests/golden_test.mjs！請確認已將 tests/ 資料夾上傳至倉庫根目錄。"
