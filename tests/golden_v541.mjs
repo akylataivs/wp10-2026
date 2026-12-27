@@ -124,7 +124,8 @@ export function runV541Tests(test, MOCK_CTX) {
     assert.equal(pHalo.status, 'LOCKED_SP');
 
     // Layer 3: 父系SP優先（不因母父ST直接降級）、父系無看自身スピ因子優先於母父、誠實標示推估
-    const fictSp = predictEstablishTrait({ nameJp: '架空父SP子', sex: '牡', sireRaw: 'ナスルーラ', damRaw: 'リボー娘' }, MOCK_CTX);
+    const fictSpHorse = { nameJp: '架空父SP子', sex: '牡', sireRaw: 'ナスルーラ', damRaw: 'リボー娘' };
+    const fictSp = predictEstablishTrait(fictSpHorse, MOCK_CTX);
     assert.equal(fictSp.status, 'EST_SP');
     assert.equal(fictSp.certainty, 'ESTIMATED');
     assert.ok(fictSp.label.includes('推估'));
@@ -135,7 +136,7 @@ export function runV541Tests(test, MOCK_CTX) {
 
     const fictConflict = predictEstablishTrait({ nameJp: '架空父SP帶スタ', sex: '牡', sireRaw: 'ナスルーラ', factorsRaw: 'スタ' }, MOCK_CTX);
     assert.equal(fictConflict.status, 'CONDITIONAL');
-    assert.ok(renderTraitTransitionHtml(fictSp, MOCK_CTX).includes('推估⚡SP'));
+    assert.ok(renderTraitTransitionHtml(fictSpHorse, MOCK_CTX).includes('推估⚡SP'));
   });
 
   test('V541-06 產駒確立預判完整串接父馬未來轉性（Sir Gaylord / Never Bend / Sadler / 母父繼承）', () => {
