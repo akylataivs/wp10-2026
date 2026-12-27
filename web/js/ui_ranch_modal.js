@@ -381,6 +381,7 @@ export function openRanchModal(horseObj = null, idx = -1) {
 
   body.querySelector('#rmArchive')?.addEventListener('click', () => {
     const payloadHorse = collectHorse('舊檔封存');
+    if (!payloadHorse.nameJp) return toast('請填寫馬名');
     commitUpsert(payloadHorse, '已轉封存（血統樹保持連貫）');
   });
 

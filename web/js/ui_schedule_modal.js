@@ -9,13 +9,30 @@ import {
   GRADES, SP_LIST, FIT_LIST, GROWTHS, SHUN_JI_SHO_LIST, DIST_LIST,
   ACTIVE_ROLE_LIST, ACTIVE_DENSITY_LIST, REGION_LIST
 } from './engine_params.js';
-import { escHtml, invalidateGraph } from './engine_graph.js';
+import { escHtml, normKey, invalidateGraph } from './engine_graph.js';
 import { buildTripleCrownGroups, isHorseEligibleForRace, hasWeekConflict, calcHorseScheduleStats } from './engine_schedule.js';
 
 function keepZeroInt(v, defVal) {
   if (v === '' || v === null || v === undefined) return defVal;
   const n = Number(v);
   return isNaN(n) ? defVal : n;
+}
+
+function syncActiveLocalSafe_(serverList, mode, targetKey, localObj) {
+  if (!Array.isArray(serverList)) return;
+  if (!APP.scheduleDirty) { APP.activeHorses = serverList; return; }
+  const cur = Array.isArray(APP.activeHorses) ? APP.activeHorses.slice() : [];
+  const tk = normKey(targetKey && targetKey.nameJp);
+  const ty = Number(targetKey && targetKey.birthYear) || 0;
+  const matchIdx = cur.findIndex((a) => normKey(a.nameJp) === tk && (!ty || Number(a.birthYear) === ty));
+  if (mode === 'delete') {
+    if (matchIdx >= 0) cur.splice(matchIdx, 1);
+  } else {
+    const fresh = serverList.find((a) => normKey(a.nameJp) === normKey(localObj.nameJp) && (!Number(localObj.birthYear) || Number(a.birthYear) === Number(localObj.birthYear))) || localObj;
+    if (matchIdx >= 0) cur[matchIdx] = Object.assign({}, fresh);
+    else cur.push(Object.assign({}, fresh));
+  }
+  APP.activeHorses = cur;
 }
 
 export function openBrickScheduleModal(idx, onUpdated) {
@@ -196,7 +213,7 @@ export function openBrickScheduleModal(idx, onUpdated) {
     body.querySelector('#bkSaveNow').addEventListener('click', async () => {
       try {
         const res = await gasCall('upsertActiveHorse', { horse, originalKey: { nameJp: horse.nameJp, birthYear: horse.birthYear }, syncToRanch: false });
-        if (res.activeHorses) APP.activeHorses = res.activeHorses;
+        syncActiveLocalSafe_(res.activeHorses, 'upsert', { nameJp: horse.nameJp, birthYear: horse.birthYear }, horse);
         closeTopModal(false); APP.emit('active');
         toast(`✅ 已儲存 ${horse.nameJp} 排程（若撞隊友請點頂部「🔧保留鎖定避讓重排」）`);
       } catch (err) { toast('❌ ' + err.message); }
@@ -308,7 +325,7 @@ export function openActiveHorseModal(horseObj = null, idx = -1) {
     closeTopModal(false);
     try {
       const r = await gasCall('upsertActiveHorse', { horse: updated, originalKey: origKey, syncToRanch: sync01 });
-      if (r.activeHorses) APP.activeHorses = r.activeHorses;
+      syncActiveLocalSafe_(r.activeHorses, 'upsert', origKey || { nameJp: updated.nameJp, birthYear: updated.birthYear }, updated);
       if (r.ranch) APP.ranch = r.ranch;
       invalidateGraph(); APP.emit('all');
       toast(`✅ 已儲存 ${updated.nameJp}${sync01 ? '（已同步 01 表）' : ''}`);
@@ -320,7 +337,7 @@ export function openActiveHorseModal(horseObj = null, idx = -1) {
     closeTopModal(false);
     try {
       const r = await gasCall('deleteActiveHorse', { nameJp: h.nameJp, birthYear: h.birthYear, alsoDeleteRanch: false });
-      if (r.activeHorses) APP.activeHorses = r.activeHorses;
+      syncActiveLocalSafe_(r.activeHorses, 'delete', { nameJp: h.nameJp, birthYear: h.birthYear }, h);
       APP.emit('active');
       toast(`🗑️ 已刪除現役馬：${h.nameJp}`);
     } catch (err) { toast('❌ ' + err.message); }

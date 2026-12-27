@@ -359,8 +359,9 @@ function runRanchRenameCascadeHookUnlocked_(ss, sh01, horse, originalKey, rowIdx
   const rowData = ranchObjToRow_(horse);
   if (rowIdx >= 2) sh01.getRange(rowIdx, 1, 1, RANCH_HEADERS_V51.length).setValues([rowData]);
   else sh01.getRange(sh01.getLastRow() + 1, 1, 1, RANCH_HEADERS_V51.length).setValues([rowData]);
+  const newReg = (horse.region === 'US' || horse.region === 'EU' || horse.region === 'JP') ? horse.region : '';
   let cas = { updatedRefs: 0, dirty05: false, dirty09: false };
-  if (rowIdx >= 2 && (didRename || didChangeYear)) cas = cascadeRenameReferencesUnlocked_(ss, oldName, newName, oldY, newY, { skip01SelfRow: rowIdx });
+  if (rowIdx >= 2 && (didRename || didChangeYear)) cas = cascadeRenameReferencesUnlocked_(ss, oldName, newName, oldY, newY, { skip01SelfRow: rowIdx, newRegion: newReg });
   const revR = bumpRevisionToken_(ss, CONFIG.PROP_REV_RANCH, CONFIG.SHEET_RANCH);
   const revA = cas.dirty05 ? bumpRevisionToken_(ss, CONFIG.PROP_REV_ACTIVE, CONFIG.SHEET_ACTIVE) : null;
   return {
