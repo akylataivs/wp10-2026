@@ -257,7 +257,7 @@ function renderBreedBody(pane) {
    ${[['-1', `✏️-1歲(${gy + 1}可Edit)`], ['0', `🎯0歲(${gy})`], ['-2', `-2歲(${gy + 2}+)`], ['1', '1歲'], ['2+', '2歲+']].map(([k, l]) => `<button class="chip sm ${ST.ps5.ageChips.has(k) ? 'active' : ''}" data-bage="${k}">${l}</button>`).join('')}
    <button class="chip sm ${isAllY ? 'active' : ''}" data-bage="ALL_YRS">全年代</button>
 <select id="brRegF" class="w-auto"><option value="ALL" ${ST.regionFilter === 'ALL' ? 'selected' : ''}>全區</option><option value="JP" ${ST.regionFilter === 'JP' ? 'selected' : ''}>JP</option><option value="US" ${ST.regionFilter === 'US' ? 'selected' : ''}>US</option><option value="EU" ${ST.regionFilter === 'EU' ? 'selected' : ''}>EU</option></select>
-<input type="number" id="brYMin" value="${ST.yearMin}" style="width:58px">~<input type="number" id="brYMax" value="${ST.yearMax}" style="width:58px">
+<input type="number" id="brYMin" value="${ST.yearMin}" style="width:68px">~<input type="number" id="brYMax" value="${ST.yearMax}" style="width:68px">
 <select id="brExactYear" class="w-auto"><option value="ALL" ${ST.exactYear === 'ALL' ? 'selected' : ''}>單年</option>${Array.from({ length: 76 }, (_, k) => 2030 - k).map((y) => `<option value="${y}" ${String(ST.exactYear) === String(y) ? 'selected' : ''}>${y}年</option>`).join('')}</select>
 <label class="chk-lbl"><input type="checkbox" id="brHideOwn" ${ST.hideOwnedOrWish ? 'checked' : ''} class="w-auto">隱藏已在籍/待買</label>
 </div>`;
@@ -338,8 +338,8 @@ function renderBreedBody(pane) {
 
  rows = rows.filter(({ res }) => {
   if (isOwnedMatch && !ST.simCrossRegion && res.regionMismatch) return false;
-  if (ST.sysFilter === 'NO_ST' && res.hasBlockedST) return false;
-  if (ST.sysFilter === 'PURE_SP' && res.damSysType !== 'SP') return false;
+  if (ST.sysFilter === 'NO_ST' && (isSire2Dam ? res.hasBlockedST : res.sireHasBlockedST)) return false;
+  if (ST.sysFilter === 'PURE_SP' && (isSire2Dam ? res.damSysType : res.sireSysType) !== 'SP') return false;
   if (ST.inbredFilter === 'ZERO_ONLY' && res.inbredPct > 0) return false;
   if (ST.inbredFilter === 'PRESET' && res.inbredPct > 0 && !res.isMiracleBlood) return false;
   return matchBreedResPs5Filter(res, ST.ps5);

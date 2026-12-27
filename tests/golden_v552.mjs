@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { calcBreedingV51 } from '../web/js/engine_breeding.js';
 import {
   calcBroodmareRetireCountdown, findFutureHistoricalOffspring, buildMasterOffspringIndex
 } from '../web/js/engine_filter_sort.js';
@@ -95,5 +96,32 @@ export function runV552Tests(test, MOCK_CTX) {
     assert.ok(ad.includes('class="s-eu"') && ad.includes('class="s-us"') && ad.includes('EU%') && ad.includes('US%'));
     assert.ok(ad.includes('scanPedigreeAnomalies(') && ad.includes('adScanPed') && ad.includes('adCopyScan'));
     assert.ok(ad.includes('舊封存紀錄檢視') && ad.includes('adPurgeArch') && ad.includes('batchDeleteRanchHorses'));
+  });
+
+  test('V552-09 修復ヘイロー等種馬因3代祖母含ST(Blandford)導致「排除ST黑名單」全滅 0 匹之回歸守門', () => {
+    const ctx = Object.assign({}, MOCK_CTX, {
+      systems: [
+        ...MOCK_CTX.systems,
+        { jp: 'ブランドフォード', key: 'Blandford', kind: '親', parentJp: '', sysType: 'ST', status: '確立', worldPct: 2.0, blocked: true }
+      ],
+      extAncestors: [
+        { id: 'X701', nameJp: 'Almahmoud', birthYear: 1947, sex: '牝', sireRaw: 'ブランドフォード', sources: ['外部祖先'] }
+      ],
+      master: [
+        ...MOCK_CTX.master,
+        { id: 9980, nameJp: 'Cosmah', birthYear: 1953, sex: '牝', sireRaw: 'Cosmic Bomb', damRaw: 'Almahmoud', damId: 'X701', sources: ['繁殖史實馬'] },
+        { id: 9981, nameJp: 'HaloTest', birthYear: 1969, sex: '牡', sireRaw: 'ターントゥ', damRaw: 'Cosmah', damId: 9980, sources: ['海外馬'] }
+      ]
+    });
+    const safeDam = { nameJp: '安全SP母馬', birthYear: 1975, sex: '牝', sireRaw: 'ナスルーラ', damRaw: '無關母', subOutput: 8 };
+    const stDam = { nameJp: '真ST父系母馬', birthYear: 1975, sex: '牝', sireRaw: 'リボー', damRaw: '無關母', subOutput: 8 };
+
+    const rSafe = calcBreedingV51(ctx.master.find((x) => x.id === 9981), safeDam, {}, ctx);
+    assert.equal(rSafe.gen3HasST, true, 'Halo mm=Almahmoud->Blandford ST should be tracked in gen3HasST');
+    assert.equal(rSafe.hasBlockedST, false, 'Sire 3rd-gen ST ancestor MUST NOT falsely mark safe dam as hasBlockedST');
+    assert.equal(rSafe.sireHasBlockedST, false, 'Halo sire line (Turn-to) is not ST');
+
+    const rSt = calcBreedingV51(ctx.master.find((x) => x.id === 9981), stDam, {}, ctx);
+    assert.equal(rSt.hasBlockedST, true, 'Mare whose own sire line is Ribot ST MUST still be flagged hasBlockedST');
   });
 }

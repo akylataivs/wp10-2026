@@ -63,9 +63,9 @@ function mountEncycShell(pane) {
       <input type="search" id="enQ" name="wp10_encyc_q" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${escHtml(E.q)}" placeholder="搜日/英馬名、父/母、特性或ウマソナ..." style="flex:1;min-width:160px">
       <select id="enReg" class="w-auto"><option value="ALL">全區</option><option value="JP">JP</option><option value="US">US</option><option value="EU">EU</option></select>
       <div style="display:inline-flex;align-items:center;gap:4px">
-        <input type="number" id="enYMin" value="${E.yMin}" style="width:58px" title="出生年起">
+        <input type="number" id="enYMin" value="${E.yMin}" style="width:68px" title="出生年起">
         <span class="muted">~</span>
-        <input type="number" id="enYMax" value="${E.yMax}" style="width:58px" title="出生年迄">
+        <input type="number" id="enYMax" value="${E.yMax}" style="width:68px" title="出生年迄">
         <select id="enExactYear" class="w-auto" title="快速鎖定單一生年"><option value="ALL">單年</option>${Array.from({ length: 76 }, (_, k) => 2030 - k).map((y) => `<option value="${y}">${y}年</option>`).join('')}</select>
       </div>
       <label class="chk-lbl"><input type="checkbox" id="enHideOwn" ${E.hideOwnedOrWish ? 'checked' : ''} class="w-auto">隱藏已在籍/待買</label>

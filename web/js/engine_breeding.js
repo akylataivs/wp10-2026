@@ -349,18 +349,20 @@ export function calcBreedingV51(sire, dam, opts = {}, ctx = APP) {
     adviceBadges.push('🧬 全きょうだいインブリード候補');
   }
 
-  const hasBlockedST = Boolean((damGen1Sys && (damGen1Sys.sysType === 'ST' || damGen1Sys.blocked)) || sysTypesAll.includes('ST'));
+  const sireHasBlockedST = Boolean(sireGen1Sys && (sireGen1Sys.sysType === 'ST' || sireGen1Sys.blocked));
+  const hasBlockedST = Boolean(damGen1Sys && (damGen1Sys.sysType === 'ST' || damGen1Sys.blocked));
+  const gen3HasST = sysTypesAll.includes('ST');
   const shiftWarn = g.getShiftWarn(dam);
   const hasFutureSTShift = Boolean(shiftWarn && shiftWarn.includes('轉 ST'));
 
-  if (!hasBlockedST && sireGen1Sys && sireGen1Sys.sysType === 'SP' && damGen1Sys && damGen1Sys.sysType === 'SP') {
+  if (!sireHasBlockedST && !hasBlockedST && sireGen1Sys && sireGen1Sys.sysType === 'SP' && damGen1Sys && damGen1Sys.sysType === 'SP') {
     const gen2AllSP = [sffSys, smfSys, dffSys, dmfSys].every((s) => s && s.sysType === 'SP');
     const gen3AllSP = gen2AllSP && missingGen3Slots === 0 && gen3Anc8.every((a) => { const s = getEffectiveSys(a, g, simMap); return s && s.sysType === 'SP'; });
     if (gen3AllSP) { explosion += 5; breakdown.push('SP昇華Lv3 (+5)'); }
     else if (gen2AllSP) { const v = Number(getBreedParam('SP_SUBL_LV2', preset, 3, ctx)); explosion += v; breakdown.push(`SP昇華Lv2 (+${v})`); }
     else { const v = Number(getBreedParam('SP_SUBL_LV1', preset, 1, ctx)); explosion += v; breakdown.push(`SP昇華Lv1 (+${v})`); }
   }
-  if (hasBlockedST) warnings.push('🔴 含 ST 系／黑名單（中斷 SP 昇華）');
+  if (hasBlockedST) warnings.push('🔴 母系父系為 ST／黑名單（中斷 SP 昇華）');
   if (shiftWarn) { if (hasFutureSTShift) warnings.push(shiftWarn); else adviceBadges.push(shiftWarn); }
 
   if ((Boolean(effSire.hasTripleCrown) || simSire3C) && Boolean(effDam.hasTripleCrown)) {
@@ -467,7 +469,8 @@ export function calcBreedingV51(sire, dam, opts = {}, ctx = APP) {
     isMiracleBlood, miraclePatterns: inb.miraclePatterns, has3x4: inb.has3x4, has4x3: inb.has4x3, has4x4x4: inb.has4x4x4,
     hasFullSiblingInbreed: inb.hasFullSiblingInbreed, inbreedDetails: inb.ancDetails,
     nicksTier: nicksEval.tier, nicksLabel: nicksEval.label, nicksChainLen: nicksEval.chainLen, nicksBonus: nicksEval.totalBonus,
-    hasBlockedST, hasFutureSTShift,
+    hasBlockedST, sireHasBlockedST, gen3HasST, hasFutureSTShift,
+    sireSysName: sireGen1Sys ? sireGen1Sys.jp : '不明', sireSysType: sireGen1Sys ? sireGen1Sys.sysType : '無',
     damSysName: damGen1Sys ? damGen1Sys.jp : '不明', damSysType: damGen1Sys ? damGen1Sys.sysType : '無',
     breakdown, adviceBadges, warnings, pedHints, coatEval, shippuHit
   };
@@ -522,7 +525,7 @@ export function evaluateArmySires(sires = [], dams = [], opts = {}, ctx = APP) {
       const dam = activeDams[i];
       const res = calcBreedingV51(sire, dam, Object.assign({}, opts, { graph: g }), ctx);
       if (res.forbidden) continue;
-      if (avoidST && res.hasBlockedST) continue;
+      if (avoidST && (res.hasBlockedST || res.sireHasBlockedST)) continue;
       validCount++;
       expSum += res.explosion;
       if (res.explosion >= highExpThreshold) highExpCount++;
