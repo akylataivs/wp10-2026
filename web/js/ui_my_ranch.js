@@ -11,16 +11,16 @@ import { APP, gasCall, toast, switchTab } from './api.js';
 import {
   escHtml, normKey, ALL_10_COATS, getRareCoatCatalog, parseCoatInfo, renderCoatBadgesHtml,
   compareGojuon, formatHorseNameHtml, formatHorseName, renderUmaBadgeHtml,
-  renderAceAndGenBadgesHtml, isAceHorse, renderHexStripHtml, renderPedigreeTreeHtml,
+  renderAceAndGenBadgesHtml, isAceHorse, toggleAceTagInNote, renderHexStripHtml, renderPedigreeTreeHtml,
   calcBroodmareCapacityForecast, classifyMasterSource, buildGraphIndex, invalidateGraph,
-  buildMasterHexPayload
+  buildMasterHexPayload, renderTraitTransitionHtml
 } from './engine_graph.js';
 import { calcBreedingV51 } from './engine_breeding.js';
 import { calcHorseScheduleStats, calcHallOfFameProgress } from './engine_schedule.js';
 import { openRanchModal, openNamingModal, openFoalModal } from './ui_ranch_modal.js';
 import { openBrickScheduleModal, openActiveHorseModal } from './ui_schedule_modal.js';
 
-const MR = { cat: 'stallions', region: 'ALL', coat: 'ALL', sort: 'gojuon', q: '', expKey: '', gen4Map: {}, revMatchKey: '', batchKeys: new Set(), batchTargetReg: 'US' };
+const MR = { cat: 'stallions', region: 'ALL', birthYear: 'ALL', coat: 'ALL', sort: 'gojuon', q: '', expKey: '', gen4Map: {}, revMatchKey: '', batchKeys: new Set(), batchTargetReg: 'US' };
 let _shellMounted = false;
 
 function regSelectHtml(nameJp, birthYear, curReg) {
@@ -42,9 +42,10 @@ function mountMyRanchShell(pane) {
         <select id="mrRegFilter" style="width:auto">
           <option value="ALL">全區</option><option value="JP">JP</option><option value="US">US</option><option value="EU">EU</option>
         </select>
+        <select id="mrYearFilter" style="width:auto"><option value="ALL">全生年</option></select>
         <select id="mrCoatFilter" style="width:auto"></select>
         <select id="mrSortSel" style="width:auto">
-          <option value="gojuon">PS5五十音</option><option value="year">📅生年新→舊</option><option value="kodashi">💎仔出高→低</option>
+          <option value="gojuon">PS5五十音</option><option value="year_desc">📅生年新→舊</option><option value="year_asc">📅生年舊→新</option><option value="kodashi">💎仔出高→低</option>
         </select>
         <button class="btn sm primary" id="mrAddBtn">➕ 新增馬匹</button>
       </div>
@@ -58,6 +59,7 @@ function mountMyRanchShell(pane) {
   inp.addEventListener('compositionend', () => { composing = false; MR.q = inp.value; renderMyRanchList(); });
   inp.addEventListener('input', () => { if (composing) return; clearTimeout(timer); timer = setTimeout(() => { MR.q = inp.value; renderMyRanchList(); }, 180); });
   pane.querySelector('#mrRegFilter').addEventListener('change', (e) => { MR.region = e.target.value; renderMyRanchList(); });
+  pane.querySelector('#mrYearFilter').addEventListener('change', (e) => { MR.birthYear = e.target.value; renderMyRanchList(); });
   pane.querySelector('#mrCoatFilter').addEventListener('change', (e) => { MR.coat = e.target.value; renderMyRanchList(); });
   pane.querySelector('#mrSortSel').addEventListener('change', (e) => { MR.sort = e.target.value; renderMyRanchList(); });
   pane.querySelector('#mrAddBtn').addEventListener('click', () => {
@@ -109,7 +111,16 @@ function renderMyRanchList() {
     ['active', `🏇 現役馬 (${actives.length})`], ['foals', `🍼 幼駒/小馬 (${foals01.length}+${foals09.length})`],
     ['wish', `🛒 待買 (${wishes.length})`], ['archived', `📦 封存 (${archived.length})`]
   ].map(([k, l]) => `<button class="chip ${MR.cat===k?'active':''}" data-cat="${k}">${l}</button>`).join('');
-  pane.querySelectorAll('[data-cat]').forEach((b) => b.addEventListener('click', () => { MR.cat = b.dataset.cat; MR.batchKeys.clear(); renderMyRanchList(); }));
+  pane.querySelectorAll('[data-cat]').forEach((b) => b.addEventListener('click', () => { MR.cat = b.dataset.cat; MR.birthYear = 'ALL'; MR.batchKeys.clear(); renderMyRanchList(); }));
+
+  const curCatHorses = MR.cat === 'active' ? actives.map((x) => x.h)
+    : MR.cat === 'foals' ? [...foals01.map((x) => x.h), ...foals09]
+    : (MR.cat === 'stallions' ? stallions : MR.cat === 'mares' ? mares : MR.cat === 'wish' ? wishes : archived).map((x) => x.h);
+  const yrOpts = [...new Set(curCatHorses.map((x) => Number(x.birthYear || 0)).filter((y) => y > 1800))].sort((a, b) => b - a);
+  if (MR.birthYear !== 'ALL' && !yrOpts.includes(Number(MR.birthYear))) MR.birthYear = 'ALL';
+  const ySel = pane.querySelector('#mrYearFilter');
+  ySel.innerHTML = `<option value="ALL">全生年</option>${yrOpts.map((y) => `<option value="${y}">${y}年</option>`).join('')}`;
+  ySel.value = String(MR.birthYear);
 
   const cSel = pane.querySelector('#mrCoatFilter');
   cSel.innerHTML = `<option value="ALL">全毛色</option><option value="ANY_RARE">✨4大稀有</option><option value="DARK_SHIPPU">🌪️真疾風黑毛組</option>${rareCat.map((c) => `<option value="${c.key}">${c.label}</option>`).join('')}<optgroup label="指定10色">${ALL_10_COATS.map((c) => `<option value="EXACT:${c}">${c}</option>`).join('')}</optgroup>`;
@@ -123,6 +134,7 @@ function renderMyRanchList() {
   const filterItem = (h, regField = 'region') => {
     const r = h[regField] || 'JP';
     if (MR.region !== 'ALL' && r !== MR.region) return false;
+    if (MR.birthYear !== 'ALL' && Number(h.birthYear || 0) !== Number(MR.birthYear)) return false;
     if (MR.coat !== 'ALL') {
       const ci = parseCoatInfo(h.coat, APP, h);
       if (MR.coat === 'ANY_RARE' && !ci.isRare) return false;
@@ -132,13 +144,23 @@ function renderMyRanchList() {
     }
     return matchSearch(h, q);
   };
-  const sortItems = (arr) => arr.sort((a, b) => {
-    if (MR.sort === 'year') return (Number(b.h.birthYear) || 0) - (Number(a.h.birthYear) || 0);
-    if (MR.sort === 'kodashi') return (Number(b.h.subOutput) || 0) - (Number(a.h.subOutput) || 0);
-    return compareGojuon(a.h.nameJp, b.h.nameJp);
-  });
+  const sortByRule = (aObj, bObj) => {
+    const aN = aObj.nameJp || aObj.foalName || '', bN = bObj.nameJp || bObj.foalName || '';
+    if (MR.sort === 'year_desc') return ((Number(bObj.birthYear) || 0) - (Number(aObj.birthYear) || 0)) || compareGojuon(aN, bN);
+    if (MR.sort === 'year_asc') return ((Number(aObj.birthYear) || 0) - (Number(bObj.birthYear) || 0)) || compareGojuon(aN, bN);
+    if (MR.sort === 'kodashi') return ((Number(bObj.subOutput) || 0) - (Number(aObj.subOutput) || 0)) || compareGojuon(aN, bN);
+    return compareGojuon(aN, bN);
+  };
+  const sortItems = (arr) => arr.sort((a, b) => sortByRule(a.h, b.h));
 
   const g = buildGraphIndex(APP);
+  const ownedSiresAll = stallions.map((x) => x.h);
+  const buildRevBox = (damObj, reg) => {
+    const ranked = ownedSiresAll.filter((s) => (s.region || 'JP') === (reg || 'JP'))
+      .map((s) => ({ s, res: calcBreedingV51(s, damObj, { preset: APP.preset }, APP) }))
+      .sort((a, b) => b.res.explosion - a.res.explosion);
+    return `<div class="prog-box" style="margin-top:6px"><div style="font-size:11.5px;font-weight:700;margin-bottom:4px">💞 同區 (${reg||'JP'}) 種馬反向排行：</div>${ranked.length ? ranked.map(({ s, res }) => `<div style="display:flex;justify-content:space-between;font-size:11.5px;padding:3px 0;border-bottom:1px solid rgba(39,53,79,0.5)"><span><strong>${escHtml(formatHorseName(s, { owned: true }, APP).primary)}</strong> ${renderAceAndGenBadgesHtml(s, APP)}</span><span>${res.forbidden ? '<span class="badge b-danger">⛔不可</span>' : `<strong style="color:var(--gold)">爆發 ${res.explosion}</strong> <span class="muted">(綜:${res.compositeScore})</span>`}</span></div>`).join('') : '<div class="muted" style="font-size:11px">該區無在籍種馬。</div>'}</div>`;
+  };
 
   if (MR.cat === 'active') {
     batchBar.innerHTML = '';
@@ -164,24 +186,51 @@ function renderMyRanchList() {
         </div>
         <div class="hc-meta">
           <span class="badge b-ok">${escHtml(h.role)}</span>
+          ${h.sex === '牡' ? renderTraitTransitionHtml(pedTarget, APP) : ''}
           <span class="badge" style="background:#1e293b">${h.minDist}-${h.maxDist}m｜芝${h.turf} ダ${h.dirt}｜${escHtml(h.growth)}</span>
           ${m01 ? renderCoatBadgesHtml(m01.coat, true, APP, m01) : ''}
           <span class="badge ${hof.ready?'b-ace':'b-warn'}">${hof.totalEffG1}/8勝 (${hof.ready?'達標':'差'+hof.remaining})</span>
         </div>
         ${renderHexStripHtml(h)}
         <div class="hc-actions">
-          <button class="btn sm primary mr-go-sched" data-nm="${escHtml(h.nameJp)}">🏆 看52週甘特 (${st.count}戰)</button>
-          <button class="btn sm mr-brick" data-idx="${idx}">🧱 積木換場</button>
+          <button class="btn sm ${String(h.note||'').includes('[👑主力]')||(m01&&String(m01.note||'').includes('[👑主力]'))?'gold':''} mr-ace-act" data-idx="${idx}">${String(h.note||'').includes('[👑主力]')||(m01&&String(m01.note||'').includes('[👑主力]'))?'👑 取消主力':'👑 設為主力'}</button>
+          ${h.sex === '牡' ? `<button class="btn sm primary mr-prev-act" data-idx="${idx}">🧬 預演選妃</button>` : ''}
+          <button class="btn sm primary mr-go-sched" data-nm="${escHtml(h.nameJp)}">🏆 甘特 (${st.count}戰)</button>
+          <button class="btn sm mr-brick" data-idx="${idx}">🧱 積木</button>
           <button class="btn sm mr-exp" data-k="${k}">${open?'▲收合':'🧬 血統'}</button>
-          <button class="btn sm mr-edit-act" data-idx="${idx}">✏️ 編輯六角</button>
+          <button class="btn sm mr-edit-act" data-idx="${idx}">✏️ 六角</button>
           <button class="btn sm mr-rename-act" data-idx="${idx}">🏷️ 改名</button>
-          <button class="btn sm warn mr-retire" data-idx="${idx}">🎓 退役轉01</button>
+          <button class="btn sm warn mr-retire" data-idx="${idx}">🎓 退役</button>
           <button class="btn sm danger mr-del-act" data-idx="${idx}">🗑️ 刪</button>
         </div>
         ${open ? renderPedigreeTreeHtml(pedTarget, APP, { showGen4: Boolean(MR.gen4Map[k]), treeId: k }) : ''}
       </div>`;
     }).join('') || '<div class="card muted">目前無符合條件之現役馬。</div>'}</div>`;
 
+    box.querySelectorAll('.mr-ace-act').forEach((b) => b.addEventListener('click', async () => {
+      const h = APP.activeHorses[Number(b.dataset.idx)]; if (!h) return;
+      const m01 = ranch.find((r) => normKey(r.nameJp) === normKey(h.nameJp) && Number(r.birthYear) === Number(h.birthYear));
+      const curTag = String(h.note || '').includes('[👑主力]') || Boolean(m01 && String(m01.note || '').includes('[👑主力]'));
+      const nextAce = !curTag;
+      const next05Note = toggleAceTagInNote(h.note, nextAce);
+      try {
+        const r = await gasCall('upsertActiveHorse', {
+          horse: { nameJp: h.nameJp, birthYear: h.birthYear, note: next05Note, _noteOnly: true, _aceEnable: nextAce },
+          originalKey: { nameJp: h.nameJp, birthYear: h.birthYear }, syncToRanch: true
+        });
+        if (APP.scheduleDirty) h.note = next05Note;
+        else if (r.activeHorses) APP.activeHorses = r.activeHorses;
+        if (r.ranch) APP.ranch = r.ranch;
+        invalidateGraph(); APP.emit('all');
+        toast(nextAce ? `👑 ${h.nameJp} 已設為主力（不影響排程草稿）` : `已取消 ${h.nameJp} 主力標記`);
+      } catch (e) { toast('❌ ' + e.message); }
+    }));
+    box.querySelectorAll('.mr-prev-act').forEach((b) => b.addEventListener('click', () => {
+      const h = APP.activeHorses[Number(b.dataset.idx)]; if (!h) return;
+      const m01 = ranch.find((r) => normKey(r.nameJp) === normKey(h.nameJp) && Number(r.birthYear) === Number(h.birthYear));
+      APP.previewSire = m01 || Object.assign({ region: h.origin || 'JP', ranchStatus: '現役中' }, h);
+      APP.pendingBreedSire = '__PREVIEW__'; switchTab('ranch'); toast(`🧬 已送 ${h.nameJp} 進選妃預演`);
+    }));
     box.querySelectorAll('.mr-go-sched').forEach((b) => b.addEventListener('click', () => { APP.pendingFocusActive = b.dataset.nm; switchTab('schedule'); }));
     box.querySelectorAll('.mr-brick').forEach((b) => b.addEventListener('click', () => openBrickScheduleModal(Number(b.dataset.idx), renderMyRanchList)));
     box.querySelectorAll('.mr-edit-act').forEach((b) => b.addEventListener('click', () => { const i = Number(b.dataset.idx); openActiveHorseModal(APP.activeHorses[i], i); }));
@@ -202,24 +251,32 @@ function renderMyRanchList() {
     }));
   } else if (MR.cat === 'foals') {
     batchBar.innerHTML = '';
+
     const f01 = sortItems(foals01.filter(({ h }) => filterItem(h)));
-    const f09 = foals09.filter((f) => !q || [f.foalName, f.sireRaw, f.damRaw, f.note].some((x) => String(x || '').toLowerCase().includes(q.toLowerCase())));
+    const f09 = foals09.filter((f) => {
+      if (MR.birthYear !== 'ALL' && Number(f.birthYear || 0) !== Number(MR.birthYear)) return false;
+      return !q || [f.foalName, f.sireRaw, f.damRaw, f.note].some((x) => String(x || '').toLowerCase().includes(q.toLowerCase()));
+    }).sort(sortByRule);
+
     box.innerHTML = `
       <div class="card-hd"><strong style="font-size:13px">🍼 01 表自家幼駒 (${f01.length} 匹・2歲點「🏷️入廄命名」自動聯動轉現役)</strong></div>
       <div class="horse-card-list" style="margin-bottom:10px">${f01.map(({ h, idx }) => {
-        const k = `f01_${idx}`, open = MR.expKey === k;
-        return `<div class="horse-card ${isAceHorse(h)?'ace-card':''}">
+        const k = `f01_${idx}`, open = MR.expKey === k, revOpen = MR.revMatchKey === k, ace = isAceHorse(h);
+        return `<div class="horse-card ${ace?'ace-card':''}">
           <div class="hc-top">
-            <div><strong>${formatHorseNameHtml(h, { owned: true, withTts: true }, APP)}</strong> ${renderAceAndGenBadgesHtml(h, APP)} ${renderCoatBadgesHtml(h.coat, true, APP, h)}<div class="parent-sub">父:${escHtml(formatHorseName(h.sireRaw||'-',{},APP).primary)} × 母:${escHtml(formatHorseName(h.damRaw||'-',{},APP).primary)}</div></div>
+            <div><strong>${formatHorseNameHtml(h, { owned: true, withTts: true }, APP)}</strong> ${renderAceAndGenBadgesHtml(h, APP)} ${h.sex==='牡'?renderTraitTransitionHtml(h, APP):''} ${renderCoatBadgesHtml(h.coat, true, APP, h)}<div class="parent-sub">父:${escHtml(formatHorseName(h.sireRaw||'-',{},APP).primary)} × 母:${escHtml(formatHorseName(h.damRaw||'-',{},APP).primary)}</div></div>
             <div style="display:flex;gap:4px;align-items:center">${regSelectHtml(h.nameJp, h.birthYear, h.region)}<span class="badge b-sp">${h.birthYear} ${h.sex}</span></div>
           </div>
           ${h.spGrade ? renderHexStripHtml(h) : ''}
           ${h.note ? `<div class="muted" style="font-size:11px;margin-top:3px">${escHtml(h.note)}</div>` : ''}
           <div class="hc-actions">
-            <button class="btn sm gold mr-name-btn" data-idx="${idx}">🏷️ 2歲入廄命名</button>
+            <button class="btn sm ${ace?'gold':''} mr-ace-01" data-idx="${idx}">${ace?'👑 取消主力':'👑 設為主力'}</button>
+            ${h.sex === '牡' ? `<button class="btn sm primary mr-prev-f01" data-idx="${idx}">🧬 預演選妃</button>` : `<button class="btn sm primary mr-rev-foal" data-k="${k}">${revOpen?'▲收合試算':'💞 反向試算'}</button>`}
+            <button class="btn sm gold mr-name-btn" data-idx="${idx}">🏷️ 入廄命名</button>
             <button class="btn sm mr-exp" data-k="${k}">${open?'▲收合':'🧬血統'}</button>
-            <button class="btn sm mr-edit" data-idx="${idx}">✏️ 編輯能力</button>
+            <button class="btn sm mr-edit" data-idx="${idx}">✏️ 編輯</button>
           </div>
+          ${revOpen && h.sex === '牝' ? buildRevBox(h, h.region) : ''}
           ${open ? renderPedigreeTreeHtml(h, APP, { showGen4: Boolean(MR.gen4Map[k]), treeId: k }) : ''}
         </div>`;
       }).join('') || '<div class="card muted">目前 01 表無幼駒。</div>'}</div>
@@ -228,23 +285,50 @@ function renderMyRanchList() {
         <strong style="font-size:13px">🔮 09_幼駒觀察庫 / S/L 探查胎次 (${f09.length} 筆)</strong>
         <div style="display:flex;gap:5px"><button class="btn sm primary" id="mrAddFoal09">➕ 手動記幼駒</button><button class="btn sm danger" id="mrPurgeSL">🧹 清除SL捨棄列</button></div>
       </div>
-      <div class="horse-card-list">${f09.map((f, fi) => `<div class="horse-card">
+      <div class="horse-card-list">${f09.map((f, fi) => {
+        const fObj = { nameJp: f.foalName, birthYear: f.birthYear, sex: f.sex, sireRaw: f.sireRaw, damRaw: f.damRaw, note: f.note, coat: f.coat, region: f.region || 'JP' };
+        const ace = isAceHorse(f), rk = `f09_${fi}`, revOpen = MR.revMatchKey === rk;
+        return `<div class="horse-card ${ace?'ace-card':''}">
         <div class="hc-top">
-          <div><strong>${escHtml(f.foalName)}</strong> <span class="badge b-sp">${f.birthYear} ${f.sex}</span> ${renderCoatBadgesHtml(f.coat, true, APP, f)}<div class="parent-sub">父:${escHtml(formatHorseName(f.sireRaw||'-',{},APP).primary)} × 母:${escHtml(formatHorseName(f.damRaw||'-',{},APP).primary)}</div></div>
+          <div><strong>${formatHorseNameHtml(fObj, { owned: true, withTts: true }, APP)}</strong> ${ace?'<span class="badge b-ace">👑主力</span>':''} ${f.sex==='牡'?renderTraitTransitionHtml(fObj, APP):''} <span class="badge b-sp">${f.birthYear} ${f.sex}</span> ${renderCoatBadgesHtml(f.coat, true, APP, f)}<div class="parent-sub">父:${escHtml(formatHorseName(f.sireRaw||'-',{},APP).primary)} × 母:${escHtml(formatHorseName(f.damRaw||'-',{},APP).primary)}</div></div>
           <span class="badge ${String(f.status).includes('定案')?'b-ok':String(f.status).includes('捨棄')?'b-danger':'b-warn'}">${escHtml(f.status||'觀察')}</span>
         </div>
         <div class="muted" style="font-size:11.5px;margin-top:4px">評價：${escHtml(f.valuationText||'-')}｜印數：${escHtml(f.marksText||'-')} ${f.note ? '｜' + escHtml(f.note) : ''}</div>
         <div class="hc-actions">
-          <button class="btn sm success mr-prom09" data-fi="${fi}">➕ 轉入01幼駒</button>
+          <button class="btn sm ${ace?'gold':''} mr-ace-09" data-fi="${fi}">${ace?'👑 取消主力':'👑 設為主力'}</button>
+          ${f.sex === '牡' ? `<button class="btn sm primary mr-prev-f09" data-fi="${fi}">🧬 預演選妃</button>` : `<button class="btn sm primary mr-rev-foal" data-k="${rk}">${revOpen?'▲收合試算':'💞 反向試算'}</button>`}
+          <button class="btn sm success mr-prom09" data-fi="${fi}">➕ 轉入01</button>
           <button class="btn sm mr-edit09" data-fi="${fi}">✏️ 編輯/刪除</button>
         </div>
-      </div>`).join('') || '<div class="card muted">09 幼駒觀察庫目前無紀錄。</div>'}</div>
+        ${revOpen && f.sex === '牝' ? buildRevBox(fObj, fObj.region) : ''}
+      </div>`;
+      }).join('') || '<div class="card muted">09 幼駒觀察庫目前無紀錄。</div>'}</div>
     `;
     box.querySelector('#mrAddFoal09')?.addEventListener('click', () => openFoalModal(null));
     box.querySelector('#mrPurgeSL')?.addEventListener('click', async () => {
       if (!confirm('確定清除 09 表所有標記「SL捨棄」的資料列？')) return;
       try { const r = await gasCall('purgeDiscardedFoals', {}); if (r.foals) APP.foals = r.foals; APP.emit('foals'); toast(`🧹 已清除 ${r.removed || 0} 列 SL 捨棄幼駒`); } catch (e) { toast('❌ ' + e.message); }
     });
+    box.querySelectorAll('.mr-ace-01').forEach((b) => b.addEventListener('click', async () => {
+      const h = APP.ranch[Number(b.dataset.idx)]; if (!h) return;
+      const nextAce = !isAceHorse(h), upd = Object.assign({}, h, { note: toggleAceTagInNote(h.note, nextAce) });
+      try { const r = await gasCall('upsertRanchHorse', { horse: upd, originalKey: { nameJp: h.nameJp, birthYear: h.birthYear } }); if (r.ranch) APP.ranch = r.ranch; invalidateGraph(); APP.emit('ranch'); toast(nextAce ? `👑 ${h.nameJp} 已設為主力` : `已取消 ${h.nameJp} 主力`); } catch (e) { toast('❌ ' + e.message); }
+    }));
+    box.querySelectorAll('.mr-ace-09').forEach((b) => b.addEventListener('click', async () => {
+      const f = f09[Number(b.dataset.fi)]; if (!f) return;
+      const nextAce = !isAceHorse(f), upd = Object.assign({}, f, { note: toggleAceTagInNote(f.note, nextAce) });
+      try { const r = await gasCall('upsertFoal', { foal: upd, rowIndex: f.rowIndex }); if (r.foals) APP.foals = r.foals; APP.emit('foals'); toast(nextAce ? `👑 ${f.foalName} 已設為主力` : `已取消 ${f.foalName} 主力`); } catch (e) { toast('❌ ' + e.message); }
+    }));
+    box.querySelectorAll('.mr-prev-f01').forEach((b) => b.addEventListener('click', () => {
+      const h = APP.ranch[Number(b.dataset.idx)]; if (!h) return;
+      APP.previewSire = h; APP.pendingBreedSire = '__PREVIEW__'; switchTab('ranch'); toast(`🧬 已送 ${h.nameJp} 進選妃預演`);
+    }));
+    box.querySelectorAll('.mr-prev-f09').forEach((b) => b.addEventListener('click', () => {
+      const f = f09[Number(b.dataset.fi)]; if (!f) return;
+      APP.previewSire = { nameJp: f.foalName, birthYear: f.birthYear, sex: '牡', sireRaw: f.sireRaw, damRaw: f.damRaw, coat: f.coat, note: f.note, region: f.region || 'JP', ranchStatus: '幼駒' };
+      APP.pendingBreedSire = '__PREVIEW__'; switchTab('ranch'); toast(`🧬 已送 ${f.foalName} 進選妃預演`);
+    }));
+    box.querySelectorAll('.mr-rev-foal').forEach((b) => b.addEventListener('click', () => { MR.revMatchKey = MR.revMatchKey === b.dataset.k ? '' : b.dataset.k; renderMyRanchList(); }));
     box.querySelectorAll('.mr-prom09').forEach((b) => b.addEventListener('click', async () => {
       const f = f09[Number(b.dataset.fi)];
       try { const r = await gasCall('promoteFoal', { foal: f }); if (r.ranch) APP.ranch = r.ranch; invalidateGraph(); APP.emit('ranch'); toast(`✅ 已轉入 01 幼駒：${f.foalName}`); } catch (e) { toast('❌ ' + e.message); }
@@ -254,7 +338,7 @@ function renderMyRanchList() {
     const rawPool = MR.cat === 'stallions' ? stallions : MR.cat === 'mares' ? mares : MR.cat === 'wish' ? wishes : archived;
     const list = sortItems(rawPool.filter(({ h }) => filterItem(h)));
     const isOwned = MR.cat === 'stallions' || MR.cat === 'mares';
-    const ownedSires = stallions.map((x) => x.h);
+
     const allowBatch = MR.cat === 'mares' || MR.cat === 'stallions';
 
     if (allowBatch) {
@@ -287,7 +371,7 @@ function renderMyRanchList() {
           toast(`🌍 正在批次移轉 ${items.length} 匹至 ${MR.batchTargetReg}...`);
           const r = await gasCall('batchUpdateRegion', { items, region: MR.batchTargetReg });
           if (r.ranch) APP.ranch = r.ranch;
-          if (r.activeHorses) APP.activeHorses = r.activeHorses;
+          if (r.activeHorses && !APP.scheduleDirty) APP.activeHorses = r.activeHorses;
           MR.batchKeys.clear();
           invalidateGraph(); APP.emit('all');
           toast(`✅ 已批次移轉 ${r.moved01 || items.length} 匹至 ${MR.batchTargetReg}！`);
@@ -307,19 +391,7 @@ function renderMyRanchList() {
       const canEdit = Number(h.birthYear) >= minEditY || String(h.editLocation || '').includes('Edit');
       const willMaxBuy = Boolean(APP.editFlowMode) && !src.isBroodmareOnly && canEdit;
 
-      let revHtml = '';
-      if (revOpen && MR.cat === 'mares') {
-        const ranked = ownedSires.filter((s) => (s.region || 'JP') === (h.region || 'JP'))
-          .map((s) => ({ s, res: calcBreedingV51(s, h, { preset: APP.preset }, APP) }))
-          .sort((a, b) => b.res.explosion - a.res.explosion);
-        revHtml = `<div class="prog-box" style="margin-top:6px">
-          <div style="font-size:11.5px;font-weight:700;margin-bottom:4px">💞 同區 (${h.region||'JP'}) 在籍種馬反向爆發力排行：</div>
-          ${ranked.length ? ranked.map(({ s, res }) => `<div style="display:flex;justify-content:space-between;font-size:11.5px;padding:3px 0;border-bottom:1px solid rgba(39,53,79,0.5)">
-            <span><strong>${escHtml(formatHorseName(s, { owned: true }, APP).primary)}</strong> ${renderAceAndGenBadgesHtml(s, APP)}</span>
-            <span>${res.forbidden ? '<span class="badge b-danger">⛔不可</span>' : `<strong style="color:var(--gold)">爆發 ${res.explosion}</strong> <span class="muted">(綜:${res.compositeScore})</span>`}</span>
-          </div>`).join('') : '<div class="muted" style="font-size:11px">該區域目前無在籍種馬。</div>'}
-        </div>`;
-      }
+      const revHtml = (revOpen && MR.cat === 'mares') ? buildRevBox(h, h.region) : '';
 
       return `<div class="horse-card ${isAceHorse(h)?'ace-card':''}">
         <div class="hc-top">
@@ -334,6 +406,7 @@ function renderMyRanchList() {
         </div>
         <div class="hc-meta">
           ${sys ? `<span class="badge ${sys.sysType==='ST'?'b-st':'b-sp'}">${escHtml(sys.jp)} ${sys.sysType}</span>` : ''}
+          ${h.sex === '牡' ? renderTraitTransitionHtml(h, APP) : ''}
           <span class="badge b-ok">仔:${h.subOutput||0}</span>
           <span class="muted" style="font-size:11px">瞬${h.shun||0}/持${h.ji||0}/消${h.sho||0}</span>
           ${h.valuationWan ? `<span class="badge b-warn">${h.valuationWan}萬</span>` : ''}
@@ -392,7 +465,7 @@ function renderMyRanchList() {
     try {
       const r = await gasCall('updateRanchRegion', { nameJp: nm, birthYear: yr, region: reg });
       if (r.ranch) APP.ranch = r.ranch;
-      if (r.activeHorses) APP.activeHorses = r.activeHorses;
+      if (r.activeHorses && !APP.scheduleDirty) APP.activeHorses = r.activeHorses;
       invalidateGraph(); APP.emit('all');
       toast(`🌍 ${nm} 已切換至 ${reg}（01 & 05 同步完成）`);
     } catch (e) { toast('❌ 切換區域失敗：' + e.message); }

@@ -14,7 +14,7 @@ import {
   getOutcrossSiresList, buildGraphIndex, inferRegionFromCountry, compareGojuon,
   renderPedigreeTreeHtml, renderHexStripHtml, invalidateGraph, formatHorseNameHtml,
   formatHorseName, renderUmaBadgeHtml, getBannedRootList, buildBannedDescendantSet,
-  previewBanImpact, classifyMasterSource, buildBossRadarNameSet, buildMasterHexPayload
+  previewBanImpact, classifyMasterSource, buildBossRadarNameSet, buildMasterHexPayload, predictEstablishTrait, renderTraitTransitionHtml
 } from './engine_graph.js';
 
 const FACTOR_CHIPS = ['スピ', 'スタ', 'パワ', '瞬発', '根性', '柔軟', '早熟', '晩成'];
@@ -26,6 +26,7 @@ const E = {
   region: 'ALL',
   yMin: 1965,
   yMax: 2005,
+  exactYear: 'ALL',
   sources: new Set(),   // OR: 'BROOD','JP_RACE','OVERSEAS_RACE','SH'
   coats: new Set(),     // OR: 'ANY_RARE','WHITE','FLAXEN_CHESTNUT','FLAXEN_LIVER','GRAY','DARK_SHIPPU'
   exactCoat: 'ALL',
@@ -48,7 +49,7 @@ const E = {
 let _shellMounted = false;
 
 function resetEncycFilters() {
-  E.q = ''; E.sex = 'ALL'; E.region = 'ALL'; E.yMin = 1965; E.yMax = 2005;
+  E.q = ''; E.sex = 'ALL'; E.region = 'ALL'; E.yMin = 1965; E.yMax = 2005; E.exactYear = 'ALL';
   E.sources.clear(); E.coats.clear(); E.exactCoat = 'ALL'; E.flags.clear(); E.factors.clear(); E.amulets.clear();
   E.doubleFactor = false; E.kMin = 0; E.kMax = 10; E.spMin = 0; E.spMax = 99; E.subMin = 0;
   E.turfMin = 'ALL'; E.dirtMin = 'ALL'; E.sortBy = 'kodashi'; E.showBanned = true;
@@ -94,14 +95,16 @@ function mountEncycShell(pane) {
         <select id="enReg" style="width:auto"><option value="ALL">全區</option><option value="JP">JP</option><option value="US">US</option><option value="EU">EU</option></select>
         <select id="enExactCoat" style="width:auto" title="精準篩選任一史實毛色 (10色)"><option value="ALL">指定毛色(10色)</option>${ALL_10_COATS.map((c)=>`<option value="${c}">${c}</option>`).join('')}</select>
         <div style="display:inline-flex;align-items:center;gap:4px">
-          <input type="number" id="enYMin" value="${E.yMin}" style="width:66px">
+          <input type="number" id="enYMin" value="${E.yMin}" style="width:62px">
           <span class="muted">~</span>
-          <input type="number" id="enYMax" value="${E.yMax}" style="width:66px">
+          <input type="number" id="enYMax" value="${E.yMax}" style="width:62px">
+          <select id="enExactYear" style="width:auto" title="快速鎖定單一生年"><option value="ALL">指定單年</option>${Array.from({length:66},(_,k)=>2025-k).map((y)=>`<option value="${y}">${y}年</option>`).join('')}</select>
         </div>
         <select id="enSort" style="width:auto">
           <option value="kodashi">💎仔出高→低</option>
           <option value="speed">⚡速度SP高→低</option>
           <option value="subtotal">📊サ計高→低</option>
+          <option value="year_desc">📅生年新→舊</option>
           <option value="year">📅生年舊→新</option>
           <option value="gojuon">PS5五十音</option>
         </select>
@@ -123,8 +126,9 @@ function mountEncycShell(pane) {
   pane.querySelector('#enSex').addEventListener('change', (e) => { E.sex = e.target.value; renderEncycBody(pane); });
   pane.querySelector('#enReg').addEventListener('change', (e) => { E.region = e.target.value; renderEncycBody(pane); });
   pane.querySelector('#enExactCoat').addEventListener('change', (e) => { E.exactCoat = e.target.value; renderEncycBody(pane); });
-  pane.querySelector('#enYMin').addEventListener('change', (e) => { E.yMin = Number(e.target.value) || 1940; renderEncycBody(pane); });
-  pane.querySelector('#enYMax').addEventListener('change', (e) => { E.yMax = Number(e.target.value) || 2030; renderEncycBody(pane); });
+  pane.querySelector('#enYMin').addEventListener('change', (e) => { E.yMin = Number(e.target.value) || 1940; E.exactYear = 'ALL'; renderEncycBody(pane); });
+  pane.querySelector('#enYMax').addEventListener('change', (e) => { E.yMax = Number(e.target.value) || 2030; E.exactYear = 'ALL'; renderEncycBody(pane); });
+  pane.querySelector('#enExactYear').addEventListener('change', (e) => { E.exactYear = e.target.value; renderEncycBody(pane); });
   pane.querySelector('#enSort').addEventListener('change', (e) => { E.sortBy = e.target.value; renderEncycBody(pane); });
   pane.querySelector('#enShowBan').addEventListener('change', (e) => { E.showBanned = e.target.checked; renderEncycBody(pane); });
   pane.querySelector('#enToggleAdv').addEventListener('click', () => { E.advOpen = !E.advOpen; renderEncycBody(pane); });
@@ -238,7 +242,8 @@ function renderEncycBody(pane) {
     if (E.sources.size > 0 && !E.sources.has(src.sourceKey)) return false;
     if (E.sex !== 'ALL' && h.sex !== E.sex) return false;
     if (E.region !== 'ALL' && src.region !== E.region) return false;
-    if (by && (by < E.yMin || by > E.yMax)) return false;
+    if (E.exactYear !== 'ALL') { if (by !== Number(E.exactYear)) return false; }
+    else if (by && (by < E.yMin || by > E.yMax)) return false;
 
     // 數值區間（仔出 / SP / サ計 / 場地）
     const kd = Number(h.subOutput || 0);
@@ -283,6 +288,11 @@ function renderEncycBody(pane) {
       if (E.flags.has('NON_ST') && sys && (sys.sysType === 'ST' || sys.blocked)) return false;
       if (E.flags.has('PURE_SP') && (!sys || sys.sysType !== 'SP' || sys.blocked)) return false;
     }
+    if (E.flags.has('EST_SP') || E.flags.has('NO_EST_ST')) {
+      const tp = predictEstablishTrait(h, APP);
+      if (E.flags.has('EST_SP') && !(tp.targetType === 'SP' && ['ESTABLISHED', 'LOCKED_SP', 'EST_SP'].includes(tp.status))) return false;
+      if (E.flags.has('NO_EST_ST') && (tp.currentType === 'ST' || ['AUTO_ST', 'BAN_ST', 'EST_ST', 'CONDITIONAL'].includes(tp.status))) return false;
+    }
 
     if (E.q.trim()) {
       const q = E.q.trim().toLowerCase();
@@ -294,7 +304,8 @@ function renderEncycBody(pane) {
 
   filtered.sort((a, b) => {
     if (E.sortBy === 'gojuon') return compareGojuon(a.nameJp, b.nameJp);
-    if (E.sortBy === 'year') return (Number(a.birthYear) || 0) - (Number(b.birthYear) || 0);
+    if (E.sortBy === 'year_desc') return ((Number(b.birthYear) || 0) - (Number(a.birthYear) || 0)) || compareGojuon(a.nameJp, b.nameJp);
+    if (E.sortBy === 'year' || E.sortBy === 'year_asc') return ((Number(a.birthYear) || 0) - (Number(b.birthYear) || 0)) || compareGojuon(a.nameJp, b.nameJp);
     if (E.sortBy === 'speed') return (Number(b.speed || 0) - Number(a.speed || 0)) || (Number(b.subOutput || 0) - Number(a.subOutput || 0));
     if (E.sortBy === 'subtotal') return (Number(b.subTotal || 0) - Number(a.subTotal || 0)) || (Number(b.speed || 0) - Number(a.speed || 0));
     return (Number(b.subOutput || 0) - Number(a.subOutput || 0)) || (Number(b.speed || 0) - Number(a.speed || 0));
@@ -306,6 +317,7 @@ function renderEncycBody(pane) {
   pane.querySelector('#enSex').value = E.sex;
   pane.querySelector('#enReg').value = E.region;
   pane.querySelector('#enExactCoat').value = E.exactCoat;
+  pane.querySelector('#enExactYear').value = String(E.exactYear);
   pane.querySelector('#enSort').value = E.sortBy;
   pane.querySelector('#enShowBan').checked = E.showBanned;
 
@@ -347,6 +359,8 @@ function renderEncycBody(pane) {
   const flagDefs = [
     ['NON_ST', '🧬避ST安全'],
     ['PURE_SP', '⚡僅純SP系'],
+    ['EST_SP', '⚡確立SP系'],
+    ['NO_EST_ST', '🚫排除確立轉ST'],
     ['EDITABLE', `✏️可Edit(≥${minEditY})`],
     ['UNIQUE_TRAIT', '⭐含[固]特性'],
     ['POT_BOTTOM', '🍲鍋底/覚醒'],
@@ -395,7 +409,7 @@ function renderEncycBody(pane) {
     return `<div class="horse-card ${isRootBan||isDescBan?'banned-card':''}">
       <div class="hc-top">
         <div style="min-width:0;flex:1">
-          <strong class="en-exp" data-k="${escHtml(k)}" style="cursor:pointer;color:var(--accent);font-size:14px">${formatHorseNameHtml(h, { owned: false, withTts: true }, APP)}</strong>
+          <strong style="color:var(--accent);font-size:14px">${formatHorseNameHtml(h, { owned: false, withTts: true }, APP)}</strong>
           <span class="muted" style="font-size:11.5px">(${h.birthYear||'?'} ${h.sex})</span>
           ${isBoss ? '<span class="badge b-danger">🔥魔王</span>' : ''}
           ${renderUmaBadgeHtml(h)}
@@ -411,6 +425,7 @@ function renderEncycBody(pane) {
 
       <div class="hc-meta">
         ${sys ? `<span class="badge ${sys.sysType==='ST'?'b-st':'b-sp'}">${escHtml(sys.jp)} ${sys.sysType}</span>` : '<span class="badge b-muted">系統不明</span>'}
+        ${h.sex === '牡' ? renderTraitTransitionHtml(h, APP) : ''}
         <span class="badge ${Number(h.speed)>=75?'b-ace':Number(h.speed)>=70?'b-warn':'b-muted'}">SP:${h.speed||'-'}</span>
         <span class="muted" style="font-size:11px">ST:${h.stamina||'-'}｜サ計:${h.subTotal||'-'}｜芝${h.turf||'-'}ダ${h.dirt||'-'}｜瞬${h.shun||0}/持${h.ji||0}/消${h.sho||0}</span>
         ${facs.length ? `<span class="badge b-purple">因:${escHtml(facs.join(' '))}</span>` : ''}
@@ -448,7 +463,7 @@ function renderEncycBody(pane) {
     </div>`;
   }).join('') || '<div class="card muted">查無符合條件馬匹（可點右上角「↺ 重設篩選」）。</div>'}</div>`;
 
-  box.querySelectorAll('.en-exp').forEach((el) => el.addEventListener('click', () => { E.expKey = E.expKey === el.dataset.k ? '' : el.dataset.k; renderEncycBody(pane); }));
+  box.querySelectorAll('.en-exp').forEach((el) => el.addEventListener('click', (e) => { if (e.target && e.target.closest && e.target.closest('.tts-btn, .tts-karaoke')) return; E.expKey = E.expKey === el.dataset.k ? '' : el.dataset.k; renderEncycBody(pane); }));
   box.querySelectorAll('.ped-toggle-g4').forEach((b) => b.addEventListener('click', () => { E.gen4Map[b.dataset.tid] = !E.gen4Map[b.dataset.tid]; renderEncycBody(pane); }));
 
   box.querySelectorAll('.en-prev').forEach((b) => b.addEventListener('click', () => {

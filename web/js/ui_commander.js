@@ -12,7 +12,7 @@ import {
   escHtml, normKey, getOutcrossSiresList, parseCoatInfo, renderCoatBadgesHtml,
   classifyMasterSource, formatHorseNameHtml, formatHorseName, renderUmaBadgeHtml,
   calcBroodmareCapacityForecast, getHistoricalAlertsForYear, buildGraphIndex, invalidateGraph,
-  parseBossRadarEntries, buildMasterHexPayload
+  parseBossRadarEntries, buildMasterHexPayload, predictEstablishTrait
 } from './engine_graph.js';
 import { calcFleetDashboardStats, calcPotBottomStaggeredRetire } from './engine_schedule.js';
 
@@ -190,9 +190,9 @@ export function renderCommander() {
             : `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${retireAlerts.slice(0, 14).map((r) => {
                 const nm = r.nameJp || r.name || '';
                 const disp = formatHorseName(nm, { owned: false }, APP).primary;
-                const tr = r.establishTrait ? `・${r.establishTrait}` : '';
-                const cls = r._isOut ? 'b-ace' : (String(r.establishTrait||'').includes('SP') ? 'b-sp' : 'b-warn');
-                return `<button type="button" class="badge ${cls} cmd-boss-jump" data-q="${escHtml(nm)}" style="cursor:pointer">${r.retireYear || r.year}退 ${escHtml(disp)}${escHtml(tr)}</button>`;
+                const tp = predictEstablishTrait(r, APP);
+                const cls = r._isOut ? 'b-ace' : tp.badgeCls;
+                return `<button type="button" class="badge ${cls} cmd-boss-jump" data-q="${escHtml(nm)}" title="${escHtml(tp.reason)}" style="cursor:pointer">${r.retireYear || r.year}退 ${escHtml(disp)}・${escHtml(tp.label)}</button>`;
               }).join('')}</div>`}
         </div>
         <div>

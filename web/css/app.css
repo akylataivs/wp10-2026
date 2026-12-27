@@ -149,3 +149,27 @@ details.acc summary { cursor: pointer; font-weight: 700; font-size: 12.5px; colo
 .trophy-item.prog { border-color: var(--accent); background: rgba(56,189,248,0.08); }
 @media (min-width: 769px) { .top-drawer { display: block; } }
 @media (max-width: 768px) { .tabs-desktop { display: none; } .bottom-nav { display: grid; } .main { padding-bottom: 84px; } .status-pill#btnConnModal span#connLabel { display: none; } }
+/* V5.4.1 Phrasing-Element Karaoke TTS, Chinese Phonetic & Gojuon Chart */
+.tts-name-block { display: inline-flex; flex-direction: column; align-items: flex-start; vertical-align: middle; line-height: 1.25; }
+.tts-name-row { display: inline-flex; align-items: center; gap: 3px; flex-wrap: wrap; }
+.tts-karaoke { cursor: pointer; border-radius: 4px; transition: background .15s; }
+.tts-karaoke:hover { background: rgba(56,189,248,0.14); }
+.tts-karaoke.tts-playing { background: rgba(56,189,248,0.12); }
+.k-mora { display: inline; padding: 0 0.5px; border-radius: 3px; transition: background .08s, color .08s; }
+.k-mora.k-active { background: var(--gold); color: #0f172a; font-weight: 800; }
+.k-tail { opacity: 0.78; font-size: 0.92em; }
+.zh-phonetic { display: block; font-size: 10.5px; font-weight: 500; color: #8da0ba; opacity: 0.85; line-height: 1.2; margin-top: 1px; letter-spacing: 0.3px; }
+body.hide-zh-phonetic .zh-phonetic { display: none !important; }
+.ped-node .zh-phonetic { font-size: 10px; line-height: 1.15; opacity: 0.8; }
+.kana-sec-rows { display: flex; flex-direction: column; gap: 6px; }
+.kana-row { display: flex; align-items: center; gap: 6px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 5px 7px; }
+.kana-row-hd { display: flex; align-items: center; gap: 5px; min-width: 96px; flex-shrink: 0; justify-content: space-between; }
+.kana-grid { display: grid; grid-template-columns: repeat(5, minmax(46px, 1fr)); gap: 5px; flex: 1; }
+.kana-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 5px 3px; border-radius: 7px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); cursor: pointer; transition: border-color .12s, background .12s, transform .08s; }
+.kana-tile:hover { border-color: var(--accent); background: rgba(56,189,248,0.14); }
+.kana-tile.speaking { border-color: var(--gold); background: rgba(251,191,36,0.26); transform: scale(1.04); box-shadow: 0 0 8px rgba(251,191,36,0.45); }
+.kana-tile.empty { visibility: hidden; pointer-events: none; border: none; background: none; }
+.kt-ch { font-size: 15px; font-weight: 800; line-height: 1.15; }
+.kt-ro { font-size: 10px; color: var(--accent); font-family: ui-monospace, monospace; line-height: 1.1; }
+.kt-zh { font-size: 10px; color: var(--muted); line-height: 1.1; }
+@media (max-width: 600px) { .kana-row { flex-direction: column; align-items: stretch; } .kana-row-hd { min-width: 0; } }

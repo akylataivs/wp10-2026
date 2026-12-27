@@ -8,22 +8,35 @@ import {
   getBannedRootList, buildBannedDescendantSet, formatHorseName
 } from './engine_graph.js';
 import { openFoalModal } from './ui_ranch_modal.js';
+import { renderKanaAdminPanel } from './ui_kana_panel.js';
 
-const A = { sub: 'foals', foalSort: 'year', sysQ: '', ancQ: '' };
+const A = { sub: 'foals', foalSort: 'year_desc', foalYear: 'ALL', sysQ: '', ancQ: '', ancYear: 'ALL', ancSort: 'sheet' };
 
 export function renderAdmin() {
   const pane = document.getElementById('pane-admin');
   if (!pane) return;
   let html = '';
 
-  if (A.sub === 'foals') {
-    const foals = [...(APP.foals || [])];
-    if (A.foalSort === 'gojuon') foals.sort((a, b) => compareGojuon(a.foalName || a.damRaw, b.foalName || b.damRaw));
-    else foals.sort((a, b) => Number(b.birthYear) - Number(a.birthYear));
+  const getSortedFoals = () => {
+    const raw = (APP.foals || []).filter((f) => A.foalYear === 'ALL' || Number(f.birthYear || 0) === Number(A.foalYear));
+    return [...raw].sort((a, b) => {
+      const aN = a.foalName || a.damRaw, bN = b.foalName || b.damRaw;
+      if (A.foalSort === 'gojuon') return compareGojuon(aN, bN);
+      if (A.foalSort === 'year_asc') return ((Number(a.birthYear) || 0) - (Number(b.birthYear) || 0)) || compareGojuon(aN, bN);
+      return ((Number(b.birthYear) || 0) - (Number(a.birthYear) || 0)) || compareGojuon(aN, bN);
+    });
+  };
+  if (A.sub === 'kana') {
+    html = '<div id="adKanaHost"></div>';
+  } else if (A.sub === 'foals') {
+    const fYears = [...new Set((APP.foals || []).map((f) => Number(f.birthYear || 0)).filter((y) => y > 1800))].sort((a, b) => b - a);
+    if (A.foalYear !== 'ALL' && !fYears.includes(Number(A.foalYear))) A.foalYear = 'ALL';
+    const foals = getSortedFoals();
     html = `<div class="card">
       <div class="card-hd"><div class="card-title">🐴 09_幼駒觀察庫 (${foals.length} 筆・支援編輯與清理SL捨棄)</div>
         <div class="ctl-row" style="margin:0">
-          <select id="adFoalSort" style="width:auto"><option value="year" ${A.foalSort==='year'?'selected':''}>產年新→舊</option><option value="gojuon" ${A.foalSort==='gojuon'?'selected':''}>PS5五十音</option></select>
+          <select id="adFoalYear" style="width:auto"><option value="ALL">全產年</option>${fYears.map((y)=>`<option value="${y}" ${String(A.foalYear)===String(y)?'selected':''}>${y}年</option>`).join('')}</select>
+          <select id="adFoalSort" style="width:auto"><option value="year_desc" ${A.foalSort==='year_desc'?'selected':''}>📅生年新→舊</option><option value="year_asc" ${A.foalSort==='year_asc'?'selected':''}>📅生年舊→新</option><option value="gojuon" ${A.foalSort==='gojuon'?'selected':''}>PS5五十音</option></select>
           <button class="btn sm primary" id="adAddFoal">➕ 新增幼駒</button>
           <button class="btn sm danger" id="adPurgeSL">🧹 清除SL捨棄</button>
         </div>
@@ -86,7 +99,15 @@ export function renderAdmin() {
     </div>`;
   } else if (A.sub === 'ancestors') {
     const aq = A.ancQ.trim().toLowerCase();
-    const ancList = (APP.ancestors || []).filter((a) => !aq || [a.en, a.jp, a.sireRaw, a.damRaw, a.root, a.shiftWarn].some((x) => String(x || '').toLowerCase().includes(aq)));
+    const aYears = [...new Set((APP.ancestors || []).map((a) => Number(a.birthYear || 0)).filter((y) => y > 1700))].sort((a, b) => b - a);
+    if (A.ancYear !== 'ALL' && !aYears.includes(Number(A.ancYear))) A.ancYear = 'ALL';
+    const ancList = (APP.ancestors || []).filter((a) => {
+      if (A.ancYear !== 'ALL' && Number(a.birthYear || 0) !== Number(A.ancYear)) return false;
+      return !aq || [a.en, a.jp, a.sireRaw, a.damRaw, a.root, a.shiftWarn].some((x) => String(x || '').toLowerCase().includes(aq));
+    });
+    if (A.ancSort === 'year_desc') ancList.sort((a, b) => ((Number(b.birthYear) || 0) - (Number(a.birthYear) || 0)) || compareGojuon(a.jp || a.en, b.jp || b.en));
+    else if (A.ancSort === 'year_asc') ancList.sort((a, b) => ((Number(a.birthYear) || 0) - (Number(b.birthYear) || 0)) || compareGojuon(a.jp || a.en, b.jp || b.en));
+    else if (A.ancSort === 'gojuon') ancList.sort((a, b) => compareGojuon(a.jp || a.en, b.jp || b.en));
     html = `<div class="card">
       <div class="card-hd"><div class="card-title">📜 03_古典始祖修正字典（${(APP.ancestors||[]).length} 筆・支援查閱與新增）</div></div>
       <div class="grid-4" style="margin-bottom:8px">
@@ -101,7 +122,7 @@ export function renderAdmin() {
       </div>
       <div class="ctl-row">
         <button class="btn primary" id="anAddBtn">➕ 新增寫入 03 表</button>
-        <input type="search" id="adAncQ" name="wp10_anc_q" autocomplete="off" spellcheck="false" value="${escHtml(A.ancQ)}" placeholder="搜尋既有 03 字典條目..." style="max-width:240px;margin-left:auto">
+        <select id="adAncYear" style="width:auto"><option value="ALL">全生年</option>${aYears.map((y)=>`<option value="${y}" ${String(A.ancYear)===String(y)?'selected':''}>${y}年</option>`).join('')}</select><select id="adAncSort" style="width:auto"><option value="sheet" ${A.ancSort==='sheet'?'selected':''}>預設序</option><option value="year_desc" ${A.ancSort==='year_desc'?'selected':''}>📅生年新→舊</option><option value="year_asc" ${A.ancSort==='year_asc'?'selected':''}>📅生年舊→新</option><option value="gojuon" ${A.ancSort==='gojuon'?'selected':''}>PS5五十音</option></select><input type="search" id="adAncQ" name="wp10_anc_q" autocomplete="off" spellcheck="false" value="${escHtml(A.ancQ)}" placeholder="搜尋既有 03 字典條目..." style="max-width:220px;margin-left:auto">
       </div>
       <div class="tbl-wrap" style="max-height:380px;overflow-y:auto"><table>
         <thead><tr><th>英文名</th><th>日文名</th><th>生年/性</th><th>父 × 母</th><th>系統</th><th>預警/備註</th></tr></thead>
@@ -173,6 +194,7 @@ export function renderAdmin() {
       <button class="chip ${A.sub==='ancestors'?'active':''}" data-as="ancestors">📜 03始祖字典</button>
       <button class="chip ${A.sub==='params04'?'active':''}" data-as="params04">⚖️ 04配種權重</button>
       <button class="chip ${A.sub==='params08'?'active':''}" data-as="params08">🎛️ 08總控參數</button>
+      <button class="chip ${A.sub==='kana'?'active':''}" data-as="kana">🗣️ 日語＆五十音</button>
       <button class="chip ${A.sub==='diag'?'active':''}" data-as="diag">🛠️ 修補＆診斷</button>
     </div>
     ${html}
@@ -187,16 +209,17 @@ export function renderAdmin() {
     return (s !== '' && !isNaN(Number(s))) ? Number(s) : s;
   };
 
-  if (A.sub === 'foals') {
+  if (A.sub === 'kana') {
+    renderKanaAdminPanel(pane.querySelector('#adKanaHost'));
+  } else if (A.sub === 'foals') {
+    pane.querySelector('#adFoalYear')?.addEventListener('change', (e) => { A.foalYear = e.target.value; renderAdmin(); });
     pane.querySelector('#adFoalSort')?.addEventListener('change', (e) => { A.foalSort = e.target.value; renderAdmin(); });
     pane.querySelector('#adAddFoal')?.addEventListener('click', () => openFoalModal(null));
     pane.querySelector('#adPurgeSL')?.addEventListener('click', async () => {
       if (!confirm('確定清除 09 表全部 SL 捨棄列？')) return;
       try { const r = await gasCall('purgeDiscardedFoals', {}); if (r.foals) APP.foals = r.foals; APP.emit('foals'); toast(`🧹 已清除 ${r.removed || 0} 列`); } catch (e) { toast('❌ ' + e.message); }
     });
-    const foals = [...(APP.foals || [])];
-    if (A.foalSort === 'gojuon') foals.sort((a, b) => compareGojuon(a.foalName || a.damRaw, b.foalName || b.damRaw));
-    else foals.sort((a, b) => Number(b.birthYear) - Number(a.birthYear));
+    const foals = getSortedFoals();
     pane.querySelectorAll('.ad-prom').forEach((b) => b.addEventListener('click', async () => {
       try { const r = await gasCall('promoteFoal', { foal: foals[Number(b.dataset.i)] }); if (r.ranch) APP.ranch = r.ranch; invalidateGraph(); APP.emit('ranch'); toast('✅ 已轉入 01 幼駒'); } catch (e) { toast('❌ ' + e.message); }
     }));
@@ -233,6 +256,8 @@ export function renderAdmin() {
       try { await gasCall('saveSystems', { systemsList: APP.systems }); APP.emit('bootstrap'); toast('✅ 02 系統表已回寫'); } catch (e) { toast('❌ ' + e.message); }
     });
   } else if (A.sub === 'ancestors') {
+    pane.querySelector('#adAncYear')?.addEventListener('change', (e) => { A.ancYear = e.target.value; renderAdmin(); });
+    pane.querySelector('#adAncSort')?.addEventListener('change', (e) => { A.ancSort = e.target.value; renderAdmin(); });
     pane.querySelector('#adAncQ')?.addEventListener('change', (e) => { A.ancQ = e.target.value; renderAdmin(); });
     pane.querySelector('#anAddBtn')?.addEventListener('click', async () => {
       const anc = {

@@ -7,7 +7,8 @@
  */
 
 import { APP } from './api.js';
-import { normKey, escHtml, FOREIGN_EN_FALLBACK, renderSpeakerBtnHtml } from './engine_dict.js';
+import { normKey, escHtml, FOREIGN_EN_FALLBACK } from './engine_dict.js';
+import { renderRichHorseNameHtml } from './engine_kana.js';
 
 export function getSchedParam(key, fallback, ctx = APP) {
   const row = (ctx.scheduleParams || []).find((p) => p.key === key);
@@ -493,7 +494,7 @@ export function isJapaneseOrigin(horse, ctx = APP) {
   }
   const nm = String(horse.nameJp || '');
   const prefix = String(getSchedParam('RANCH_PREFIX_MAIN', 'アキラ', ctx) || 'アキラ');
-  if (nm.startsWith(prefix) || horse.editLocation === '自家架空' || /-\d{2}$/.test(nm)) return true;
+  if (nm.startsWith(prefix) || horse.editLocation === '自家架空' || /[\u3040-\u30ff\u4e00-\u9fafー]-?\d{2}$/.test(nm)) return true;
   if (horse.birthCountry) return String(horse.birthCountry).trim() === '日本';
   if (horse.country) return String(horse.country).trim() === '日本';
   if (Array.isArray(horse.sources) && horse.sources.includes('日本馬') && !horse.nameEn) return true;
@@ -541,9 +542,7 @@ export function formatHorseName(horseOrName, opts = {}, ctx = APP) {
 
 export function formatHorseNameHtml(horseOrName, opts = {}, ctx = APP) {
   const { primary, secondary, meta } = formatHorseName(horseOrName, opts, ctx);
-  const tts = opts.withTts ? renderSpeakerBtnHtml(meta.jp || primary) : '';
-  const sub = secondary ? `<span class="name-sub">${escHtml(secondary)}</span>` : '';
-  return `${escHtml(primary)}${tts}${sub}`;
+  return renderRichHorseNameHtml(primary, secondary, meta, Object.assign({ showZhPhonetic: true }, opts));
 }
 
 export function renderPedigreeTreeHtml(h, ctx = APP, opts = {}) {

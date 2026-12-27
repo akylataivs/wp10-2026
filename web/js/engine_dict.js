@@ -199,7 +199,11 @@ export function isAceHorse(horse) {
 }
 
 export function toggleAceTagInNote(noteStr, enable) {
-  const cleaned = String(noteStr || '').replace(/\[👑主力\]\s*/g, '').trim();
+  const cleaned = String(noteStr || '')
+    .replace(/\[👑主力\]\s*/g, '')
+    .replace(/｜\s*｜+/g, '｜')
+    .replace(/^｜+|｜+$/g, '')
+    .trim();
   return enable ? (`[👑主力] ${cleaned}`).trim() : cleaned;
 }
 
@@ -210,7 +214,7 @@ export function countPs5Chars(str) { return [...String(str || '').trim()].length
 
 export function formatTemporaryFoalName(damName, birthYear) {
   const yy = String(Number(birthYear) || 1972).slice(-2);
-  return `${String(damName || '幼駒').trim()}-${yy}`;
+  return `${String(damName || '幼駒').trim()}${yy}`;
 }
 
 const HISTORICAL_MILESTONES = [

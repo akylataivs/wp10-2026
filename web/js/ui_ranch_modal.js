@@ -9,7 +9,7 @@ import { APP, gasCall, toast, openModalWithHistory, closeTopModal, speakHorseNam
 import {
   escHtml, normKey, ALL_10_COATS, normalizeCoatName, parseCoatInfo, inferRegionFromCountry, buildGraphIndex,
   renderPedigreeTreeHtml, invalidateGraph, isAceHorse, toggleAceTagInNote,
-  countPs5Chars, generateFoalNameSuggestions, formatHorseName, extractMasterHex7
+  countPs5Chars, generateFoalNameSuggestions, formatHorseName, formatTemporaryFoalName, extractMasterHex7
 } from './engine_graph.js';
 
 const GRADES = ['', 'S+', 'S', 'A+', 'A', 'B+', 'B', 'C+', 'C', 'D+', 'D', 'E+', 'E', 'F+', 'F', 'G+', 'G'];
@@ -153,6 +153,15 @@ export function openRanchModal(horseObj = null, idx = -1) {
   };
   refreshPed();
   body.querySelector('#rmSire').addEventListener('change', refreshPed);
+  let _autoRmName = '';
+  const syncRmTempName = () => {
+    if (!isNew || body.querySelector('#rmStatus').value !== '幼駒') return;
+    const d = body.querySelector('#rmDam').value.trim(), y = Number(body.querySelector('#rmYear').value) || APP.gameYear;
+    const inp = body.querySelector('#rmName');
+    if (d && (!inp.value.trim() || inp.value.trim() === _autoRmName)) { _autoRmName = formatTemporaryFoalName(d, y); inp.value = _autoRmName; }
+  };
+  body.querySelector('#rmYear').addEventListener('change', syncRmTempName);
+  body.querySelector('#rmStatus').addEventListener('change', syncRmTempName);
   body.querySelector('#rmDam').addEventListener('change', () => {
     const damName = body.querySelector('#rmDam').value.trim();
     const damObj = (APP.ranch || []).find((x) => normKey(x.nameJp) === normKey(damName));
@@ -160,6 +169,7 @@ export function openRanchModal(horseObj = null, idx = -1) {
       body.querySelector('#rmFam').value = damObj.femaleFamily;
       toast(`🧬 已自動繼承母馬牝系：${damObj.femaleFamily}`);
     }
+    syncRmTempName();
     refreshPed();
   });
 
@@ -404,7 +414,7 @@ export function openFoalModal(foal = null) {
       <div class="field"><label>產年</label><input type="number" id="fmYr" value="${f.birthYear}"></div>
       <div class="field"><label>父馬名 *</label><input type="text" id="fmSire" value="${escHtml(f.sireRaw)}"></div>
       <div class="field"><label>母馬名 *</label><input type="text" id="fmDam" value="${escHtml(f.damRaw)}"></div>
-      <div class="field"><label>胎次幼名（預設 母馬-YY）</label><input type="text" id="fmName" value="${escHtml(f.foalName)}" placeholder="留空自動 母馬-72"></div>
+      <div class="field"><label>胎次幼名（預設 母馬72）</label><input type="text" id="fmName" value="${escHtml(f.foalName)}" placeholder="留空自動 母馬72"></div>
       <div class="field"><label>性別</label><select id="fmSex">${optHtml(['牡','牝'], f.sex)}</select></div>
       <div class="field"><label>毛色</label><select id="fmCoat">${optHtml(['', ...ALL_10_COATS], normalizeCoatName(f.coat))}</select></div>
       <div class="field"><label>評價額</label><input type="text" id="fmVal" value="${escHtml(f.valuationText)}" placeholder="如 3.2億"></div>
@@ -418,6 +428,14 @@ export function openFoalModal(foal = null) {
     </div>
   `;
   openModalWithHistory('editModal');
+  let _autoFmName = '';
+  const syncFmTempName = () => {
+    const d = body.querySelector('#fmDam').value.trim(), y = Number(body.querySelector('#fmYr').value) || APP.gameYear;
+    const inp = body.querySelector('#fmName');
+    if (d && (!inp.value.trim() || inp.value.trim() === _autoFmName)) { _autoFmName = formatTemporaryFoalName(d, y); inp.value = _autoFmName; }
+  };
+  body.querySelector('#fmDam').addEventListener('change', syncFmTempName);
+  body.querySelector('#fmYr').addEventListener('change', syncFmTempName);
   body.querySelector('#fmClose').addEventListener('click', () => closeTopModal(false));
   body.querySelector('#fmSave').addEventListener('click', async () => {
     const dam = body.querySelector('#fmDam').value.trim();
@@ -426,7 +444,7 @@ export function openFoalModal(foal = null) {
     if (!dam && !sire) return toast('請至少填寫父馬或母馬名');
     const foalObj = {
       birthYear: yr, damRaw: dam, sireRaw: sire,
-      foalName: body.querySelector('#fmName').value.trim() || `${dam}-${String(yr).slice(-2)}`,
+      foalName: body.querySelector('#fmName').value.trim() || formatTemporaryFoalName(dam, yr),
       sex: body.querySelector('#fmSex').value, coat: body.querySelector('#fmCoat').value,
       valuationText: body.querySelector('#fmVal').value.trim(), marksText: body.querySelector('#fmMarks').value.trim(),
       status: body.querySelector('#fmStatus').value, note: body.querySelector('#fmNote').value.trim()

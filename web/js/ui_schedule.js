@@ -10,7 +10,7 @@ import { APP, gasCall, toast } from './api.js';
 import {
   escHtml, normKey, parseCoatInfo, renderCoatBadgesHtml, renderHexStripHtml,
   formatHorseNameHtml, renderUmaBadgeHtml, renderAceAndGenBadgesHtml, isAceHorse,
-  invalidateGraph, renderPedigreeTreeHtml
+  compareGojuon, invalidateGraph, renderPedigreeTreeHtml
 } from './engine_graph.js';
 import {
   autoScheduleFourWaves, autoSeatZeroCollisionFleet, buildGantt52Weeks,
@@ -21,9 +21,11 @@ import {
 import { openBrickScheduleModal, openActiveHorseModal } from './ui_schedule_modal.js';
 
 const SC = {
-  filterAge: 'ALL', showRetired: false, useTendency: true, g1Only: true,
+  filterAge: 'ALL', filterYear: 'ALL', sortBy: 'sheet', showRetired: false, useTendency: true, g1Only: true,
   show07Gallery: false, showTrophyWall: false, tplAgeFilter: 'ALL',
-  dirty: false, expKey: '', gen4Map: {}
+  get dirty() { return Boolean(APP.scheduleDirty); },
+  set dirty(v) { APP.scheduleDirty = Boolean(v); },
+  expKey: '', gen4Map: {}
 };
 
 function getRanchRecord(h) {
@@ -57,12 +59,18 @@ export function renderSchedule() {
   const collisions = detectScheduleCollisions(APP.activeHorses || []);
   const trophyWall = buildTripleCrownTrophyWall(APP.activeHorses || [], races);
 
+  const actYears = [...new Set((APP.activeHorses || []).map((h) => Number(h.birthYear || 0)).filter((y) => y > 1800))].sort((a, b) => b - a);
+  if (SC.filterYear !== 'ALL' && !actYears.includes(Number(SC.filterYear))) SC.filterYear = 'ALL';
   const list = (APP.activeHorses || []).map((h, i) => ({ h, idx: i })).filter(({ h }) => {
     if (!SC.showRetired && String(h.role || '').includes('已退役')) return false;
+    if (SC.filterYear !== 'ALL' && Number(h.birthYear || 0) !== Number(SC.filterYear)) return false;
     if (SC.filterAge === '4+') return Number(h.age) >= 4;
     if (SC.filterAge !== 'ALL') return Number(h.age) === Number(SC.filterAge);
     return true;
   });
+  if (SC.sortBy === 'year_desc') list.sort((a, b) => ((Number(b.h.birthYear) || 0) - (Number(a.h.birthYear) || 0)) || compareGojuon(a.h.nameJp, b.h.nameJp));
+  else if (SC.sortBy === 'year_asc') list.sort((a, b) => ((Number(a.h.birthYear) || 0) - (Number(b.h.birthYear) || 0)) || compareGojuon(a.h.nameJp, b.h.nameJp));
+  else if (SC.sortBy === 'gojuon') list.sort((a, b) => compareGojuon(a.h.nameJp, b.h.nameJp));
 
   const tplsFiltered = (APP.ps5Templates || []).filter((t) => {
     if (SC.tplAgeFilter === 'ALL') return true;
@@ -115,6 +123,8 @@ export function renderSchedule() {
       </div>` : ''}
       <div class="ctl-row" style="margin-bottom:0">
         ${[['ALL','全齡'],['2','2歲'],['3','3歲'],['4+','4歲+']].map(([k,l])=>`<button class="chip ${SC.filterAge===k?'active':''}" data-sa="${k}">${l}</button>`).join('')}
+        <select id="scYearF" style="width:auto" title="依出生年篩選現役馬"><option value="ALL">全生年</option>${actYears.map((y)=>`<option value="${y}" ${String(SC.filterYear)===String(y)?'selected':''}>${y}年</option>`).join('')}</select>
+        <select id="scSortSel" style="width:auto" title="現役馬排序"><option value="sheet" ${SC.sortBy==='sheet'?'selected':''}>實表序</option><option value="year_desc" ${SC.sortBy==='year_desc'?'selected':''}>📅生年新→舊</option><option value="year_asc" ${SC.sortBy==='year_asc'?'selected':''}>📅生年舊→新</option><option value="gojuon" ${SC.sortBy==='gojuon'?'selected':''}>PS5五十音</option></select>
         <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center"><input type="checkbox" id="scTend" ${SC.useTendency?'checked':''} style="width:auto">賽道傾向加權</label>
         <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center"><input type="checkbox" id="scG1Only" ${SC.g1Only?'checked':''} style="width:auto">只排G1/Jpn1</label>
         <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center"><input type="checkbox" id="scShowRet" ${SC.showRetired?'checked':''} style="width:auto">含已退役</label>
@@ -221,6 +231,8 @@ export function renderSchedule() {
   };
 
   pane.querySelectorAll('[data-sa]').forEach((b) => b.addEventListener('click', () => { SC.filterAge = b.dataset.sa; renderSchedule(); }));
+  pane.querySelector('#scYearF')?.addEventListener('change', (e) => { SC.filterYear = e.target.value; renderSchedule(); });
+  pane.querySelector('#scSortSel')?.addEventListener('change', (e) => { SC.sortBy = e.target.value; renderSchedule(); });
   pane.querySelectorAll('[data-ta]').forEach((b) => b.addEventListener('click', () => { SC.tplAgeFilter = b.dataset.ta; renderSchedule(); }));
   pane.querySelector('#scTend')?.addEventListener('change', (e) => { SC.useTendency = e.target.checked; });
   pane.querySelector('#scG1Only')?.addEventListener('change', (e) => { SC.g1Only = e.target.checked; });

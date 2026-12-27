@@ -13,7 +13,7 @@ import {
   parseCoatInfo, renderCoatBadgesHtml, compareGojuon, classifyMasterSource,
   inferRegionFromCountry, renderHexStripHtml, renderPedigreeTreeHtml, invalidateGraph,
   formatHorseName, formatHorseNameHtml, renderUmaBadgeHtml, renderAceAndGenBadgesHtml,
-  isAceHorse, buildBannedDescendantSet, buildMasterHexPayload
+  isAceHorse, buildBannedDescendantSet, buildMasterHexPayload, renderTraitTransitionHtml, renderOffspringTraitBadgeHtml
 } from './engine_graph.js';
 import { calcBreedingV51 } from './engine_breeding.js';
 
@@ -31,6 +31,9 @@ const ST = {
   exactCoat: 'ALL',
   factorFilter: 'ALL',
   onlyUniqueTrait: false,
+  onlyAceDam: false,
+  ownYearFilter: 'ALL',
+  exactYear: 'ALL',
   hideOwnedOrWish: false,
   sortBy: 'explosion',
   minKodashi: 0,
@@ -50,8 +53,25 @@ let _shellMounted = false;
 
 function getSires() {
   const ranch = APP.ranch || [];
-  const ownedSires = ranch.filter((h) => h.sex === '牡' && h.ranchStatus === '在籍中');
-  const youngOwnSires = ranch.filter((h) => h.sex === '牡' && ['現役中', '幼駒'].includes(h.ranchStatus));
+  const seen = new Set();
+  const sk = (h) => `${normKey(h.nameJp)}_${Number(h.birthYear) || 0}`;
+  const aceOwnSires = [], ownedSires = [], youngOwnSires = [];
+  const pushOwn = (h, isYoung) => {
+    const k = sk(h);
+    if (!k || seen.has(k)) return;
+    seen.add(k);
+    if (isAceHorse(h)) aceOwnSires.push(h);
+    else if (isYoung) youngOwnSires.push(h);
+    else ownedSires.push(h);
+  };
+  ranch.filter((h) => h.sex === '牡' && h.ranchStatus === '在籍中').forEach((h) => pushOwn(h, false));
+  ranch.filter((h) => h.sex === '牡' && ['現役中', '幼駒'].includes(h.ranchStatus)).forEach((h) => pushOwn(h, true));
+  (APP.activeHorses || []).filter((h) => h.sex === '牡' && !String(h.role || '').includes('已退役')).forEach((h) => {
+    pushOwn(Object.assign({ region: h.origin || 'JP', ranchStatus: '現役中' }, h), true);
+  });
+  (APP.foals || []).filter((f) => f.sex === '牡' && !String(f.status || '').includes('捨棄') && (isAceHorse(f) || String(f.status || '').includes('定案'))).forEach((f) => {
+    pushOwn({ nameJp: f.foalName, birthYear: f.birthYear, sex: '牡', sireRaw: f.sireRaw, damRaw: f.damRaw, coat: f.coat, note: f.note, region: f.region || 'JP', ranchStatus: '09幼駒' }, true);
+  });
   const archivedSires = ST.includeArchivedSires
     ? ranch.filter((h) => h.sex === '牡' && ['舊檔封存', '已退役售出'].includes(h.ranchStatus))
     : [];
@@ -59,12 +79,12 @@ function getSires() {
   (APP.master || []).forEach((h) => { if (h.sex === '牡') mMap.set(normKey(h.nameJp), h); });
   const futureSires = [];
   getOutcrossSiresList(APP).forEach((o) => {
-    if (ownedSires.some((r) => normKey(r.nameJp) === normKey(o.name))) return;
+    if ([...aceOwnSires, ...ownedSires].some((r) => normKey(r.nameJp) === normKey(o.name))) return;
     const f = mMap.get(normKey(o.name));
     futureSires.push(f ? Object.assign({ _tag: `${o.trait}/${o.region}`, _isOutcross: true, region: o.region }, f)
       : { nameJp: o.name, birthYear: o.birthYear || 1970, sex: '牡', subOutput: 7, region: o.region, _tag: `${o.trait}/${o.region}`, _isOutcross: true });
   });
-  return { ownedSires, youngOwnSires, archivedSires, futureSires };
+  return { aceOwnSires, ownedSires, youngOwnSires, archivedSires, futureSires };
 }
 
 function getHorseSpeedNum(h) {
@@ -99,7 +119,8 @@ function getDams(bannedSet, ranchStatusMap) {
       if (bannedSet.bannedKeys.has(hk) || (h.id && bannedSet.bannedIds.has(String(h.id)))) return false;
       if (ST.hideOwnedOrWish && ranchStatusMap.has(hk)) return false;
       const by = Number(h.birthYear || 0);
-      if (by < ST.yearMin || by > ST.yearMax) return false;
+      if (ST.exactYear !== 'ALL') { if (by !== Number(ST.exactYear)) return false; }
+      else if (by < ST.yearMin || by > ST.yearMax) return false;
       const ci = parseCoatInfo(h.coat, APP, h);
       if (Number(h.subOutput || 0) < mk && !ci.hits.some((x) => x.key === 'WHITE')) return false;
       if (ST.sources.size > 0 && !ST.sources.has(src.sourceKey)) return false;
@@ -112,6 +133,8 @@ function getDams(bannedSet, ranchStatusMap) {
       return true;
     });
   }
+  if (ST.pool !== 'master' && ST.onlyAceDam) list = list.filter((h) => isAceHorse(h));
+  if (ST.pool !== 'master' && ST.ownYearFilter !== 'ALL') list = list.filter((h) => Number(h.birthYear || 0) === Number(ST.ownYearFilter));
   if (ST.minSpeed > 0) list = list.filter((h) => getHorseSpeedNum(h) >= ST.minSpeed);
   if (ST.onlyUniqueTrait) list = list.filter((h) => String(h.uniqueTrait || '').includes('[固]'));
   if (ST.factorFilter !== 'ALL') {
@@ -153,6 +176,8 @@ function mountRanchShell(pane) {
               <option value="composite">⭐ 04綜合分</option>
               <option value="kodashi">💎 仔出優先</option>
               <option value="speed">⚡ 速度SP優先</option>
+              <option value="year_desc">📅 生年新→舊</option>
+              <option value="year_asc">📅 生年舊→新</option>
               <option value="gojuon">PS5五十音</option>
             </select>
           </div>
@@ -214,8 +239,8 @@ function renderBreedBody(pane) {
     if (!['舊檔封存', '已退役售出'].includes(r.ranchStatus)) ranchStatusMap.set(normKey(r.nameJp), r.ranchStatus);
   });
 
-  const { ownedSires, youngOwnSires, archivedSires, futureSires } = getSires();
-  const allSires = [...ownedSires, ...youngOwnSires, ...archivedSires, ...futureSires];
+  const { aceOwnSires, ownedSires, youngOwnSires, archivedSires, futureSires } = getSires();
+  const allSires = [...aceOwnSires, ...ownedSires, ...youngOwnSires, ...archivedSires, ...futureSires];
 
   let sire = null;
   if (APP.previewSire && ST.sireKey === '__PREVIEW__') sire = APP.previewSire;
@@ -231,7 +256,8 @@ function renderBreedBody(pane) {
     </div>`;
     prevBox.querySelector('#brClearPreview').addEventListener('click', () => {
       APP.previewSire = null;
-      ST.sireKey = ownedSires[0] ? `${ownedSires[0].nameJp}_${ownedSires[0].birthYear}` : (allSires[0] ? `${allSires[0].nameJp}_${allSires[0].birthYear}` : '');
+      const firstOwn = aceOwnSires[0] || ownedSires[0] || allSires[0];
+      ST.sireKey = firstOwn ? `${firstOwn.nameJp}_${firstOwn.birthYear}` : '';
       renderBreedBody(pane);
       toast('✅ 已清除預演，切回牧場在籍種馬');
     });
@@ -247,6 +273,7 @@ function renderBreedBody(pane) {
   };
   sireSel.innerHTML = `
     ${APP.previewSire ? `<optgroup label="⚡ 主庫自選預演"><option value="__PREVIEW__" ${ST.sireKey==='__PREVIEW__'?'selected':''}>⚡ ${escHtml(fmtOpt(APP.previewSire, false))} (${APP.previewSire.birthYear})</option></optgroup>` : ''}
+    ${aceOwnSires.length ? `<optgroup label="👑 自家主力種馬／預備種馬 (${aceOwnSires.length})">${aceOwnSires.map((s) => `<option value="${escHtml(s.nameJp)}_${s.birthYear}" ${ST.sireKey===`${s.nameJp}_${s.birthYear}`?'selected':''}>${escHtml(fmtOpt(s, true))} (${s.birthYear}・${s.ranchStatus}/${s.region||'JP'})</option>`).join('')}</optgroup>` : ''}
     <optgroup label="🏠 牧場在籍種牡馬 (${ownedSires.length})">${ownedSires.map((s) => `<option value="${escHtml(s.nameJp)}_${s.birthYear}" ${ST.sireKey===`${s.nameJp}_${s.birthYear}`?'selected':''}>${escHtml(fmtOpt(s, true))} (${s.birthYear}・${s.region||'JP'})</option>`).join('')}</optgroup>
     ${youngOwnSires.length ? `<optgroup label="🏇 自家現役／幼駒 (預演用 ${youngOwnSires.length})">${youngOwnSires.map((s) => `<option value="${escHtml(s.nameJp)}_${s.birthYear}" ${ST.sireKey===`${s.nameJp}_${s.birthYear}`?'selected':''}>${escHtml(fmtOpt(s, true))} (${s.birthYear}・${s.ranchStatus}/${s.region||'JP'})</option>`).join('')}</optgroup>` : ''}
     ${archivedSires.length ? `<optgroup label="📦 封存舊種馬 (${archivedSires.length})">${archivedSires.map((s) => `<option value="${escHtml(s.nameJp)}_${s.birthYear}" ${ST.sireKey===`${s.nameJp}_${s.birthYear}`?'selected':''}>${escHtml(fmtOpt(s, true))} (${s.birthYear})</option>`).join('')}</optgroup>` : ''}
@@ -267,6 +294,7 @@ function renderBreedBody(pane) {
       <span class="muted">仔≥</span><input type="number" id="brMinK" value="${ST.minKodashi || getSchedParam('DEFAULT_BREED_MIN_KODASHI', 7, APP)}" style="width:48px">
       <span class="muted">SP≥</span><input type="number" id="brMinSp" value="${ST.minSpeed || ''}" placeholder="0" style="width:52px" title="不修改流專用：篩選原始速度 SP 下限">
       <input type="number" id="brYMin" value="${ST.yearMin}" style="width:64px">~<input type="number" id="brYMax" value="${ST.yearMax}" style="width:64px">
+      <select id="brExactYear" style="width:auto" title="指定單一生年"><option value="ALL" ${ST.exactYear==='ALL'?'selected':''}>指定單年</option>${Array.from({length:66},(_,k)=>2025-k).map((y)=>`<option value="${y}" ${String(ST.exactYear)===String(y)?'selected':''}>${y}年</option>`).join('')}</select>
       <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center"><input type="checkbox" id="brHideOwn" ${ST.hideOwnedOrWish?'checked':''} style="width:auto">隱藏已在籍/待買</label>
     </div>`;
     mCtrl.querySelectorAll('[data-src]').forEach((b) => b.addEventListener('click', () => {
@@ -283,6 +311,7 @@ function renderBreedBody(pane) {
     mCtrl.querySelector('#brMinSp')?.addEventListener('change', (e) => { ST.minSpeed = Number(e.target.value) || 0; renderBreedBody(pane); });
     mCtrl.querySelector('#brYMin')?.addEventListener('change', (e) => { ST.yearMin = Number(e.target.value) || 1950; renderBreedBody(pane); });
     mCtrl.querySelector('#brYMax')?.addEventListener('change', (e) => { ST.yearMax = Number(e.target.value) || 2005; renderBreedBody(pane); });
+    mCtrl.querySelector('#brExactYear')?.addEventListener('change', (e) => { ST.exactYear = e.target.value; renderBreedBody(pane); });
     mCtrl.querySelector('#brHideOwn')?.addEventListener('change', (e) => { ST.hideOwnedOrWish = e.target.checked; renderBreedBody(pane); });
   } else {
     mCtrl.innerHTML = '';
@@ -301,6 +330,8 @@ function renderBreedBody(pane) {
     <select id="brInbF" style="width:auto"><option value="ALL" ${ST.inbredFilter==='ALL'?'selected':''}>近親不限</option><option value="PRESET" ${ST.inbredFilter==='PRESET'?'selected':''}>依劇本近親</option><option value="ZERO_ONLY" ${ST.inbredFilter==='ZERO_ONLY'?'selected':''}>嚴格0%異系</option></select>
     <select id="brExactCoat" style="width:auto" title="指定任一史實毛色 (10色)"><option value="ALL" ${ST.exactCoat==='ALL'?'selected':''}>指定毛色(10色)</option>${ALL_10_COATS.map((c)=>`<option value="${c}" ${ST.exactCoat===c?'selected':''}>${c}</option>`).join('')}</select>
     <select id="brFacF" style="width:auto"><option value="ALL" ${ST.factorFilter==='ALL'?'selected':''}>全因子</option><option value="DOUBLE" ${ST.factorFilter==='DOUBLE'?'selected':''}>💎雙因子(≥2)</option>${['スピ','スタ','パワ','瞬発','根性','柔軟'].map((f)=>`<option value="${f}" ${ST.factorFilter===f?'selected':''}>因子:${f}</option>`).join('')}</select>
+    ${ST.pool !== 'master' ? `<select id="brOwnYearF" style="width:auto" title="篩選池內母馬出生年"><option value="ALL">全生年</option>${[...new Set((APP.ranch||[]).filter((h)=>h.sex==='牝'&&(ST.pool==='ranch_wish'?h.ranchStatus==='待買清單':['在籍中','現役中','幼駒'].includes(h.ranchStatus))).map((h)=>Number(h.birthYear||0)).filter((y)=>y>1800))].sort((a,b)=>b-a).map((y)=>`<option value="${y}" ${String(ST.ownYearFilter)===String(y)?'selected':''}>${y}年</option>`).join('')}</select>
+    <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center;color:var(--gold)"><input type="checkbox" id="brOnlyAce" ${ST.onlyAceDam?'checked':''} style="width:auto">👑僅看主力</label>` : ''}
     <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center"><input type="checkbox" id="brOnlyUt" ${ST.onlyUniqueTrait?'checked':''} style="width:auto">⭐含[固]</label>
     ${isOwnedMatch ? `<label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center;color:${ST.simCrossRegion?'var(--gold)':'var(--accent)'}"><input type="checkbox" id="brCrossReg" ${ST.simCrossRegion?'checked':''} style="width:auto">${ST.simCrossRegion?'🔓跨區模擬中':'🔒僅同區('+(sire.region||'JP')+')'}</label>` : ''}
     <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center"><input type="checkbox" id="brIncArch" ${ST.includeArchivedSires?'checked':''} style="width:auto">含封存</label>
@@ -315,6 +346,8 @@ function renderBreedBody(pane) {
   bindC('#brExactCoat', 'change', (e) => { ST.exactCoat = e.target.value; });
   fCtrl.querySelectorAll('[data-brc]').forEach((b) => b.addEventListener('click', () => { ST.coatFilter = b.dataset.brc; renderBreedBody(pane); }));
   bindC('#brFacF', 'change', (e) => { ST.factorFilter = e.target.value; });
+  bindC('#brOwnYearF', 'change', (e) => { ST.ownYearFilter = e.target.value; });
+  bindC('#brOnlyAce', 'change', (e) => { ST.onlyAceDam = e.target.checked; });
   bindC('#brOnlyUt', 'change', (e) => { ST.onlyUniqueTrait = e.target.checked; });
   bindC('#brCrossReg', 'change', (e) => { ST.simCrossRegion = e.target.checked; });
   bindC('#brIncArch', 'change', (e) => { ST.includeArchivedSires = e.target.checked; });
@@ -341,6 +374,8 @@ function renderBreedBody(pane) {
 
   rows.sort((a, b) => {
     if (ST.sortBy === 'gojuon') return compareGojuon(a.dam.nameJp, b.dam.nameJp);
+    if (ST.sortBy === 'year_desc') return ((Number(b.dam.birthYear) || 0) - (Number(a.dam.birthYear) || 0)) || compareGojuon(a.dam.nameJp, b.dam.nameJp);
+    if (ST.sortBy === 'year_asc') return ((Number(a.dam.birthYear) || 0) - (Number(b.dam.birthYear) || 0)) || compareGojuon(a.dam.nameJp, b.dam.nameJp);
     if (a.res.forbidden !== b.res.forbidden) return a.res.forbidden ? 1 : -1;
     if (ST.sortBy === 'composite') return b.res.compositeScore - a.res.compositeScore;
     if (ST.sortBy === 'kodashi') return (b.res.effKodashi - a.res.effKodashi) || (b.res.explosion - a.res.explosion);
@@ -355,7 +390,7 @@ function renderBreedBody(pane) {
   const shown = rows.slice(0, 80);
   const sireDisp = sire ? formatHorseName(sire, { owned: sire.ranchStatus === '在籍中' }, APP).primary : '-';
   pane.querySelector('#brSummaryLine').innerHTML = sire
-    ? `父馬：<strong>${escHtml(sireDisp)}</strong> (${sire.birthYear}・${sire.region||'JP'}) ${renderAceAndGenBadgesHtml(sire, APP)}｜命中 <strong>${rows.length}</strong> 匹（顯示前 80）${ST.pool==='master' && banned.count ? `｜⛔已屏蔽封殺血脈 ${banned.count} 匹` : ''}`
+    ? `父馬：<strong>${escHtml(sireDisp)}</strong> (${sire.birthYear}・${sire.region||'JP'}) ${renderAceAndGenBadgesHtml(sire, APP)} ${renderTraitTransitionHtml(sire, APP, { force: true })}｜命中 <strong>${rows.length}</strong> 匹（顯示前 80）${ST.pool==='master' && banned.count ? `｜⛔已屏蔽封殺血脈 ${banned.count} 匹` : ''}`
     : '請先選擇種牡馬。';
 
   const listBox = pane.querySelector('#brResultList');
@@ -379,7 +414,7 @@ function renderBreedBody(pane) {
     return `<div class="horse-card ${isAceHorse(dam)?'ace-card':''}">
       <div class="hc-top">
         <div style="min-width:0;flex:1">
-          <strong class="br-exp" data-k="${escHtml(key)}" style="cursor:pointer;color:var(--accent);font-size:14px">${formatHorseNameHtml(dam, { owned: isOwnedPool, withTts: true }, APP)}</strong>
+          <strong style="color:var(--accent);font-size:14px">${formatHorseNameHtml(dam, { owned: isOwnedPool, withTts: true }, APP)}</strong>
           <span class="muted" style="font-size:11.5px">(${dam.birthYear})</span>
           ${isOwnedPool && dam.ranchStatus && dam.ranchStatus !== '在籍中' ? `<span class="badge b-purple">${escHtml(dam.ranchStatus)}</span>` : ''}
           ${existSt ? `<span class="badge ${existSt==='待買清單'?'b-warn':'b-ok'}">${existSt==='待買清單'?'🛒已待買':'🏠已在籍'}</span>` : ''}
@@ -396,6 +431,7 @@ function renderBreedBody(pane) {
         <span class="badge b-sp">${regTag}</span>
         ${res.regionMismatch ? '<span class="badge b-warn">🌐異區須移籍</span>' : ''}
         <span class="badge ${res.damSysType==='ST'?'b-st':'b-sp'}">${escHtml(res.damSysName)}(${res.damSysType})</span>
+        ${renderOffspringTraitBadgeHtml(sire, dam, APP)}
         <span class="badge b-ok">仔:${res.effKodashi}</span>
         ${spDisp ? `<span class="badge ${spIsMax?'b-ace':(Number(spDisp)>=70?'b-warn':'b-muted')}">SP:${escHtml(spDisp)}</span>` : ''}
         ${dam.subTotal ? `<span class="muted" style="font-size:11px">サ計:${dam.subTotal}</span>` : ''}
@@ -421,7 +457,8 @@ function renderBreedBody(pane) {
     </div>`;
   }).join('') || (ST.pool === 'master' ? '<div class="card muted">查無符合條件母馬（可放寬生年範圍、仔出/SP門檻或系統篩選）。</div>' : '<div class="card muted">查無符合條件母馬（若開啟同區鎖定，可勾選「🔓跨區模擬」檢視他區母馬）。</div>')}</div>`;
 
-  listBox.querySelectorAll('.br-exp').forEach((el) => el.addEventListener('click', () => {
+  listBox.querySelectorAll('.br-exp').forEach((el) => el.addEventListener('click', (e) => {
+    if (e.target && e.target.closest && e.target.closest('.tts-btn, .tts-karaoke')) return;
     ST.expandedKey = ST.expandedKey === el.dataset.k ? '' : el.dataset.k; renderBreedBody(pane);
   }));
   listBox.querySelectorAll('.ped-toggle-g4').forEach((b) => b.addEventListener('click', () => {

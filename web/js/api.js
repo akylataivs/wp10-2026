@@ -17,13 +17,16 @@ const LANG_ORDER = ['ps5', 'bilingual', 'jp'];
 const LANG_LABELS = { ps5: '🌐 實機', bilingual: '🔤 雙語', jp: '日文' };
 
 export const APP = {
-  version: 'V5.4.0 PWA',
+  version: 'V5.4.1 PWA',
   schemaVersion: 54,
-  gameYear: Number(lsGet('wp10_v5_year', '1976')),
+  gameYear: Number(lsGet('wp10_v5_year', '1972')),
   editWindow: lsGet('wp10_v5_win', ''),
   preset: lsGet('wp10_v5_preset', 'presetA'),
   langMode: lsGet('wp10_v5_lang', 'ps5'),
   editFlowMode: lsGet('wp10_v5_edit_mode', '1') !== '0',
+  scheduleDirty: false,
+  ttsRate: Math.max(0.5, Math.min(1.2, Number(lsGet('wp10_v5_tts_rate', '0.92')) || 0.92)),
+  showZhPhonetic: lsGet('wp10_v5_show_zh_phonetic', '1') !== '0',
   activeTab: 'commander',
   navStack: ['commander'],
   connected: false,
@@ -127,17 +130,134 @@ export function setBanner(text, pct = '') {
   if (p) p.textContent = pct;
 }
 
-export function speakHorseName(text) {
+let _ttsSessionId = 0;
+let _ttsTimers = [];
+let _activeKaraokeEl = null;
+
+function clearKaraokeState_() {
+  _ttsTimers.forEach((t) => clearTimeout(t));
+  _ttsTimers = [];
+  if (_activeKaraokeEl) {
+    _activeKaraokeEl.querySelectorAll('.k-active').forEach((el) => el.classList.remove('k-active'));
+    _activeKaraokeEl.classList.remove('tts-playing');
+    _activeKaraokeEl = null;
+  }
+}
+
+export function stopSpeech() {
+  _ttsSessionId += 1;
+  clearKaraokeState_();
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try { window.speechSynthesis.cancel(); } catch {}
+  }
+}
+
+export function syncZhPhoneticBodyClass() {
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.classList.toggle('hide-zh-phonetic', !APP.showZhPhonetic);
+  }
+}
+
+export function setTtsRate(rateVal) {
+  const r = Math.max(0.5, Math.min(1.2, Number(rateVal) || 0.92));
+  APP.ttsRate = Number(r.toFixed(2));
+  lsSet('wp10_v5_tts_rate', APP.ttsRate);
+  APP.emit('tts');
+  return APP.ttsRate;
+}
+
+export function setShowZhPhonetic(show) {
+  APP.showZhPhonetic = Boolean(show);
+  lsSet('wp10_v5_show_zh_phonetic', APP.showZhPhonetic ? '1' : '0');
+  syncZhPhoneticBodyClass();
+  APP.emit('tts');
+  return APP.showZhPhonetic;
+}
+
+export function speakHorseName(text, karaokeEl = null) {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return toast('此瀏覽器不支援語音發音');
-  const s = String(text || '').replace(/-\d{2}$/, '').trim();
+  const s = String(text || '').trim().replace(/([\u3040-\u30ff\u4e00-\u9fafー])-?\d{2}$/, '$1').trim();
   if (!s) return;
+  stopSpeech();
+  const sid = _ttsSessionId;
+  const rate = APP.ttsRate || 0.92;
   try {
-    window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(s);
     u.lang = /[a-zA-Z]/.test(s) && !/[\u3040-\u30ff\u4e00-\u9faf]/.test(s) ? 'en-US' : 'ja-JP';
-    u.rate = 0.92;
+    u.rate = rate;
+    const moras = karaokeEl ? [...karaokeEl.querySelectorAll('.k-mora')] : [];
+    let boundaryActive = false;
+    const highlightIdx = (idx) => {
+      if (sid !== _ttsSessionId || !moras.length) return;
+      moras.forEach((m, i) => m.classList.toggle('k-active', i === idx));
+    };
+    if (karaokeEl && moras.length) {
+      _activeKaraokeEl = karaokeEl;
+      karaokeEl.classList.add('tts-playing');
+      highlightIdx(0);
+      const stepMs = Math.max(95, Math.round(165 / rate));
+      for (let i = 1; i < moras.length; i++) {
+        _ttsTimers.push(setTimeout(() => { if (!boundaryActive) highlightIdx(i); }, stepMs * i));
+      }
+      u.onboundary = (ev) => {
+        if (sid !== _ttsSessionId) return;
+        const ci = Number(ev.charIndex || 0);
+        if (ci > 0) boundaryActive = true;
+        let pick = 0;
+        for (let i = 0; i < moras.length; i++) {
+          if (Number(moras[i].dataset.ci || 0) <= ci) pick = i;
+        }
+        highlightIdx(pick);
+      };
+    }
+    const finish = () => { if (sid === _ttsSessionId) clearKaraokeState_(); };
+    u.onend = finish;
+    u.onerror = finish;
+    _ttsTimers.push(setTimeout(finish, Math.max(1800, Math.round((s.length * 420) / rate) + 1200)));
     window.speechSynthesis.speak(u);
-  } catch (e) { toast('發音失敗：' + e.message); }
+  } catch (e) { clearKaraokeState_(); toast('發音失敗：' + e.message); }
+}
+
+export function speakQueue(items = [], opts = {}) {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return toast('此瀏覽器不支援語音發音');
+  if (!Array.isArray(items) || !items.length) return;
+  stopSpeech();
+  const sid = _ttsSessionId;
+  const playSessionId = sid;
+  const gapMs = Math.max(150, Math.min(2000, Number(opts.gapMs) || 500));
+  const loop = Boolean(opts.loop);
+  const onDone = typeof opts.onDone === 'function' ? opts.onDone : null;
+  let idx = 0;
+  const playNext = () => {
+    if (playSessionId !== _ttsSessionId) return;
+    if (idx >= items.length) {
+      if (loop) { idx = 0; }
+      else { if (onDone) onDone(); return; }
+    }
+    const cur = items[idx++];
+    const text = String((typeof cur === 'string' ? cur : cur.text) || '').trim();
+    if (!text) { playNext(); return; }
+    const rate = APP.ttsRate || 0.92;
+    if (cur && typeof cur.onStart === 'function') cur.onStart();
+    let settled = false;
+    const advance = () => {
+      if (settled || playSessionId !== _ttsSessionId) return;
+      settled = true;
+      if (cur && typeof cur.onEnd === 'function') cur.onEnd();
+      _ttsTimers.push(setTimeout(playNext, gapMs));
+    };
+    try {
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'ja-JP';
+      u.rate = rate;
+      u.onend = advance;
+      u.onerror = advance;
+      const watchdogMs = Math.max(1800, Math.round((text.length * 420) / rate) + 1200);
+      _ttsTimers.push(setTimeout(advance, watchdogMs));
+      window.speechSynthesis.speak(u);
+    } catch { advance(); }
+  };
+  playNext();
 }
 
 export function getApiConfig() { try { return JSON.parse(lsGet(CFG_KEY, '{}')); } catch { return {}; } }
@@ -364,7 +484,7 @@ export async function syncHotSmart(silent = false) {
     const hot = await gasCall('syncHot', { clientDigests: od });
     if (Array.isArray(hot.ranch)) APP.ranch = hot.ranch;
     if (Array.isArray(hot.systems)) APP.systems = hot.systems;
-    if (Array.isArray(hot.activeHorses)) APP.activeHorses = hot.activeHorses;
+    if (Array.isArray(hot.activeHorses) && !APP.scheduleDirty) APP.activeHorses = hot.activeHorses;
     if (Array.isArray(hot.foals)) APP.foals = hot.foals;
     if (hot.digests) APP.hotDigests = Object.assign({}, APP.hotDigests, hot.digests);
     const snap = await idbGet('sheets_snapshot');
@@ -431,6 +551,7 @@ export function closeTopModal(fromPop = false) {
 }
 
 export function switchTab(tabId, opts = {}) {
+  stopSpeech();
   const fromPop = Boolean(opts.fromPop);
   if (!document.getElementById('pane-' + tabId)) tabId = 'commander';
   APP.activeTab = tabId;
@@ -509,12 +630,19 @@ function initShell() {
     }
   });
 
+  syncZhPhoneticBodyClass();
   document.addEventListener('click', (e) => {
-    const btn = e.target.closest('.tts-btn');
-    if (btn) { e.stopPropagation(); speakHorseName(btn.dataset.say); }
-  });
+    const ttsEl = e.target && e.target.closest ? e.target.closest('.tts-btn, .tts-karaoke') : null;
+    if (ttsEl) {
+      e.preventDefault();
+      e.stopPropagation();
+      const row = ttsEl.closest('.tts-name-row');
+      const kEl = ttsEl.classList.contains('tts-karaoke') ? ttsEl : (row ? row.querySelector('.tts-karaoke') : null);
+      speakHorseName(ttsEl.dataset.say || (kEl ? kEl.dataset.say : ''), kEl);
+    }
+  }, { capture: true });
 
-  yr?.addEventListener('change', () => { APP.gameYear = Math.max(1968, Math.min(2045, Number(yr.value) || 1976)); lsSet('wp10_v5_year', APP.gameYear); APP.emit('time'); });
+  yr?.addEventListener('change', () => { APP.gameYear = Math.max(1968, Math.min(2045, Number(yr.value) || 1972)); lsSet('wp10_v5_year', APP.gameYear); APP.emit('time'); });
   wn?.addEventListener('change', () => { APP.editWindow = wn.value; lsSet('wp10_v5_win', APP.editWindow); APP.emit('time'); });
   pr?.addEventListener('change', () => { APP.preset = pr.value; lsSet('wp10_v5_preset', APP.preset); APP.emit('preset'); });
   em?.addEventListener('change', () => {

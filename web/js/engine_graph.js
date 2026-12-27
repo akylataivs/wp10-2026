@@ -16,6 +16,10 @@ import {
   parseBossRadarEntries, buildBossRadarNameSet, buildMasterHexPayload
 } from './engine_dict.js';
 import {
+  stripFoalYearForTts, tokenizeKanaMoras, kanaToZhPhonetic, toZhPhonetic,
+  renderRichHorseNameHtml, GOJUON_SECTIONS
+} from './engine_kana.js';
+import {
   getSchedParam, invalidatePedigreeCache, buildGraphIndex,
   isJapaneseOrigin, getHorseNameMeta, formatHorseName,
   formatHorseNameHtml, renderPedigreeTreeHtml
@@ -30,7 +34,9 @@ export {
   parseBossRadarEntries, buildBossRadarNameSet, buildMasterHexPayload,
   getSchedParam, invalidatePedigreeCache, buildGraphIndex,
   isJapaneseOrigin, getHorseNameMeta, formatHorseName,
-  formatHorseNameHtml, renderPedigreeTreeHtml
+  formatHorseNameHtml, renderPedigreeTreeHtml,
+  stripFoalYearForTts, tokenizeKanaMoras, kanaToZhPhonetic, toZhPhonetic,
+  renderRichHorseNameHtml, GOJUON_SECTIONS
 };
 
 export function getBreedParam(key, preset = 'presetA', fallback = 0, ctx = APP) {
@@ -382,4 +388,90 @@ export function calcBroodmareCapacityForecast(ctx = APP) {
   });
 
   return { caps, used, ownLine, forecast, totalCap: caps.JP + caps.US + caps.EU, totalUsed: used.JP + used.US + used.EU, years: [yr, yr + 1, yr + 2] };
+}
+const GAS03_1968_RULES = [
+  [['northerndancer','ノーザンダンサー'],'SP','LOCKED_SP','1968自動確立SP'],
+  [['millreef','ミルリーフ'],'SP','LOCKED_SP','1968確立SP(勿手動確立Never Bend)'],
+  [['redgod','レッドゴッド'],'SP','LOCKED_SP','1968保SP'],
+  [['neverbend','ネヴァーベンド'],'ST','BAN_ST','禁手動確立否則轉ST'],
+  [['sirgaylord','サーゲイロード'],'ST','AUTO_ST','1976年末自動轉ST'],
+  [['danehill','デインヒル'],'ST','AUTO_ST','2002自動轉ST(承Ribot)'],
+  [['sadlerswells','サドラーズウェルズ'],'ST/SP','CONDITIONAL','1997轉ST(救Bold Reason可SP)'],
+  [['galileo','ガリレオ'],'ST/SP','CONDITIONAL','2014隨父連動']
+];
+const SUBLINE_1968_OVERRIDE = [
+  [['halo','ヘイロー'],'SP','LOCKED_SP','1968副線覆寫SP'],
+  [['secretariat','セクレタリアト'],'SP','LOCKED_SP','1968副線覆寫SP']
+];
+function matchRuleTbl(ks, tb) { for (const [a,t,st,n] of tb) if (a.some((k)=>ks.includes(k))) return {t,st,n}; return null; }
+function mkTr(cur, sNm, t, st, cert, reason) {
+  const c = `現況${cur}`, mp = {
+    ESTABLISHED: [t==='SP'?'b-sp':(t==='ST'?'b-st':'b-muted'), t==='SP'?'已確立⚡SP':(t==='ST'?'已確立🔴ST':'已確立⚪無')],
+    LOCKED_SP: ['b-sp', `${c}➜確立⚡SP`], BAN_ST: ['b-danger', `${c}➜禁確立🔴ST`],
+    AUTO_ST: ['b-st', `${c}➜轉🔴ST`], CONDITIONAL: ['b-warn', `${c}➜⚠️條件可變`],
+    EST_SP: ['b-sp', `${c}➜推估⚡SP`], EST_ST: ['b-st', `${c}➜推估🔴ST`],
+    EST_NONE: ['b-muted', `${c}➜推估⚪無`], LOCKED_NONE: ['b-muted', `${c}➜確立⚪無`]
+  };
+  const [badgeCls, label] = mp[st] || ['b-muted', `${c}➜確立⚪無`];
+  return { currentType: cur, currentSysName: sNm, targetType: t, status: st, certainty: cert, badgeCls, label, reason };
+}
+export function predictEstablishTrait(horseOrObj, ctx = APP) {
+  const g = buildGraphIndex(ctx), raw = typeof horseOrObj === 'string' ? { nameJp: horseOrObj } : (horseOrObj || {});
+  const nm = raw.nameJp || raw.nameEn || raw.name || '', base = nm ? (g.lookupHorse(nm, Number(raw.birthYear || 0)) || {}) : {};
+  const m = Object.assign({}, base, raw, {
+    nameJp: raw.nameJp || base.nameJp || raw.name || '', nameEn: raw.nameEn || base.nameEn || '',
+    sireRaw: raw.sireRaw || base.sireRaw || '', damRaw: raw.damRaw || base.damRaw || '',
+    factors: (Array.isArray(raw.factors) && raw.factors.length) ? raw.factors : base.factors,
+    factorsRaw: raw.factorsRaw || base.factorsRaw || '', establishTrait: raw.establishTrait || base.establishTrait || ''
+  });
+  const ks = [normKey(m.nameJp), normKey(m.nameEn)].filter(Boolean), cs = g.getSysOfHorse(m);
+  const cur = cs ? (cs.sysType || '無') : '無', sNm = cs ? (cs.jp || cs.key || '不明') : '不明';
+  for (const k of ks) { const d = g.sysByKey.get(k); if (d) return mkTr(d.sysType||'無', d.jp||sNm, d.sysType||'無', 'ESTABLISHED', 'CERTAIN', `02表已確立:${d.jp}`); }
+  const r2a = matchRuleTbl(ks, GAS03_1968_RULES);
+  if (r2a) return mkTr(cur, sNm, r2a.t, r2a.st, 'CERTAIN', r2a.n);
+  let mTr = String(m.establishTrait || '').trim();
+  if (!mTr && ctx && ctx.meta && Array.isArray(ctx.meta.sireRetirements)) {
+    const hit = ctx.meta.sireRetirements.find((it) => ks.includes(normKey(it.nameJp||it.name||'')) || ks.includes(normKey(it.nameEn||'')));
+    if (hit && hit.establishTrait) mTr = String(hit.establishTrait).trim();
+  }
+  if (mTr) {
+    if (mTr.includes('/')) return mkTr(cur, sNm, mTr, 'CONDITIONAL', 'CERTAIN', `Meta條件可變:${mTr}`);
+    if (/SP/i.test(mTr)) return mkTr(cur, sNm, 'SP', 'LOCKED_SP', 'CERTAIN', `Meta確立:${mTr}`);
+    if (/ST/i.test(mTr)) return mkTr(cur, sNm, 'ST', 'AUTO_ST', 'CERTAIN', `Meta確立:${mTr}`);
+    return mkTr(cur, sNm, '無', 'LOCKED_NONE', 'CERTAIN', `Meta確立:${mTr}`);
+  }
+  const r2c = matchRuleTbl(ks, SUBLINE_1968_OVERRIDE);
+  if (r2c) return mkTr(cur, sNm, r2c.t, r2c.st, 'CERTAIN', r2c.n);
+  const fs = Array.isArray(m.factors) ? m.factors.join(' ') : String(m.factorsRaw || '');
+  const hasSp = /スピ|speed/i.test(fs), hasSt = /スタ|stamina/i.test(fs);
+  if (cur === 'SP') return (!hasSt || hasSp) ? mkTr(cur, sNm, 'SP', 'EST_SP', 'ESTIMATED', '父系SP繼承') : mkTr(cur, sNm, 'SP/ST', 'CONDITIONAL', 'ESTIMATED', '父SP但自身帶スタ');
+  if (cur === 'ST') return mkTr(cur, sNm, 'ST', 'EST_ST', 'ESTIMATED', (hasSp&&!hasSt)?'父ST(帶スピ衝突仍警戒)':'父系ST繼承');
+  if (hasSp && !hasSt) return mkTr(cur, sNm, 'SP', 'EST_SP', 'ESTIMATED', '自身スピ推估SP');
+  if (hasSt && !hasSp) return mkTr(cur, sNm, 'ST', 'EST_ST', 'ESTIMATED', '自身スタ推估ST');
+  if (hasSp && hasSt) return mkTr(cur, sNm, 'SP/ST', 'CONDITIONAL', 'ESTIMATED', '雙因子視順位');
+  const bms = g.resolvePed3(m).mf ? g.getSysOfHorse(g.resolvePed3(m).mf) : null;
+  if (bms && bms.sysType === 'SP') return mkTr(cur, sNm, 'SP', 'EST_SP', 'ESTIMATED', `承母父${bms.jp}(SP)`);
+  if (bms && bms.sysType === 'ST') return mkTr(cur, sNm, 'ST', 'EST_ST', 'ESTIMATED', `承母父${bms.jp}(ST)`);
+  return mkTr(cur, sNm, '無', 'EST_NONE', 'ESTIMATED', '父/自身/母父皆無特性');
+}
+export function predictOffspringEstablishTrait(sire, dam, ctx = APP) {
+  const g = buildGraphIndex(ctx), sp = predictEstablishTrait(sire, ctx), bs = g.getSysOfHorse(dam);
+  const bp = (dam && dam.sireRaw) ? predictEstablishTrait({ nameJp: dam.sireRaw }, ctx) : null;
+  if (sp.status === 'BAN_ST') return { level:'warn', badgeCls:'b-warn', label:'⚠️父禁手動確立(保SP/確立轉ST)', reason: sp.reason };
+  if (sp.status === 'AUTO_ST' || sp.targetType === 'ST') return { level:'danger', badgeCls:'b-st', label:'🔴父轉ST・產駒確立恐轉ST', reason: sp.reason };
+  if (sp.status === 'CONDITIONAL') return { level:'warn', badgeCls:'b-warn', label:'⚠️父系統條件可變(轉ST風險)', reason: sp.reason };
+  if (sp.targetType === 'SP') return { level:'sp', badgeCls:'b-sp', label:'🔒生公馬確立承SP(避純スタ)', reason: sp.reason };
+  if ((bp&&bp.targetType==='ST')||(bs&&bs.sysType==='ST')) return { level:'danger', badgeCls:'b-st', label:'🔴父無/母父ST・無スピ恐轉ST', reason:'母父ST' };
+  if ((bp&&bp.targetType==='SP')||(bs&&bs.sysType==='SP')) return { level:'sp', badgeCls:'b-sp', label:'⚡生公馬確立承母父SP(避スタ)', reason:'承母父SP' };
+  return { level:'none', badgeCls:'b-muted', label:'⚪生公馬確立視自身因子(刷スピ)', reason:'皆無特性' };
+}
+export function renderTraitTransitionHtml(horse, ctx = APP, opts = {}) {
+  if (!horse || (!opts.force && horse.sex && horse.sex !== '牡')) return '';
+  const p = predictEstablishTrait(horse, ctx);
+  return `<span class="badge ${p.badgeCls}" title="${escHtml(p.reason)}">${escHtml(p.label)}</span>`;
+}
+export function renderOffspringTraitBadgeHtml(sire, dam, ctx = APP) {
+  if (!sire || !dam) return '';
+  const o = predictOffspringEstablishTrait(sire, dam, ctx);
+  return `<span class="badge ${o.badgeCls}" title="${escHtml(o.reason)}">${escHtml(o.label)}</span>`;
 }
