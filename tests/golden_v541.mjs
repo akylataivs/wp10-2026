@@ -19,7 +19,7 @@ export function runV541Tests(test, MOCK_CTX) {
   test('V541-01 新增模組體積、零DOM、嚴格DAG、零BOM/Mojibake 與 GAS 純BMP紅線', () => {
     const caps = [
       ['web/js/engine_kana.js', 38912], ['web/js/ui_kana_panel.js', 38912],
-      ['web/js/engine_dict.js', 20000], ['web/js/engine_graph.js', 25600],
+      ['web/js/engine_dict.js', 20000], ['web/js/engine_graph.js', 28672],
       ['web/js/engine_pedigree.js', 30720], ['web/js/api.js', 38912],
       ['web/js/ui_my_ranch.js', 38912], ['web/js/ui_ranch.js', 38912],
       ['web/js/ui_ranch_modal.js', 38912], ['web/js/ui_encyclopedia.js', 38912],

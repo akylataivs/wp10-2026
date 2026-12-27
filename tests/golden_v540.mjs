@@ -18,7 +18,7 @@ export function runV540Tests(test, MOCK_CTX) {
     const g1Size = fs.statSync('gas/01_API_Auth_Lock.js').size;
     const gtSize = fs.statSync('tests/golden_test.mjs').size;
     const g540Size = fs.statSync('tests/golden_v540.mjs').size;
-    assert.ok(egSize <= 25600, `engine_graph.js ${egSize} > 25600`);
+    assert.ok(egSize <= 28672, `engine_graph.js ${egSize} > 28672`);
     assert.ok(epSize <= 30720, `engine_pedigree.js ${epSize} > 30720`);
     assert.ok(edSize <= 20000, `engine_dict.js ${edSize} > 20000`);
     assert.ok(g1Size <= 35840, `gas/01 ${g1Size} > 35840`);

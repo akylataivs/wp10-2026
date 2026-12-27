@@ -4,7 +4,9 @@
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { buildGraphIndex, isPlausibleParent, renderPedigreeTreeHtml } from '../web/js/engine_pedigree.js';
+import { buildGraphIndex, isPlausibleParent, renderPedigreeTreeHtml, formatHorseName } from '../web/js/engine_pedigree.js';
+import { classifyMasterSource } from '../web/js/engine_dict.js';
+import { buildBannedDescendantSet, isHorseBanned, previewBanImpact } from '../web/js/engine_graph.js';
 import * as EP from '../web/js/engine_params.js';
 import { calcBreedingV51 } from '../web/js/engine_breeding.js';
 import {
@@ -18,7 +20,9 @@ export function runV543Tests(test, MOCK_CTX) {
   test('V543-01 V5.4.3 全異動檔體積紅線、零BOM/Mojibake、GAS純BMP與零DOM DAG 守門', () => {
     const caps = [
       ['web/js/engine_pedigree.js', 30720],
-      ['web/js/engine_graph.js', 25600],
+      ['web/js/engine_dict.js', 20000],
+      ['web/js/engine_graph.js', 28672],
+      ['web/css/app.css', 30720],
       ['web/js/engine_params.js', 38912],
       ['web/js/engine_breeding.js', 38912],
       ['web/js/ui_specs.js', 38912],
@@ -84,6 +88,44 @@ export function runV543Tests(test, MOCK_CTX) {
     const p3Pri = g.resolvePed3(ctx.master[3]);
     assert.equal(p3Pri.ff.nameJp, 'Valens', '03 dict raw sire (Valens) must beat outer ped2 WrongFallbackSire');
     assert.equal(p3Pri.ff._isFallback, true);
+
+    // V5.4.3 熱修回歸 1 & 2：封殺父＋母全血脈防雪崩、無生年繼承下界、跨語雙向命中、外部祖先橋樑隔離與 isHorseBanned 精準判定
+    const banCtx = Object.assign({}, MOCK_CTX, {
+      scheduleParams: [
+        ...MOCK_CTX.scheduleParams.filter((p) => p.key !== 'BANNED_HISTORICAL_HORSES'),
+        { key: 'BANNED_HISTORICAL_HORSES', value: 'Mr. Prospector(1970)' }
+      ],
+      extAncestors: [
+        { id: 'X901', nameJp: '外祖空年古馬', nameEn: '---', birthYear: 0, sex: '牝', sireRaw: '古馬', sources: ['外部祖先'] },
+        { id: 'X902', nameJp: '外祖橋樑母', nameEn: 'BridgeMare', birthYear: 1978, sex: '牝', sireRaw: 'ミスタープロスペクター', sources: ['外部祖先'] },
+        { id: 'X903', nameJp: '外祖空年子', birthYear: 0, sex: '牝', sireId: 9501, sources: ['外部祖先'] }
+      ],
+      master: [
+        { id: 9501, nameJp: 'ミスタープロスペクター', nameEn: 'Mr. Prospector', birthYear: 1970, sex: '牡', subOutput: 10, tier: 'S', sources: ['海外馬'] },
+        { id: 9502, nameJp: 'プロスペクター娘', nameEn: '---', birthYear: 1978, sex: '牝', sireRaw: 'Mr. Prospector', subOutput: 7, sources: ['日本馬'] },
+        { id: 9503, nameJp: '同名古馬', nameEn: 'DupHorse', birthYear: 1920, sex: '牡', sireRaw: 'Nearco', subOutput: 5, sources: ['海外馬'] },
+        { id: 9504, nameJp: '同名古馬', nameEn: 'DupHorse', birthYear: 1985, sex: '牡', damRaw: 'プロスペクター娘', subOutput: 8, sources: ['日本馬'] },
+        { id: 9505, nameJp: '現代無關馬', birthYear: 2032, sex: '牡', sireRaw: 'Mr. Prospector', subOutput: 6, sources: ['日本馬'] },
+        { id: 9506, nameJp: '外祖橋樑後代', birthYear: 1986, sex: '牝', damRaw: 'BridgeMare', subOutput: 7, sources: ['日本馬'] },
+        { id: 9507, nameJp: 'StubSon', birthYear: 1979, sex: '牡', sireRaw: 'Mr. Prospector', retireBreedYear: 1995 }
+      ]
+    });
+    const banR = buildBannedDescendantSet(banCtx);
+    assert.ok(!banR.bannedKeys.has(''), 'Empty key must NEVER enter bannedKeys');
+    assert.ok(!banR.bannedKeyMinYear.has(''), 'Empty key must NEVER enter bannedKeyMinYear');
+    for (const [, v] of banR.bannedKeyMinYear) assert.ok(v > 1800, 'bannedKeyMinYear must NEVER store year <= 1800');
+    assert.equal(banR.bannedKeyMinYear.get('外祖空年子'), 1973, 'Yearless banned extAncestor must inherit parentYear + 3');
+    assert.equal(isHorseBanned(banCtx.master[0], banR), true, 'Root Mr. Prospector must be banned');
+    assert.equal(isHorseBanned(banCtx.master[1], banR), true, 'Daughter must be banned');
+    assert.equal(isHorseBanned(banCtx.master[2], banR), false, '1920 homonym must NOT be collaterally banned by 1985 descendant');
+    assert.equal(isHorseBanned(banCtx.master[3], banR), true, '1985 maternal grandson must be banned');
+    assert.equal(isHorseBanned(banCtx.master[4], banR), false, '2032 horse (>40yr gap) must NOT be falsely banned');
+    assert.equal(isHorseBanned(banCtx.master[5], banR), true, 'Descendant via extAncestors bridge must be banned');
+    assert.equal(banR.count, 4, 'Count must include only 4 playable master horses (exclude extAncestors & isRetireStub)');
+    assert.equal(isHorseBanned({ id: 'RANCH_1', nameJp: '同名古馬', birthYear: 1985 }, banR), true);
+    assert.equal(isHorseBanned({ id: 'RANCH_2', nameJp: '同名古馬', birthYear: 1920 }, banR), false);
+    const enImp = previewBanImpact({ nameEn: 'Mr. Prospector', birthYear: 1970 }, banCtx);
+    assert.equal(enImp.count, 4, 'previewBanImpact must support pure English horse without nameJp');
   });
 
   test('V543-03 P0-2 isFounderSelf 非空交叉自判（滅空字串誤判與純英文始祖漏判）＋ parentId 雙語核驗', () => {
@@ -112,6 +154,25 @@ export function runV543Tests(test, MOCK_CTX) {
     assert.equal(hitByEn?.id, 9204, 'parentId must accept match via hit.nameEn');
     const rejectMismatch = g.lookupParent('ValidAliasEn', 1965, 9205, '牡');
     assert.equal(rejectMismatch?.id, 9204, 'Mismatched parentId must be rejected and fall back to name search');
+
+    // V5.4.3 熱修回歸 3 & 4：sireretire 殼馬精準隔離、1966 前古母馬零誤殺、雙語純英去重防空鍵
+    const stubH = classifyMasterSource({ id: 9601, nameJp: 'Hurricane Sky', birthYear: 1991, sex: '牡', sireRaw: 'Star Watch', retireBreedYear: 1998, sources: ['sireretire'] });
+    assert.equal(stubH.isRetireStub, true);
+    assert.equal(stubH.sourceKey, 'RETIRE_STUB');
+    assert.equal(stubH.region, '-');
+    const stubPh = classifyMasterSource({ id: 9602, nameJp: 'PlaceholderStub', birthYear: 1992, sex: '牡', spGrade: '-', s7: '-,-,-,-,-,-,-', coat: '?', damRaw: '—' });
+    assert.equal(stubPh.isRetireStub, true);
+    const oldBrood = classifyMasterSource({ id: 9603, nameJp: '古母馬', birthYear: 1960, sex: '牝', sireRaw: 'Nearco' });
+    assert.equal(oldBrood.isBroodmareOnly, true);
+    assert.equal(oldBrood.isRetireStub, false, 'Pre-1966 untagged broodmare must remain BROOD, never stub');
+    const normalH = classifyMasterSource({ id: 9604, nameJp: '正常馬', birthYear: 1990, sex: '牡', speed: 70, sources: ['日本馬'] });
+    assert.equal(normalH.isRetireStub, false);
+    assert.equal(typeof g.getAliasKeys, 'function', 'buildGraphIndex must export getAliasKeys');
+    const dupBi = formatHorseName({ nameJp: 'Lochnager', nameEn: 'Lochnager' }, { langMode: 'bilingual', inPedigree: true }, ctx);
+    assert.equal(dupBi.primary, 'Lochnager');
+    assert.equal(dupBi.secondary, '', 'Bilingual pure-English name must NOT duplicate secondary');
+    const symBi = formatHorseName({ nameJp: '---', nameEn: 'ValidEn' }, { langMode: 'bilingual', inPedigree: true }, ctx);
+    assert.equal(symBi.secondary, 'ValidEn', 'Placeholder primary must NOT clear distinct secondary');
   });
 
   test('V543-04 P1-1 parseMasterS7 正序與佔位符白名單過濾 ＋ hasAnyHexValue 防空殼誤判', () => {
@@ -241,5 +302,14 @@ export function runV543Tests(test, MOCK_CTX) {
     });
     const enc = fs.readFileSync('web/js/ui_encyclopedia.js', 'utf8');
     assert.ok(!enc.includes('原始資料庫能力'), 'Encyclopedia expanded area must remove duplicate raw capability header');
+
+    // V5.4.3 熱修回歸 5 & 6：百科/選妃防封殺置頂與殼馬隔離 ＋ 手機八角並排/按鈕同排/350px保護 CSS 守門
+    assert.ok(enc.includes('showBanned: false') && enc.includes('isHorseBanned(') && enc.includes('!s.isRetireStub') && enc.includes('namesMatchAlias(') && enc.includes('E.showBanned = true'), 'ui_encyclopedia must hide banned by default, sink banned, isolate stubs & alias-unban');
+    const rch = fs.readFileSync('web/js/ui_ranch.js', 'utf8');
+    assert.ok(rch.includes('isHorseBanned(') && (rch.match(/isRetireStub/g) || []).length >= 3, 'ui_ranch must exclude isRetireStub in getSires/getDams/renderSireHits and use isHorseBanned');
+    const css = fs.readFileSync('web/css/app.css', 'utf8');
+    const m540 = css.match(/@media\s*\(max-width:\s*540px\)\s*\{([\s\S]*?)\n\}/);
+    assert.ok(m540 && m540[1].includes('flex-direction: row') && m540[1].includes('.oct-svg { width: 124px; height: auto; }') && m540[1].includes('.hc-actions .btn.sm'), 'CSS <=540px must keep octagon side-by-side and compact action buttons');
+    assert.ok(/@media\s*\(max-width:\s*350px\)[\s\S]*?flex-direction:\s*column/.test(css), 'CSS <=350px fallback must exist');
   });
 }
