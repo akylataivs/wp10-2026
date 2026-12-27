@@ -70,7 +70,11 @@ export function countActivePs5Filters(f, isBreed = false) {
   if (f.sources.size) c++;
   if (f.ageChips.size) c++;
   if (f.marks.size) c++;
-  if (f.minKodashi > 0 || f.minFit3 > 0 || f.onlyUnique || f.factorMin !== 'ALL' || f.factorKeys.size) c++;
+  if (f.minKodashi > 0) c++;
+  if (f.minFit3 > 0) c++;
+  if (f.onlyUnique) c++;
+  if (f.factorMin !== 'ALL') c++;
+  if (f.factorKeys.size) c++;
   if (f.coatQuick !== 'ALL' || f.exactCoat !== 'ALL') c++;
   if (f.tracks.size) c++;
   if (f.dists.size) c++;
