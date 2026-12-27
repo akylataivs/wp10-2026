@@ -66,11 +66,11 @@ export function runV540Tests(test, MOCK_CTX) {
     assert.equal(p5[1].id, 'X5');
 
     const sw = fs.readFileSync('web/sw.js', 'utf8');
-    assert.ok(/wp10-v54[012]-/.test(sw) && sw.includes('./js/engine_pedigree.js'));
+    assert.ok(/wp10-v54[0-9]-/.test(sw) && sw.includes('./js/engine_pedigree.js'));
     const dp = fs.readFileSync('.github/workflows/deploy_pages.yml', 'utf8');
     const dg = fs.readFileSync('.github/workflows/deploy_gas_clasp.yml', 'utf8');
     const km = fs.readFileSync('.github/workflows/keepalive_mirror.yml', 'utf8');
-    assert.ok(dp.includes('3.5') && /\b(58|6[6-9]|7\d)-Group\b/.test(dp));
+    assert.ok(dp.includes('3.5') && /\b(58|6[6-9]|[78]\d)-Group\b/.test(dp));
     assert.ok(dg.includes('_SYNC_MANIFEST.txt') && km.includes('_SYNC_MANIFEST.txt'));
     assert.ok(dg.includes('tests/golden_*.mjs') && km.includes('tests/golden_*.mjs'));
   });

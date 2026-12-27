@@ -1,20 +1,18 @@
 /**
- * WP10 2026 V5.4.2 — Pure Zero-DOM Engine 2/3：engine_breeding.js
- * 100% 實機校準爆發力與選妃綜合評分引擎 + V5.4.2 修正：
- * - P0-1 匯入零依賴 engine_params.js 之 countAbilityFactors()，排除 SP/ST 系統前綴，防活力源化與母父◎虛計
- * - 維持三洲同區配種檢核（regionMismatch）、兩段式低調 pedHints 與所有 12 項實機爆發力公式
+ * WP10 2026 V5.4.3 — Pure Zero-DOM Engine 2/3：engine_breeding.js
+ * 100% 實機校準爆發力與選妃綜合評分引擎 + V5.4.3 升級：
+ * - 透過 lookupMasterExact() + mergeHorseWithMaster() 為 01 牧場空缺七角/毛色/因子自動安全回退主庫（SP=79 鎖定 S+ 嚴防誤觸疾風/稲妻）
+ * - 維持 countAbilityFactors() 排除 SP/ST 系統前綴、三洲同區配種檢核與所有 12 項實機爆發力公式
  */
 
 import { APP } from './api.js';
-import { countAbilityFactors } from './engine_params.js';
+import { countAbilityFactors, mergeHorseWithMaster } from './engine_params.js';
 import { normKey, getBreedParam, getSchedParam, buildGraphIndex, evaluateCoatBreeding, extractMasterHex7, parseCoatInfo } from './engine_graph.js';
 
 const GRADE_A_PLUS_SET = new Set(['S+', 'S', 'A+', 'A']);
 const GRADE_D_MINUS_SET = new Set(['D+', 'D', 'E+', 'E', 'F+', 'F', 'G+', 'G']);
 
-function normSubGrade(v) {
-  return String(v || '').trim().toUpperCase();
-}
+function normSubGrade(v) { return String(v || '').trim().toUpperCase(); }
 
 function evalShippuInazuma(sire, dam, ctx) {
   const sh = extractMasterHex7(sire || {});
@@ -26,12 +24,10 @@ function evalShippuInazuma(sire, dam, ctx) {
   const sc = parseCoatInfo(sire && sire.coat, ctx, sire);
   const dc = parseCoatInfo(dam && dam.coat, ctx, dam);
 
-  // 稲妻 / 真稲妻：父母雙邊 瞬発力 >= A 且 勝負根性 <= D+
   if (GRADE_A_PLUS_SET.has(sShun) && GRADE_A_PLUS_SET.has(dShun) && GRADE_D_MINUS_SET.has(sKon) && GRADE_D_MINUS_SET.has(dKon)) {
     const isShin = sc.isLightInazuma && dc.isLightInazuma;
     return { key: isShin ? 'SHIN_INAZUMA' : 'INAZUMA', bonus: isShin ? 12 : 6, label: isShin ? '⚡真稲妻配合 (+12)' : '⚡稲妻配合 (+6)' };
   }
-  // 疾風 / 真疾風：父母雙邊 勝負根性 >= A 且 瞬発力 <= D+
   if (GRADE_A_PLUS_SET.has(sKon) && GRADE_A_PLUS_SET.has(dKon) && GRADE_D_MINUS_SET.has(sShun) && GRADE_D_MINUS_SET.has(dShun)) {
     const isShin = sc.isDarkShippu && dc.isDarkShippu;
     return { key: isShin ? 'SHIN_SHIPPU' : 'SHIPPU', bonus: isShin ? 12 : 6, label: isShin ? '🌪️真疾風配合 (+12)' : '🌪️疾風配合 (+6)' };
@@ -46,9 +42,7 @@ function countSpFactors(horse) {
   return m ? m.length : 0;
 }
 
-function countAllFactors(horse) {
-  return countAbilityFactors(horse);
-}
+function countAllFactors(horse) { return countAbilityFactors(horse); }
 
 function isEstablishedAncestor(obj, g) {
   if (!obj) return false;
@@ -68,6 +62,8 @@ function checkNicksMatch(sireSys, targetSys, g) {
 
 export function calcBreedingV51(sire, dam, opts = {}, ctx = APP) {
   const g = opts.graph || buildGraphIndex(ctx);
+  const effSire = mergeHorseWithMaster(sire, typeof g.lookupMasterExact === 'function' ? g.lookupMasterExact(sire) : null);
+  const effDam = mergeHorseWithMaster(dam, typeof g.lookupMasterExact === 'function' ? g.lookupMasterExact(dam) : null);
   const preset = opts.preset || ctx.preset || 'presetA';
   const simTop10 = Boolean(opts.simTop10);
   const simSire3C = Boolean(opts.simTripleCrown);
@@ -110,15 +106,11 @@ export function calcBreedingV51(sire, dam, opts = {}, ctx = APP) {
   else if (bloodCount === 7) { const v = Number(getBreedParam('BLOOD_7', preset, 6, ctx)); explosion += v; breakdown.push(`血脈活性化7 (+${v})`); }
   else if (bloodCount === 6) { const v = Number(getBreedParam('BLOOD_6', preset, 4, ctx)); explosion += v; breakdown.push(`血脈活性化6 (+${v})`); }
 
-  // V5.2.2 兩段式誠實血統缺格提示（低調灰徽章，絕不佔用紅字 warnings 干擾實戰判讀）
   const damMissingPed = dPed.missingCount || 0;
   const damMissingGen2 = dPed.missingGen2Count || 0;
   const damMissingGen3 = dPed.missingGen3Count || 0;
-  if (damMissingGen2 > 0) {
-    pedHints.push(`母祖輩缺 ${damMissingGen2}/4 格（活性化保守計）`);
-  } else if (damMissingGen3 >= 4) {
-    pedHints.push(`母4代缺 ${damMissingGen3}/8 格（不影響活性化）`);
-  }
+  if (damMissingGen2 > 0) pedHints.push(`母祖輩缺 ${damMissingGen2}/4 格（活性化保守計）`);
+  else if (damMissingGen3 >= 4) pedHints.push(`母4代缺 ${damMissingGen3}/8 格（不影響活性化）`);
 
   const sireAncMap = new Map();
   const addAnc = (map, obj, depth) => {
@@ -128,12 +120,12 @@ export function calcBreedingV51(sire, dam, opts = {}, ctx = APP) {
     if (!map.has(k)) map.set(k, { obj, depths: [] });
     map.get(k).depths.push(depth);
   };
-  addAnc(sireAncMap, sire, 1); addAnc(sireAncMap, sPed.f, 2); addAnc(sireAncMap, sPed.m, 2);
+  addAnc(sireAncMap, effSire, 1); addAnc(sireAncMap, sPed.f, 2); addAnc(sireAncMap, sPed.m, 2);
   [sPed.ff, sPed.fm, sPed.mf, sPed.mm].forEach((x) => addAnc(sireAncMap, x, 3));
   (sPed.g3Objs || []).forEach((x) => addAnc(sireAncMap, x, 4));
 
   const damAncMap = new Map();
-  addAnc(damAncMap, dam, 1); addAnc(damAncMap, dPed.f, 2); addAnc(damAncMap, dPed.m, 2);
+  addAnc(damAncMap, effDam, 1); addAnc(damAncMap, dPed.f, 2); addAnc(damAncMap, dPed.m, 2);
   [dPed.ff, dPed.fm, dPed.mf, dPed.mm].forEach((x) => addAnc(damAncMap, x, 3));
   (dPed.g3Objs || []).forEach((x) => addAnc(damAncMap, x, 4));
 
@@ -187,12 +179,12 @@ export function calcBreedingV51(sire, dam, opts = {}, ctx = APP) {
   if (hasBlockedST) warnings.push('🔴 含 ST 系／黑名單（中斷 SP 昇華）');
   if (shiftWarn) { if (hasFutureSTShift) warnings.push(shiftWarn); else adviceBadges.push(shiftWarn); }
 
-  if ((Boolean(sire.hasTripleCrown) || simSire3C) && Boolean(dam.hasTripleCrown)) {
+  if ((Boolean(effSire.hasTripleCrown) || simSire3C) && Boolean(effDam.hasTripleCrown)) {
     const v = Number(getBreedParam('TRIPLE_CROWN', preset, 4, ctx));
     explosion += v; breakdown.push(`3冠配合(雙三冠) (+${v})`);
   }
 
-  const sireSideAnc = [sire, sPed.f, sPed.ff, sPed.mf, sPed.g3Objs[0], sPed.g3Objs[2], sPed.g3Objs[4], sPed.g3Objs[6]];
+  const sireSideAnc = [effSire, sPed.f, sPed.ff, sPed.mf, sPed.g3Objs[0], sPed.g3Objs[2], sPed.g3Objs[4], sPed.g3Objs[6]];
   const damSideAnc = [dPed.f, dPed.ff, dPed.mf, dPed.g3Objs[0], dPed.g3Objs[2], dPed.g3Objs[4], dPed.g3Objs[6]];
   let sireEst = 0, damEst = 0;
   sireSideAnc.forEach((a) => { if (isEstablishedAncestor(a, g)) sireEst++; });
@@ -234,7 +226,7 @@ export function calcBreedingV51(sire, dam, opts = {}, ctx = APP) {
   else if (sireRare || damRare) { explosion += 3; breakdown.push('底線活性(零細) (+3)'); }
 
   const perLv = Number(getBreedParam('FACILITY_LV_PER', preset, 1, ctx));
-  const facStr = String(sire.facilityTop10 || '');
+  const facStr = String(effSire.facilityTop10 || '');
   let facBonus = 0;
   if (simTop10 || facStr.includes('10傑') || facStr.includes('+6')) facBonus = perLv * 6;
   else if (facStr.includes('Lv3')) facBonus = perLv * 3;
@@ -244,28 +236,28 @@ export function calcBreedingV51(sire, dam, opts = {}, ctx = APP) {
 
   if (estKijun && !forbidden) {
     const kj = Number(getBreedParam('KIJUN_KOUBAI', preset, 2, ctx));
-    if (kj > 0 && (Number(dam.subOutput || 0) >= 7 || countSpFactors(dam) >= 1)) {
+    if (kj > 0 && (Number(effDam.subOutput || 0) >= 7 || countSpFactors(effDam) >= 1)) {
       explosion += kj; breakdown.push(`基準交配(預估+${kj})`);
     }
   }
 
   let extraAdvicePts = 0;
-  const sDrama = String(sire.dramaFactor || '').trim(), dDrama = String(dam.dramaFactor || '').trim();
+  const sDrama = String(effSire.dramaFactor || '').trim(), dDrama = String(effDam.dramaFactor || '').trim();
   if (sDrama && dDrama && sDrama !== '無' && dDrama !== '無') {
     const dv = Number(getBreedParam('DRAMA_FUSION', preset, 3, ctx));
     extraAdvicePts += dv; adviceBadges.push(`⚡ ドラマ融合 (建議+${dv}・不計爆發)`);
   }
-  if (Number(dam.vitality) >= 10) {
+  if (Number(effDam.vitality) >= 10) {
     const vv = Number(getBreedParam('VITALITY_FULL_BONUS', preset, 3, ctx));
     extraAdvicePts += vv; adviceBadges.push(`🔥 母馬活力滿10 (建議+${vv}・必受胎)`);
   }
 
-  const coatEval = evaluateCoatBreeding(sire.coat, dam.coat, ctx, sire, dam);
-  const shippuHit = evalShippuInazuma(sire, dam, ctx);
+  const coatEval = evaluateCoatBreeding(effSire.coat, effDam.coat, ctx, effSire, effDam);
+  const shippuHit = evalShippuInazuma(effSire, effDam, ctx);
   if (shippuHit) { explosion += shippuHit.bonus; breakdown.push(shippuHit.label); }
   const rivalMap = { 'S+': 2, 'S': 1.5, 'A+': 1, 'A': 0.5, 'B': 0, '無': 0 };
-  const effKodashi = Number(dam.subOutput || 0) + (rivalMap[dam.rivalBonus] || 0);
-  const totalSpFac = countSpFactors(sire) + countSpFactors(dam);
+  const effKodashi = Number(effDam.subOutput || 0) + (rivalMap[effDam.rivalBonus] || 0);
+  const totalSpFac = countSpFactors(effSire) + countSpFactors(effDam);
 
   const wKodashi = Number(getBreedParam('W_KODASHI', preset, 5.2, ctx));
   const wExp = Number(getBreedParam('W_EXPLOSION', preset, 2.1, ctx));
@@ -279,7 +271,7 @@ export function calcBreedingV51(sire, dam, opts = {}, ctx = APP) {
   const finalExplosion = forbidden ? -99 : explosion;
   let compositeScore = forbidden ? -999 : (
     effKodashi * wKodashi + finalExplosion * wExp + subparaBonus * wSub + totalSpFac * wSpFac +
-    ((Number(dam.shun || 0) + Number(dam.ji || 0)) * 0.5) * wShunJi + Number(dam.sho || 0) * wSho +
+    ((Number(effDam.shun || 0) + Number(effDam.ji || 0)) * 0.5) * wShunJi + Number(effDam.sho || 0) * wSho +
     (hasBlockedST ? wStPen : 0) + (hasFutureSTShift ? wShiftPen : 0) + extraAdvicePts
   );
   compositeScore = Number(compositeScore.toFixed(1));

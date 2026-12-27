@@ -1,17 +1,18 @@
 /**
  * ============================================================================
- * WP10 2026 V5.4.2 滿血永續版微後端 — 檔案 1/3：01_API_Auth_Lock.js
+ * WP10 2026 V5.4.3 滿血永續版微後端 — 檔案 1/3：01_API_Auth_Lock.js
  * 職責：
  * 1. doGet 僅保留無敏 health 存活檢測；所有資料讀寫嚴格走 doPost + Token
  * 2. ScriptProperties API 金鑰常數時間比對（程式碼零硬編碼個資）
  * 3. LockService 併發原子鎖（DocumentLock 寫表 / ScriptLock 隔離鏡像）＋ Revision 樂觀鎖 ＋ MD5 雜湊
  * 4. syncMirror、單馬與批次區域雙向同步 (batchUpdateRegion)、新增系統 (addSystem)、封殺名單、09 幼駒 CRUD
- * 5. loadMasterArrayServer_ 過濾外部祖先 X{n} 防 03 修補污染、雙輪亂碼根治器、34 國後綴 normKey_
+ * 5. loadMasterArrayServer_ 過濾外部祖先 X{n}、雙輪亂碼根治器、34 國後綴 normKey_
+ * 6. V5.4.3 平搬承接 01/05 表 19+11 組純字串下拉驗證 (VAL_GRADES_、mkStrRange_、applyRanchValidations_)
  * ============================================================================
  */
 
 const CONFIG = {
-  VERSION: 'V5.4.2 PWA-Clasp',
+  VERSION: 'V5.4.3 PWA-Clasp',
   SCHEMA_VERSION: 54,
   SHEET_RANCH: '01_我的牧場_繁殖母馬',
   SHEET_SYSTEMS: '02_動態系統確立控制表',
@@ -60,6 +61,65 @@ const ACTIVE_HEADERS_V51 = [
   '定位', '出賽密度', '2歲新馬核准', '2歲出道週', '鎖定狀態', '套用PS5範本',
   '固有特性', '已贏G1數', '排定賽程JSON', '備註'
 ];
+
+const VAL_GRADES_ = ['S+', 'S', 'A+', 'A', 'B+', 'B', 'C+', 'C', 'D+', 'D', 'E+', 'E', 'F+', 'F', 'G+', 'G'];
+const VAL_SP_ = ['79', '78', '77', '76', '75', '74', '73', '72', '71', '70', '68', '66', '65', '62', '60', '58', '55', '50'].concat(VAL_GRADES_);
+const VAL_GROWTHS_ = ['早熟', '早め', '普通', '遅め', '晩成', '覚醒', '早熟鍋底', '早め鍋底', '普通鍋底', '遅め鍋底', '晩成鍋底', '覚醒鍋底'];
+
+function mkStrRange_(from, to, step) {
+  const out = [];
+  for (let v = from; v <= to; v += step) out.push(String(v));
+  return out;
+}
+
+function applyRanchValidations_(sh) {
+  const maxRows = Math.max(180, sh.getLastRow() + 40);
+  const mk = function(list) { return SpreadsheetApp.newDataValidation().requireValueInList(list, true).setAllowInvalid(true).build(); };
+  const ruleBool = SpreadsheetApp.newDataValidation().requireCheckbox().build();
+  const zeroToTen = mkStrRange_(0, 10, 1), distList = mkStrRange_(1000, 3600, 100);
+  const famSet = new Set();
+  if (sh.getLastRow() >= 2) {
+    sh.getRange(2, 20, sh.getLastRow() - 1, 1).getValues().forEach(function(r) { const f = String(r[0] || '').trim(); if (f) famSet.add(f); });
+  }
+  const famList = Array.from(famSet).slice(0, 200);
+  sh.getRange(2, 3, maxRows, 1).setDataValidation(mk(['牡', '牝']));
+  sh.getRange(2, 7, maxRows, 3).setDataValidation(mk(zeroToTen));
+  sh.getRange(2, 12, maxRows, 1).setDataValidation(mk(['無', 'S+', 'S', 'A+', 'A', 'B']));
+  sh.getRange(2, 16, maxRows, 1).setDataValidation(mk(['幼駒', '現役中', '在籍中', '待買清單', '\uD83C\uDF1F未來副系種馬', '舊檔封存', '已退役售出']));
+  sh.getRange(2, 17, maxRows, 1).setDataValidation(mk(['自家架空', '競走馬Edit', '繁殖牝馬Edit', '史實無改']));
+  sh.getRange(2, 18, maxRows, 1).setDataValidation(ruleBool);
+  sh.getRange(2, 19, maxRows, 1).setDataValidation(mk(['無', '名種牡馬', '大種牡馬', '世界種牡馬']));
+  if (famList.length > 0) sh.getRange(2, 20, maxRows, 1).setDataValidation(mk(famList));
+  sh.getRange(2, 21, maxRows, 1).setDataValidation(mk(['Lv0', 'Lv1', 'Lv2', 'Lv3', '10傑Lv3(+6)']));
+  sh.getRange(2, 22, maxRows, 1).setDataValidation(mk(zeroToTen));
+  sh.getRange(2, 24, maxRows, 1).setDataValidation(mk(VAL_SP_));
+  sh.getRange(2, 25, maxRows, 7).setDataValidation(mk(VAL_GRADES_));
+  sh.getRange(2, 32, maxRows, 2).setDataValidation(mk(['◎', '○', '▲', '△', '×']));
+  sh.getRange(2, 34, maxRows, 2).setDataValidation(mk(distList));
+  sh.getRange(2, 36, maxRows, 1).setDataValidation(mk(VAL_GROWTHS_));
+  sh.getRange(2, 37, maxRows, 1).setDataValidation(mk(['大人', '普通', '荒い', '激']));
+  sh.getRange(2, 38, maxRows, 1).setDataValidation(mk(['大逃', '逃げ', '先行', '差し', '追込', '自在', '自先', '自差']));
+  sh.getRange(2, 39, maxRows, 1).setDataValidation(mk(['JP', 'EU', 'US']));
+  sh.getRange(2, 41, maxRows, 1).setDataValidation(mk(['白毛', '尾花栗毛', '尾花栃栗毛', '芦毛', '青毛', '青鹿毛', '黒鹿毛', '鹿毛', '栗毛', '栃栗毛']));
+}
+
+function applyActiveHorseValidations_(sh) {
+  const maxRows = Math.max(100, sh.getLastRow() + 40);
+  const zeroToTen = mkStrRange_(0, 10, 1), distList = mkStrRange_(1000, 3600, 100);
+  const mk = function(list) { return SpreadsheetApp.newDataValidation().requireValueInList(list, true).setAllowInvalid(true).build(); };
+  const ruleBool = SpreadsheetApp.newDataValidation().requireCheckbox().build();
+  sh.getRange(2, 6, maxRows, 1).setDataValidation(mk(['JP', 'US', 'EU']));
+  sh.getRange(2, 7, maxRows, 1).setDataValidation(mk(VAL_SP_));
+  sh.getRange(2, 8, maxRows, 7).setDataValidation(mk(VAL_GRADES_));
+  sh.getRange(2, 15, maxRows, 2).setDataValidation(mk(['◎', '○', '▲', '△', '×']));
+  sh.getRange(2, 17, maxRows, 3).setDataValidation(mk(zeroToTen));
+  sh.getRange(2, 20, maxRows, 2).setDataValidation(mk(distList));
+  sh.getRange(2, 22, maxRows, 1).setDataValidation(mk(VAL_GROWTHS_));
+  sh.getRange(2, 23, maxRows, 1).setDataValidation(mk(['\uD83D\uDC51主力王牌', '\uD83D\uDD25魔改異質種馬', '\uD83D\uDC8E魔改史實母馬', '\uD83D\uDEE1\uFE0F次等支線', '\uD83D\uDCB0賺錢提款', '\uD83C\uDF31育成養生', '\uD83C\uDF93已退役']));
+  sh.getRange(2, 24, maxRows, 1).setDataValidation(mk(['最密集', '一般', '寬鬆']));
+  sh.getRange(2, 25, maxRows, 1).setDataValidation(ruleBool);
+  sh.getRange(2, 27, maxRows, 1).setDataValidation(ruleBool);
+}
 
 function getStoredApiToken_() {
   return String(PropertiesService.getScriptProperties().getProperty(CONFIG.PROP_API_TOKEN) || '').trim();
@@ -622,7 +682,7 @@ function repairWP10SACsv() {
     rows.push([h.id || '', h.tier || '', esc(h.nameJp), esc(h.nameEn), h.birthYear || '', h.sex || '', esc(h.coat), h.subOutput || 0, h.shun || 0, h.ji || 0, h.sho || 0, esc(Array.isArray(h.factors) ? h.factors.join(' ') : ''), esc(h.sireRaw), esc(h.damRaw)].join(','));
   });
   apiSaveCustomCsv_(CONFIG.SA_CSV_NAME, '\uFEFF' + rows.join('\n'));
-  const msg = '\u2705 V5.4.2 S+A CSV 重建完成！共 ' + sa.length + ' 筆。';
+  const msg = '\u2705 V5.4.3 S+A CSV 重建完成！共 ' + sa.length + ' 筆。';
   try { SpreadsheetApp.getUi().alert(msg); } catch (ignore) {}
   return { ok: true, msg: msg };
 }

@@ -1,14 +1,15 @@
 /**
- * WP10 2026 V5.3 — 分頁 5：🏆 19 槽零撞場現役排程＆52 週月尺甘特圖
- * V5.3 升級：
- * 1. P0-6 未存排程防蒸發保護：任何入座/重排/鎖定/刪賽/釘選皆亮出未存提醒條；切廄舍國別絕不覆蓋尚未回寫的本地排程
- * 2. 現役馬卡片同步補齊「🧬 血統」按鈕，就地展開 3/4 代 PS5 血統樹
- * 3. 修正 Windows 旗幟重複字元（JP/US/EU）
+ * WP10 2026 V5.4.3 — 分頁 5：🏆 19 槽零撞場現役排程＆52 週月尺甘特圖
+ * V5.4.3 升級：
+ * 1. 現役主卡疊合「05 現役 > 01 牧場 > 主庫回退」直出 PS5 八角雷達圖＋統一規格條與特性全文（不覆蓋 05 六角與排程）
+ * 2. 展開按鈕統一「🧬 血統」（保留 pedTarget 確保 V53-06 血統樹完整不斷鏈）
+ * 3. 保留 P0-6 未存排程防蒸發保護與雙向 SC.dirty 代理
  */
 
 import { APP, gasCall, toast } from './api.js';
+import { mergeHorseWithMaster } from './engine_params.js';
 import {
-  escHtml, normKey, parseCoatInfo, renderCoatBadgesHtml, renderHexStripHtml,
+  escHtml, normKey, renderCoatBadgesHtml, buildGraphIndex,
   formatHorseNameHtml, renderUmaBadgeHtml, renderAceAndGenBadgesHtml, isAceHorse,
   compareGojuon, invalidateGraph, renderPedigreeTreeHtml
 } from './engine_graph.js';
@@ -18,6 +19,7 @@ import {
   buildPs5RotationCopyText, detectScheduleCollisions, resolveCollisionsKeepLocked,
   buildTripleCrownTrophyWall, calcHallOfFameProgress
 } from './engine_schedule.js';
+import { renderHorseCapabilityBlockHtml } from './ui_specs.js';
 import { openBrickScheduleModal, openActiveHorseModal } from './ui_schedule_modal.js';
 
 const SC = {
@@ -53,6 +55,7 @@ function renderGanttTableHtml(horse, idx, races) {
 export function renderSchedule() {
   const pane = document.getElementById('pane-schedule');
   if (!pane) return;
+  const g = buildGraphIndex(APP);
   const races = APP.races || [];
   const dash = calcFleetDashboardStats(APP);
   const pot = calcPotBottomStaggeredRetire(APP.activeHorses || [], races, APP);
@@ -91,7 +94,7 @@ export function renderSchedule() {
         <div class="card-title">⚠️ 偵測到 ${collisions.length} 場自家馬撞場！</div>
         <button class="btn sm gold" id="scResolveCol">🔧 保留鎖定・自動重排其餘馬歸零衝突</button>
       </div>
-      <div style="font-size:11.5px">${collisions.slice(0, 8).map((c) => `<span class="badge b-danger" style="margin:2px">${escHtml(c.raceName)}：${c.horses.map((x)=>`${escHtml(x.nameJp)}${x.locked?'🔒':''}`).join(' vs ')}</span>`).join('')}</div>
+      <div style="font-size:11.5px">${collisions.slice(0, 8).map((c) => `<span class="badge b-danger" style="margin:2px">${escHtml(c.raceName)}：${c.horses.map((x) => `${escHtml(x.nameJp)}${x.locked ? '🔒' : ''}`).join(' vs ')}</span>`).join('')}</div>
     </div>` : ''}
 
     <div class="card">
@@ -101,7 +104,7 @@ export function renderSchedule() {
           <button class="btn sm primary" id="scSeatBtn">🚀 零撞場自動入座</button>
           <button class="btn sm warn" id="scAutoBtn">⚡ 保留鎖定四波重排</button>
           <button class="btn sm" id="scAddActive">➕ 新增現役</button>
-          <button class="btn sm ${SC.dirty?'gold':'success'}" id="scSaveBtn">💾 回寫 05 表${SC.dirty?'*':''}</button>
+          <button class="btn sm ${SC.dirty ? 'gold' : 'success'}" id="scSaveBtn">💾 回寫 05 表${SC.dirty ? '*' : ''}</button>
         </div>
       </div>
       <div class="grid-4" style="margin-bottom:7px">
@@ -111,9 +114,9 @@ export function renderSchedule() {
         <div class="prog-box"><div class="muted">本季預估總賞金</div><div style="font-size:16px;font-weight:800;color:var(--orange)">${dash.totalPrizeYi} <span class="muted" style="font-size:11px">億</span></div></div>
       </div>
       <div class="grid-3" style="margin-bottom:7px">
-        ${[['JP','JP'],['EU','EU'],['US','US']].map(([k, lbl]) => {
+        ${[['JP', 'JP'], ['EU', 'EU'], ['US', 'US']].map(([k, lbl]) => {
           const c = dash.regG1[k], pct = Math.min(100, Math.round((c / dash.targetG1) * 100));
-          return `<div class="prog-box"><div style="display:flex;justify-content:space-between;font-size:11.5px"><span>始祖 ${lbl} G1</span><span class="badge ${c>=dash.targetG1?'b-ok':'b-warn'}">${c}/${dash.targetG1}</span></div><div class="prog-track"><div class="prog-fill ${c>=dash.targetG1?'done':''}" style="width:${pct}%"></div></div></div>`;
+          return `<div class="prog-box"><div style="display:flex;justify-content:space-between;font-size:11.5px"><span>始祖 ${lbl} G1</span><span class="badge ${c >= dash.targetG1 ? 'b-ok' : 'b-warn'}">${c}/${dash.targetG1}</span></div><div class="prog-track"><div class="prog-fill ${c >= dash.targetG1 ? 'done' : ''}" style="width:${pct}%"></div></div></div>`;
         }).join('')}
       </div>
       ${pot.soleRetire ? `<div class="prog-box" style="border-color:var(--gold);margin-bottom:7px;font-size:12px">
@@ -122,13 +125,13 @@ export function renderSchedule() {
         ${pot.deferList.length ? `｜⏳ 延退避讓：${pot.deferList.map((d) => `${escHtml(d.horse.nameJp)}(${d.totalEffG1}勝)`).join('、')}` : ''}
       </div>` : ''}
       <div class="ctl-row" style="margin-bottom:0">
-        ${[['ALL','全齡'],['2','2歲'],['3','3歲'],['4+','4歲+']].map(([k,l])=>`<button class="chip ${SC.filterAge===k?'active':''}" data-sa="${k}">${l}</button>`).join('')}
-        <select id="scYearF" style="width:auto" title="依出生年篩選現役馬"><option value="ALL">全生年</option>${actYears.map((y)=>`<option value="${y}" ${String(SC.filterYear)===String(y)?'selected':''}>${y}年</option>`).join('')}</select>
-        <select id="scSortSel" style="width:auto" title="現役馬排序"><option value="sheet" ${SC.sortBy==='sheet'?'selected':''}>實表序</option><option value="year_desc" ${SC.sortBy==='year_desc'?'selected':''}>📅生年新→舊</option><option value="year_asc" ${SC.sortBy==='year_asc'?'selected':''}>📅生年舊→新</option><option value="gojuon" ${SC.sortBy==='gojuon'?'selected':''}>PS5五十音</option></select>
-        <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center"><input type="checkbox" id="scTend" ${SC.useTendency?'checked':''} style="width:auto">賽道傾向加權</label>
-        <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center"><input type="checkbox" id="scG1Only" ${SC.g1Only?'checked':''} style="width:auto">只排G1/Jpn1</label>
-        <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center"><input type="checkbox" id="scShowRet" ${SC.showRetired?'checked':''} style="width:auto">含已退役</label>
-        <button class="btn sm ${SC.showTrophyWall?'gold':''}" id="scToggleTrophy">🏆 ${SC.showTrophyWall?'收合':'展開'} +4三冠獎盃牆 (${done3cCnt}/${trophyWall.length})</button>
+        ${[['ALL', '全齡'], ['2', '2歲'], ['3', '3歲'], ['4+', '4歲+']].map(([k, l]) => `<button class="chip ${SC.filterAge === k ? 'active' : ''}" data-sa="${k}">${l}</button>`).join('')}
+        <select id="scYearF" style="width:auto" title="依出生年篩選現役馬"><option value="ALL">全生年</option>${actYears.map((y) => `<option value="${y}" ${String(SC.filterYear) === String(y) ? 'selected' : ''}>${y}年</option>`).join('')}</select>
+        <select id="scSortSel" style="width:auto" title="現役馬排序"><option value="sheet" ${SC.sortBy === 'sheet' ? 'selected' : ''}>實表序</option><option value="year_desc" ${SC.sortBy === 'year_desc' ? 'selected' : ''}>📅生年新→舊</option><option value="year_asc" ${SC.sortBy === 'year_asc' ? 'selected' : ''}>📅生年舊→新</option><option value="gojuon" ${SC.sortBy === 'gojuon' ? 'selected' : ''}>PS5五十音</option></select>
+        <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center"><input type="checkbox" id="scTend" ${SC.useTendency ? 'checked' : ''} style="width:auto">賽道傾向加權</label>
+        <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center"><input type="checkbox" id="scG1Only" ${SC.g1Only ? 'checked' : ''} style="width:auto">只排G1/Jpn1</label>
+        <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center"><input type="checkbox" id="scShowRet" ${SC.showRetired ? 'checked' : ''} style="width:auto">含已退役</label>
+        <button class="btn sm ${SC.showTrophyWall ? 'gold' : ''}" id="scToggleTrophy">🏆 ${SC.showTrophyWall ? '收合' : '展開'} +4三冠獎盃牆 (${done3cCnt}/${trophyWall.length})</button>
         <button class="btn sm" id="scToggle07">📚 ${SC.show07Gallery ? '收合' : '展開'} 07範本 (${APP.ps5Templates.length})</button>
       </div>
     </div>
@@ -137,7 +140,7 @@ export function renderSchedule() {
       <div class="card-hd"><div class="card-title">🏆 官方 17 組 +4 三冠年度獎盃牆（空缺可派次級馬撿漏）</div></div>
       <div class="trophy-grid">
         ${trophyWall.map((tw) => `<div class="trophy-item ${tw.status}">
-          <div style="font-weight:700">${tw.status==='done'?'👑':tw.status==='prog'?'⏳':'⚪'} ${escHtml(tw.name)}</div>
+          <div style="font-weight:700">${tw.status === 'done' ? '👑' : tw.status === 'prog' ? '⏳' : '⚪'} ${escHtml(tw.name)}</div>
           <div class="muted" style="font-size:10.5px;margin-top:2px">${tw.top ? `${escHtml(tw.top.nameJp)} (${tw.top.hits}/${tw.needCount})` : `尚無人報名（需${tw.needCount}場）`}</div>
         </div>`).join('') || '<span class="muted">尚無 06 三冠資料</span>'}
       </div>
@@ -146,7 +149,7 @@ export function renderSchedule() {
     ${SC.show07Gallery ? `<div class="card">
       <div class="card-hd">
         <div class="card-title">📚 07_PS5套裝範本庫總覽</div>
-        <div class="chip-bar" style="margin:0">${[['ALL','全部'],['2','2歲'],['3','3歲'],['4+','古馬4+']].map(([k,l])=>`<button class="chip ${SC.tplAgeFilter===k?'active':''}" data-ta="${k}">${l}</button>`).join('')}</div>
+        <div class="chip-bar" style="margin:0">${[['ALL', '全部'], ['2', '2歲'], ['3', '3歲'], ['4+', '古馬4+']].map(([k, l]) => `<button class="chip ${SC.tplAgeFilter === k ? 'active' : ''}" data-ta="${k}">${l}</button>`).join('')}</div>
       </div>
       <div class="tbl-wrap"><table>
         <thead><tr><th>編號</th><th>範本名稱</th><th>齡/性/場</th><th>區域</th><th>適用定位</th><th>賽事清單</th></tr></thead>
@@ -166,44 +169,45 @@ export function renderSchedule() {
       const m01 = getRanchRecord(h);
       const k = `sc_${idx}`, openPed = SC.expKey === k;
       const pedTarget = m01 ? Object.assign({}, m01, { sireRaw: m01.sireRaw || h.sireRaw || '' }) : h;
-      const coatStr = m01 ? (m01.coat || '') : '';
-      const ci = parseCoatInfo(coatStr, APP);
+      const mHit = g.lookupMasterExact(m01 || h);
+      const merged01Master = mergeHorseWithMaster(m01 || {}, mHit);
+      const effSc = mergeHorseWithMaster(Object.assign({}, h, { spGrade: h.speedGrade || h.spGrade || '' }), merged01Master);
+      const coatStr = effSc.coat || '';
       const isFocus = APP.pendingFocusActive && normKey(APP.pendingFocusActive) === normKey(h.nameJp);
-      return `<div class="card ${h.locked?'locked-card':(isAceHorse(h)||isAceHorse(m01)?'ace-card':'')}" ${isFocus?'id="scFocusedCard"':''}>
+      return `<div class="card ${h.locked ? 'locked-card' : (isAceHorse(h) || isAceHorse(m01) ? 'ace-card' : '')}" ${isFocus ? 'id="scFocusedCard"' : ''}>
         <div class="card-hd" style="margin-bottom:4px">
           <div>
             <strong style="font-size:15px">${formatHorseNameHtml(h, { owned: true, withTts: true }, APP)}</strong>
             ${renderAceAndGenBadgesHtml(m01 || h, APP)} ${renderUmaBadgeHtml(h)}
             <span class="badge b-sp">${h.age}歲${h.sex}</span>
             <select class="reg-sel sc-reg-sel" data-idx="${idx}" title="切換廄舍國別（同步 01 表，絕不覆蓋未存排程）">
-              <option value="JP" ${(h.origin||'JP')==='JP'?'selected':''}>JP</option>
-              <option value="US" ${h.origin==='US'?'selected':''}>US</option>
-              <option value="EU" ${h.origin==='EU'?'selected':''}>EU</option>
+              <option value="JP" ${(h.origin || 'JP') === 'JP' ? 'selected' : ''}>JP</option>
+              <option value="US" ${h.origin === 'US' ? 'selected' : ''}>US</option>
+              <option value="EU" ${h.origin === 'EU' ? 'selected' : ''}>EU</option>
             </select>
-            <span class="badge ${String(h.role||'').includes('異質')?'b-warn':'b-ok'}">${escHtml(h.role)}</span>
-            <span class="badge" style="background:#1e293b">${h.minDist}-${h.maxDist}m｜芝${h.turf} ダ${h.dirt}｜${escHtml(h.growth)}</span>
+            <span class="badge ${String(h.role || '').includes('異質') ? 'b-warn' : 'b-ok'}">${escHtml(h.role)}</span>
             ${h.templateId ? `<span class="badge b-purple">範本:${escHtml(h.templateId)}</span>` : ''}
-            ${coatStr ? renderCoatBadgesHtml(coatStr, true, APP, m01 || h) : ''}
+            ${coatStr ? renderCoatBadgesHtml(coatStr, true, APP, effSc) : ''}
             ${h.age === 2 && !h.debut2yoApproved ? '<span class="badge b-danger">⛔2歲未核准</span>' : ''}
           </div>
           <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
-            <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center;padding:3px 7px;border-radius:7px;border:1px solid ${h.locked?'var(--green)':'var(--border)'};background:${h.locked?'rgba(52,211,153,0.16)':'var(--panel-2)'};cursor:pointer">
-              <input type="checkbox" class="sc-lock-chk" data-idx="${idx}" ${h.locked?'checked':''} style="width:auto"><span>${h.locked?'🔒已鎖定排程':'🔓鎖定排程'}</span>
+            <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center;padding:3px 7px;border-radius:7px;border:1px solid ${h.locked ? 'var(--green)' : 'var(--border)'};background:${h.locked ? 'rgba(52,211,153,0.16)' : 'var(--panel-2)'};cursor:pointer">
+              <input type="checkbox" class="sc-lock-chk" data-idx="${idx}" ${h.locked ? 'checked' : ''} style="width:auto"><span>${h.locked ? '🔒已鎖定排程' : '🔓鎖定排程'}</span>
             </label>
             <button class="btn sm primary sc-brick" data-idx="${idx}">🧱積木</button>
-            <button class="btn sm sc-ped" data-k="${k}">${openPed?'▲收合':'🧬血統'}</button>
+            <button class="btn sm sc-ped" data-k="${k}">${openPed ? '▲ 收合' : '🧬 血統'}</button>
             <button class="btn sm sc-copy" data-idx="${idx}">📋ローテ</button>
             <button class="btn sm sc-edit" data-idx="${idx}">✏️六角</button>
-            ${!String(h.role||'').includes('已退役') ? `<button class="btn sm warn sc-retire" data-idx="${idx}">🎓退役轉01</button>` : ''}
+            ${!String(h.role || '').includes('已退役') ? `<button class="btn sm warn sc-retire" data-idx="${idx}">🎓退役轉01</button>` : ''}
           </div>
         </div>
-        ${renderHexStripHtml(h)}
+        ${renderHorseCapabilityBlockHtml(effSc)}
         <div class="prog-box" style="padding:5px 8px;margin:4px 0">
           <div style="display:flex;justify-content:space-between;font-size:11px;flex-wrap:wrap;gap:4px">
             <span><strong>${escHtml(hof.label)}</strong>（已贏 ${hof.prevG1} + 本季 ${hof.schedEffG1} = ${hof.totalEffG1}/8）</span>
             <span>共 ${st.count} 戰｜跨 ${st.regions.length} 洲 (${st.regions.join('/') || '-'})｜預估 ${st.totalPrizeYi} 億</span>
           </div>
-          <div class="prog-track" style="height:5px"><div class="prog-fill ${hof.ready?'done':''}" style="width:${hof.pct}%"></div></div>
+          <div class="prog-track" style="height:5px"><div class="prog-fill ${hof.ready ? 'done' : ''}" style="width:${hof.pct}%"></div></div>
         </div>
         ${st.achieved3C.length || st.progress3C.length ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin:3px 0">
           ${st.achieved3C.map((tc) => `<span class="badge b-coat-flaxen">👑達成:${escHtml(tc)}</span>`).join('')}
@@ -257,6 +261,7 @@ export function renderSchedule() {
     renderSchedule();
     toast(`🚀 零撞場艦隊入座完成（對號入座 ${r.seated} 匹，已鎖定馬不動），滿意請點「💾 回寫 05 表」`);
   });
+
   pane.querySelector('#scAutoBtn')?.addEventListener('click', () => {
     autoScheduleFourWaves(APP.activeHorses, races, { g1Only: SC.g1Only, useTendency: SC.useTendency }, APP);
     SC.dirty = true;
@@ -326,7 +331,5 @@ export function renderSchedule() {
 }
 
 APP.onChange((reason) => {
-  if (['all', 'bootstrap', 'active', 'ranch', 'lang', 'tab:schedule'].includes(reason) && APP.activeTab === 'schedule') {
-    renderSchedule();
-  }
+  if (['all', 'bootstrap', 'active', 'ranch', 'lang', 'time', 'tab:schedule'].includes(reason)) renderSchedule();
 });

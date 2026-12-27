@@ -1,0 +1,190 @@
+/**
+ * WP10 2026 V5.4.3 — Pure Zero-DOM Shared Capability & PS5 Octagon Radar UI Module (ui_specs.js)
+ * 職責：
+ * 1. renderHorseOctagonHtml(effH)：純 SVG 遊戲同款八角雷達圖（零外部套件、約 154x133px）
+ *    嚴格依 PS5 WP10 2026 順時針 8 軸：12點 スピード -> 1:30 勝負根性 -> 3點 パワー -> 4:30 健康 -> 6點 賢さ -> 7:30 精神力 -> 9點 柔軟性 -> 10:30 瞬発力
+ * 2. renderHorseSpecsBarHtml(effH, opts)：全站統一規格條＋特性全文（含 [固] 標示與耐力推估誠實註記）
+ * 3. renderHorseCapabilityBlockHtml(effH, opts)：左圖右文並排統一封裝，供 4 頁單行呼叫（手機自動折行）
+ */
+
+import { escHtml } from './engine_dict.js';
+import {
+  cleanPlaceholder, cleanHexGrade, parseMasterS7,
+  normalizeTemper, normalizeRunningStyle
+} from './engine_params.js';
+
+export const OCTAGON_AXES = [
+  { key: 'sp', label: 'スピード', short: 'SP', deg: -90 },
+  { key: 'konjo', label: '勝負根性', short: '根', deg: -45 },
+  { key: 'power', label: 'パワー', short: 'パ', deg: 0 },
+  { key: 'kenko', label: '健康', short: '健', deg: 45 },
+  { key: 'kashikosa', label: '賢さ', short: '賢', deg: 90 },
+  { key: 'seishin', label: '精神力', short: '精', deg: 135 },
+  { key: 'junan', label: '柔軟性', short: '柔', deg: 180 },
+  { key: 'shunpatsu', label: '瞬発力', short: '瞬', deg: 225 }
+];
+
+const GRADE_TIER_MAP = {
+  G: 1, 'G+': 2, F: 3, 'F+': 4, E: 5, 'E+': 6, D: 7, 'D+': 8,
+  C: 9, 'C+': 10, B: 11, 'B+': 12, A: 13, 'A+': 14, S: 15, 'S+': 16
+};
+
+export function gradeToOctTier(raw) {
+  const g = cleanHexGrade(raw);
+  return g ? (GRADE_TIER_MAP[g] || 0) : 0;
+}
+
+export function spToOctTier(raw) {
+  const s = cleanPlaceholder(raw);
+  if (!s) return 0;
+  const up = s.toUpperCase();
+  if (GRADE_TIER_MAP[up]) return GRADE_TIER_MAP[up];
+  const n = Number(s);
+  if (!isFinite(n) || n <= 0) return 0;
+  if (n <= 45) return 1;
+  if (n >= 79) return 16;
+  return Number((1 + ((n - 45) / 34) * 15).toFixed(2));
+}
+
+function octValueColor(valStr, isSp) {
+  const s = String(valStr || '').trim().toUpperCase();
+  if (!s || s === '-') return '#64748b';
+  if (s === 'S+' || s === 'S') return '#fbbf24';
+  if (s === 'A+' || s === 'A') return '#38bdf8';
+  if (isSp) {
+    const n = Number(s);
+    if (isFinite(n) && n > 0) {
+      if (n >= 75) return '#fbbf24';
+      if (n >= 70) return '#38bdf8';
+      if (n >= 60) return '#e2e8f0';
+      return '#64748b';
+    }
+  }
+  if (/^[BC]\+?$/.test(s)) return '#e2e8f0';
+  return '#64748b';
+}
+
+function getEffectiveHexValues(effH) {
+  const h = effH || {};
+  const s7 = parseMasterS7(h.s7);
+  const spDisp = cleanPlaceholder(h.spGrade || h.speedGrade || (h.speed ? String(h.speed) : ''));
+  return {
+    sp: spDisp,
+    konjo: cleanHexGrade(h.konjo) || s7.konjo || '',
+    power: cleanHexGrade(h.power) || s7.power || '',
+    kenko: cleanHexGrade(h.kenko) || s7.kenko || '',
+    kashikosa: cleanHexGrade(h.kashikosa) || s7.kashikosa || '',
+    seishin: cleanHexGrade(h.seishin) || s7.seishin || '',
+    junan: cleanHexGrade(h.junan) || s7.junan || '',
+    shunpatsu: cleanHexGrade(h.shunpatsu) || s7.shunpatsu || ''
+  };
+}
+
+export function renderHorseOctagonHtml(effH) {
+  if (!effH) return '';
+  const vals = getEffectiveHexValues(effH);
+  const tiers = OCTAGON_AXES.map((ax) => (ax.key === 'sp' ? spToOctTier(vals.sp) : gradeToOctTier(vals[ax.key])));
+  if (!tiers.some((t) => t > 0)) return '';
+
+  const W = 160, H = 138, cx = 80, cy = 69, R = 37;
+  const pt = (deg, r) => {
+    const rad = (deg * Math.PI) / 180;
+    return [cx + Math.cos(rad) * r, cy + Math.sin(rad) * r];
+  };
+  const fmtPt = (p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`;
+
+  const gridRings = [0.25, 0.5, 0.75, 1.0].map((frac, idx) => {
+    const pts = OCTAGON_AXES.map((ax) => fmtPt(pt(ax.deg, R * frac))).join(' ');
+    const op = idx === 3 ? '0.58' : '0.32';
+    return `<polygon points="${pts}" fill="none" stroke="#94a3b8" stroke-opacity="${op}" stroke-width="${idx === 3 ? '1' : '0.75'}"/>`;
+  }).join('');
+
+  const spokes = OCTAGON_AXES.map((ax) => {
+    const [x2, y2] = pt(ax.deg, R);
+    return `<line x1="${cx}" y1="${cy}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#94a3b8" stroke-opacity="0.28" stroke-width="0.7"/>`;
+  }).join('');
+
+  const dataPtsArr = OCTAGON_AXES.map((ax, i) => pt(ax.deg, R * (tiers[i] / 16)));
+  const dataPoly = `<polygon class="oct-data" points="${dataPtsArr.map(fmtPt).join(' ')}" fill="rgba(52,211,153,0.34)" stroke="#4ade80" stroke-width="1.6" stroke-linejoin="round"/>`;
+  const dots = dataPtsArr.map((p, i) => tiers[i] > 0 ? `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2" fill="#4ade80"/>` : '').join('');
+
+  const labels = OCTAGON_AXES.map((ax) => {
+    const rawV = vals[ax.key] || '-';
+    const col = octValueColor(rawV, ax.key === 'sp');
+    const isHi = col === '#fbbf24' || col === '#38bdf8';
+    let lx = cx, ly = cy, anchor = 'middle';
+    if (ax.deg === -90) { lx = cx; ly = cy - R - 10; anchor = 'middle'; }
+    else if (ax.deg === 90) { lx = cx; ly = cy + R + 16; anchor = 'middle'; }
+    else if (ax.deg === 0) { lx = cx + R + 5; ly = cy + 3; anchor = 'start'; }
+    else if (ax.deg === 180) { lx = cx - R - 5; ly = cy + 3; anchor = 'end'; }
+    else if (ax.deg === -45) { lx = cx + R * 0.72 + 5; ly = cy - R * 0.72 - 2; anchor = 'start'; }
+    else if (ax.deg === 45) { lx = cx + R * 0.72 + 5; ly = cy + R * 0.72 + 9; anchor = 'start'; }
+    else if (ax.deg === 135) { lx = cx - R * 0.72 - 5; ly = cy + R * 0.72 + 9; anchor = 'end'; }
+    else { lx = cx - R * 0.72 - 5; ly = cy - R * 0.72 - 2; anchor = 'end'; }
+    return `<text class="oct-lbl" data-axis="${escHtml(ax.label)}" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" font-size="9.5" fill="#94a3b8">${escHtml(ax.short)}<tspan fill="${col}" font-weight="${isHi ? '800' : '600'}" dx="1.5">${escHtml(rawV)}</tspan><title>${escHtml(ax.label)}: ${escHtml(rawV)}</title></text>`;
+  }).join('');
+
+  return `<svg class="oct-svg" viewBox="0 0 ${W} ${H}" width="154" height="133" role="img" aria-label="PS5 八角能力雷達圖">${gridRings}${spokes}${dataPoly}${dots}${labels}</svg>`;
+}
+
+export function renderHorseSpecsBarHtml(effH, opts = {}) {
+  if (!effH) return '';
+  const h = effH;
+  const pills = [];
+  const spRaw = cleanPlaceholder(h.spGrade || h.speedGrade || (h.speed ? String(h.speed) : ''));
+  if (spRaw) {
+    const spNum = Number(spRaw);
+    const spCls = (spRaw === '79' || spRaw.toUpperCase() === 'S+' || spRaw.toUpperCase() === 'S' || (isFinite(spNum) && spNum >= 75))
+      ? 'b-ace'
+      : ((spRaw.toUpperCase() === 'A+' || spRaw.toUpperCase() === 'A' || (isFinite(spNum) && spNum >= 70)) ? 'b-sp' : 'b-muted');
+    pills.push(`<span class="badge ${spCls}">SP:${escHtml(spRaw)}</span>`);
+  }
+  if (Number(h.stamina) > 0) pills.push(`<span class="spec-chip">ST:${Number(h.stamina)}</span>`);
+  if (Number(h.subTotal) > 0) pills.push(`<span class="spec-chip">サ計:${Number(h.subTotal)}</span>`);
+  const turf = cleanPlaceholder(h.turf), dirt = cleanPlaceholder(h.dirt);
+  if (turf || dirt) pills.push(`<span class="spec-chip">芝${escHtml(turf || '-')} ダ${escHtml(dirt || '-')}</span>`);
+
+  const minD = Number(h.minDist) || 0, maxD = Number(h.maxDist) || 0;
+  if (minD > 0 && maxD > 0) {
+    pills.push(`<span class="spec-chip">${minD}-${maxD}m${h._distEstimated ? '<span class="muted">(耐力推估)</span>' : ''}</span>`);
+  } else if (maxD > 0) {
+    pills.push(`<span class="spec-chip">~${maxD}m</span>`);
+  }
+  const shun = Number(h.shun) || 0, ji = Number(h.ji) || 0, sho = Number(h.sho) || 0;
+  if (shun > 0 || ji > 0 || sho > 0) pills.push(`<span class="spec-chip">瞬${shun}/持${ji}/消${sho}</span>`);
+
+  const growth = cleanPlaceholder(h.growth), gp = cleanPlaceholder(h.growthPower);
+  if (growth) pills.push(`<span class="spec-chip">成長:${escHtml(growth)}${gp ? `(${escHtml(gp)})` : ''}</span>`);
+  const temper = normalizeTemper(h.temper), style = normalizeRunningStyle(h.runningStyle);
+  if (temper) pills.push(`<span class="spec-chip">気:${escHtml(temper)}</span>`);
+  if (style) pills.push(`<span class="spec-chip">脚:${escHtml(style)}</span>`);
+
+  const facStr = cleanPlaceholder(h.factorsRaw) || (Array.isArray(h.factors) ? h.factors.filter(Boolean).join(' ') : '');
+  if (facStr) pills.push(`<span class="badge b-purple">因:${escHtml(facStr)}</span>`);
+  if (h.hasTripleCrown) pills.push('<span class="badge b-ace">👑三冠</span>');
+  const fam = cleanPlaceholder(h.femaleFamily);
+  if (fam) pills.push(`<span class="badge b-uma">牝系:${escHtml(fam)}</span>`);
+  const drama = cleanPlaceholder(h.dramaFactor);
+  if (drama && drama !== '無') pills.push(`<span class="badge b-warn">ドラマ:${escHtml(drama)}</span>`);
+  const uma = cleanPlaceholder(h.umaSona);
+  if (uma) pills.push(`<span class="badge b-purple">ウマソナ:${escHtml(uma)}</span>`);
+  if (Number(h.retireRaceYear) > 0) pills.push(`<span class="spec-chip">競退:${Number(h.retireRaceYear)}</span>`);
+  if (Number(h.retireBreedYear) > 0) pills.push(`<span class="spec-chip">繁退:${Number(h.retireBreedYear)}</span>`);
+
+  const trait = cleanPlaceholder(h.uniqueTrait);
+  const traitHtml = trait
+    ? `<div class="hc-traits-line"><span class="spec-tr-lbl">${trait.includes('[固]') ? '⭐特性：' : '特性：'}</span>${escHtml(trait)}</div>`
+    : '';
+
+  if (!pills.length && !traitHtml) return '';
+  return `${pills.length ? `<div class="hc-specs-bar">${pills.join('')}</div>` : ''}${traitHtml}`;
+}
+
+export function renderHorseCapabilityBlockHtml(effH, opts = {}) {
+  if (!effH) return '';
+  const octHtml = renderHorseOctagonHtml(effH);
+  const specHtml = renderHorseSpecsBarHtml(effH, opts);
+  if (!octHtml && !specHtml) return '';
+  if (!octHtml) return `<div class="hc-cap-block hc-cap-textonly"><div class="hc-spec-col">${specHtml}</div></div>`;
+  return `<div class="hc-cap-block"><div class="hc-oct-wrap">${octHtml}</div><div class="hc-spec-col">${specHtml}</div></div>`;
+}

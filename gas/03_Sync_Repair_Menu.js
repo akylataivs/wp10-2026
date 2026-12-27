@@ -1,6 +1,8 @@
 /**
- * WP10 2026 V5.4.2 微後端 — 檔案 3/3：03_Sync_Repair_Menu.js
- * 職責：選單、01->05同步、V5.4.2一鍵修補(早退前轉正気性脚質)、毛色正規化、雙路徑防撞與三表局部聯動改名、19+11組純字串下拉驗證
+ * WP10 2026 V5.4.3 微後端 — 檔案 3/3：03_Sync_Repair_Menu.js
+ * 職責：選單、01->05同步、V5.4.3一鍵修補(早退前轉正気性脚質、嚴格同名容差<=1年無軟回退、
+ * 白名單過濾無效佔位符、s7正序七角補全、6階耐力距離推估)、毛色正規化與三表局部聯動改名
+ * （19+11 組下拉驗證函式已於 V5.4.3 平搬至 01_API_Auth_Lock.js）
  */
 
 const COAT_ABBREV_GAS_ = {
@@ -9,20 +11,67 @@ const COAT_ABBREV_GAS_ = {
 };
 const TEMPER_NORM_GAS_ = { '荒': '荒い', '超激': '激' };
 const STYLE_NORM_GAS_ = { '大逃げ': '大逃', '逃': '逃げ', '先': '先行', '差': '差し', '追': '追込', '追い込み': '追込' };
-const VAL_GRADES_ = ['S+', 'S', 'A+', 'A', 'B+', 'B', 'C+', 'C', 'D+', 'D', 'E+', 'E', 'F+', 'F', 'G+', 'G'];
-const VAL_SP_ = ['79', '78', '77', '76', '75', '74', '73', '72', '71', '70', '68', '66', '65', '62', '60', '58', '55', '50'].concat(VAL_GRADES_);
-const VAL_GROWTHS_ = ['早熟', '早め', '普通', '遅め', '晩成', '覚醒', '早熟鍋底', '早め鍋底', '普通鍋底', '遅め鍋底', '晩成鍋底', '覚醒鍋底'];
+const VAL_TEMPER_GAS_ = ['大人', '普通', '荒い', '激'];
+const VAL_STYLE_GAS_ = ['大逃', '逃げ', '先行', '差し', '追込', '自在', '自先', '自差'];
+const INVALID_PH_GAS_RE_ = /^[-—–?？不明\s]+$/;
+
+// 6 階耐力距離推估刻度（1000-3400 整百，與前端 engine_params.js STAMINA_DIST_TIERS 100% 同源）
+const STAMINA_DIST_TIERS_GAS_ = [
+  { minSt: 80, minDist: 2000, maxDist: 3400 },
+  { minSt: 70, minDist: 1800, maxDist: 3000 },
+  { minSt: 60, minDist: 1600, maxDist: 2600 },
+  { minSt: 50, minDist: 1400, maxDist: 2200 },
+  { minSt: 40, minDist: 1200, maxDist: 1800 },
+  { minSt: 1, minDist: 1000, maxDist: 1600 }
+];
+
+function cleanPlaceholderGas_(v) {
+  const s = String(v === null || v === undefined ? '' : v).trim();
+  return (!s || INVALID_PH_GAS_RE_.test(s)) ? '' : s;
+}
+function cleanHexGradeGas_(v) {
+  const s = cleanPlaceholderGas_(v).toUpperCase();
+  return (s && VAL_GRADES_.indexOf(s) >= 0) ? s : '';
+}
+function parseMasterS7Gas_(m) {
+  const out = { shunpatsu: '', konjo: '', power: '', junan: '', kenko: '', seishin: '', kashikosa: '' };
+  if (!m) return out;
+  if (typeof m.s7 === 'string' && m.s7.indexOf(',') >= 0) {
+    const p = m.s7.split(',');
+    out.shunpatsu = cleanHexGradeGas_(p[0]);
+    out.konjo = cleanHexGradeGas_(p[1]);
+    out.power = cleanHexGradeGas_(p[2]);
+    out.junan = cleanHexGradeGas_(p[3]);
+    out.kenko = cleanHexGradeGas_(p[4]);
+    out.seishin = cleanHexGradeGas_(p[5]);
+    out.kashikosa = cleanHexGradeGas_(p[6]);
+  }
+  ['shunpatsu', 'konjo', 'power', 'junan', 'kenko', 'seishin', 'kashikosa'].forEach(function(k) {
+    if (!out[k] && m[k]) out[k] = cleanHexGradeGas_(m[k]);
+  });
+  return out;
+}
+function estimateDistFromStaminaGas_(stamina) {
+  const st = Number(stamina);
+  if (!isFinite(st) || st <= 0) return null;
+  for (let i = 0; i < STAMINA_DIST_TIERS_GAS_.length; i++) {
+    if (st >= STAMINA_DIST_TIERS_GAS_[i].minSt) {
+      return { minDist: STAMINA_DIST_TIERS_GAS_[i].minDist, maxDist: STAMINA_DIST_TIERS_GAS_[i].maxDist };
+    }
+  }
+  return { minDist: 1000, maxDist: 1600 };
+}
 
 function normalizeCoatName_(rawCoat, horseName) {
   const nk = normKey_(horseName || '');
   if (nk === 'サッカーボーイ' || nk === 'soccerboy') return '尾花栃栗毛';
-  const raw = String(rawCoat || '').trim();
+  const raw = cleanPlaceholderGas_(rawCoat);
   if (!raw) return '';
   const toks = raw.split(/[｜|,，/\s]+/).map(function(x) { return x.trim(); }).filter(function(t) { return t && t.indexOf('派手') < 0; });
   return toks[0] ? (COAT_ABBREV_GAS_[toks[0]] || toks[0]) : '';
 }
-function normalizeTemperGas_(v) { const s = String(v == null ? '' : v).trim(); return TEMPER_NORM_GAS_[s] || s; }
-function normalizeStyleGas_(v) { const s = String(v == null ? '' : v).trim(); return STYLE_NORM_GAS_[s] || s; }
+function normalizeTemperGas_(v) { const s = cleanPlaceholderGas_(v); if (!s) return ''; return TEMPER_NORM_GAS_[s] || s; }
+function normalizeStyleGas_(v) { const s = cleanPlaceholderGas_(v); if (!s) return ''; return STYLE_NORM_GAS_[s] || s; }
 
 const NATIVE_1968_ST_KEYS = new Set([
   'スインフォード', 'swynford', 'ブランドフォード', 'blandford', 'ハンプトン', 'hampton', 'フェアウェイ', 'fairway',
@@ -43,17 +92,17 @@ const CORRECT_1968_SHIFT_MAP = {
 
 function onOpen() {
   SpreadsheetApp.getUi()
-    .createMenu('\uD83C\uDFC7 WP10 PWA V5.4.2')
-    .addItem('\uD83D\uDD11 產生／檢視 V5.4.2 API 存取金鑰', 'menuShowOrInitApiToken')
+    .createMenu('\uD83C\uDFC7 WP10 PWA V5.4.3')
+    .addItem('\uD83D\uDD11 產生／檢視 V5.4.3 API 存取金鑰', 'menuShowOrInitApiToken')
     .addItem('\uD83D\uDD01 重新產生新 API 金鑰（舊金鑰立即失效）', 'menuRotateApiToken')
     .addSeparator()
-    .addItem('\uD83D\uDE80 V5.4.2 一鍵修補與主庫補全（亂碼/毛色/気性脚質/79補S+）', 'menuRunV51Repair')
+    .addItem('\uD83D\uDE80 V5.4.3 一鍵修補與主庫補全（亂碼/毛色/七角/距離/79補S+）', 'menuRunV51Repair')
     .addItem('\uD83D\uDD04 依遊戲年份同步 01 表 \u2192 05 現役賽馬（不誤抓繁殖馬）', 'menuSyncActiveByYear')
     .addItem('\u2705 套用 01 表 (19組) 與 05 表 (11組) 完整下拉驗證防呆', 'menuApplyValidations')
     .addSeparator()
-    .addItem('\uD83D\uDD27 重建精準版 S+A CSV (V5.4.2 剛性基因＋毛色)', 'repairWP10SACsv')
+    .addItem('\uD83D\uDD27 重建精準版 S+A CSV (V5.4.3 剛性基因＋毛色)', 'repairWP10SACsv')
     .addItem('\uD83D\uDCCD 重新掃描／重設 Drive 主庫與 Meta 指標', 'menuResetDriveFilePointers')
-    .addItem('\uD83D\uDCCA 檢查 V5.4.2 API、9 分頁與 WP10_LIVE_CURRENT 鏡像狀態', 'menuCheckV51Status')
+    .addItem('\uD83D\uDCCA 檢查 V5.4.3 API、9 分頁與 WP10_LIVE_CURRENT 鏡像狀態', 'menuCheckV51Status')
     .addToUi();
 }
 
@@ -61,7 +110,7 @@ function menuShowOrInitApiToken() {
   const ui = SpreadsheetApp.getUi(), props = PropertiesService.getScriptProperties();
   let tok = getStoredApiToken_(), created = false;
   if (!tok) { tok = generateSecureToken_(); props.setProperty(CONFIG.PROP_API_TOKEN, tok); created = true; }
-  ui.alert('WP10 V5.4.2 API 金鑰管理', (created ? '\u2705 已自動產生全新 API 金鑰：\n\n' : '\uD83D\uDD11 目前使用中的 API 金鑰：\n\n') + tok + '\n\n請貼入 GitHub Pages「連線設定」與 GitHub Secrets (WP10_V5_API_TOKEN)。', ui.ButtonSet.OK);
+  ui.alert('WP10 V5.4.3 API 金鑰管理', (created ? '\u2705 已自動產生全新 API 金鑰：\n\n' : '\uD83D\uDD11 目前使用中的 API 金鑰：\n\n') + tok + '\n\n請貼入 GitHub Pages「連線設定」與 GitHub Secrets (WP10_V5_API_TOKEN)。', ui.ButtonSet.OK);
 }
 function menuRotateApiToken() {
   const ui = SpreadsheetApp.getUi();
@@ -72,7 +121,7 @@ function menuRotateApiToken() {
 }
 function menuRunV51Repair() {
   const res = runV51MigrationAndRepair();
-  SpreadsheetApp.getUi().alert(res.ok ? '\u2705 V5.4.2 修補完成' : '\u274C 修補失敗', res.ok ? res.msg : res.error, SpreadsheetApp.getUi().ButtonSet.OK);
+  SpreadsheetApp.getUi().alert(res.ok ? '\u2705 V5.4.3 修補完成' : '\u274C 修補失敗', res.ok ? res.msg : res.error, SpreadsheetApp.getUi().ButtonSet.OK);
 }
 function menuSyncActiveByYear() {
   const ui = SpreadsheetApp.getUi();
@@ -96,7 +145,7 @@ function menuResetDriveFilePointers() {
   const gz = resolveDriveFileSmart_(CONFIG.MASTER_GZ_B64_NAME, CONFIG.PROP_MASTER_GZ_ID);
   const m = resolveDriveFileSmart_(CONFIG.MASTER_JSON_NAME, CONFIG.PROP_MASTER_ID);
   const meta = resolveDriveFileSmart_(CONFIG.META_JSON_NAME, CONFIG.PROP_META_ID);
-  SpreadsheetApp.getUi().alert('Drive 指標已重掃 (V5.4.2)',
+  SpreadsheetApp.getUi().alert('Drive 指標已重掃 (V5.4.3)',
     '\u2022 .gz.b64：' + (gz ? (gz.getName() + ' (' + (gz.getSize() / 1048576).toFixed(2) + ' MB)') : '未偵測') +
     '\n\u2022 .json：' + (m ? (m.getName() + ' (' + (m.getSize() / 1048576).toFixed(2) + ' MB)') : '未偵測') +
     '\n\u2022 Meta：' + (meta ? (meta.getName() + ' (' + Math.round(meta.getSize() / 1024) + ' KB)') : '未偵測'), SpreadsheetApp.getUi().ButtonSet.OK);
@@ -109,7 +158,7 @@ function menuCheckV51Status() {
   const tabs = [CONFIG.SHEET_RANCH, CONFIG.SHEET_SYSTEMS, CONFIG.SHEET_ANCESTORS, CONFIG.SHEET_BREED_PARAMS, CONFIG.SHEET_ACTIVE, CONFIG.SHEET_RACES, CONFIG.SHEET_PS5_TPL, CONFIG.SHEET_SCHED_PARAMS, CONFIG.SHEET_FOALS];
   const lines = ['\u26A1 版本：' + CONFIG.VERSION + ' (Schema v' + CONFIG.SCHEMA_VERSION + ')', '\uD83D\uDD11 API 金鑰：' + (tok ? '\u2705 已設定（' + tok.slice(0, 9) + '...）' : '\u26A0\uFE0F 未設定'), '\uD83E\uDE9E Drive 鏡像：' + mirrorDesc, '\uD83E\uDDEC Drive 備援主庫：' + (mInfo ? (mInfo.name + ' (' + mInfo.sizeMB + ' MB)') : '改由 GitHub .gz 載入'), ''];
   tabs.forEach(function(nm) { const sh = ss.getSheetByName(nm); lines.push((sh ? '\u2705 ' : '\u26A0\uFE0F 缺 ') + nm + (sh ? (' (' + Math.max(0, sh.getLastRow() - 1) + ' 筆 / ' + sh.getLastColumn() + ' 欄)') : '')); });
-  SpreadsheetApp.getUi().alert('WP10 V5.4.2 滿血永續版健檢', lines.join('\n'), SpreadsheetApp.getUi().ButtonSet.OK);
+  SpreadsheetApp.getUi().alert('WP10 V5.4.3 滿血永續版健檢', lines.join('\n'), SpreadsheetApp.getUi().ButtonSet.OK);
 }
 
 function buildNewActiveFromRanch_(r, name, reg, yr, role, note, isEditMax) {
@@ -186,22 +235,31 @@ function runV51MigrationAndRepair() {
       [h.nameJp, h.nameEn].forEach(function(nm) { const nk = normKey_(nm); if (!nk) return; if (!mMap.has(nk)) mMap.set(nk, []); mMap.get(nk).push(h); });
     });
     const ranch = readRanchSheet_(ss);
-    let enriched = 0, coatsFilled = 0, notesCleaned = 0, hex79Filled = 0, normFixed = 0;
+    let enriched = 0, coatsFilled = 0, notesCleaned = 0, hex79Filled = 0, normFixed = 0, hexFilled = 0, distFilled = 0;
     const hexKeys = ['shunpatsu', 'konjo', 'junan', 'seishin', 'kashikosa', 'power', 'kenko'];
     ranch.forEach(function(h) {
       const cleaned = cleanMojibakeText_(h.note);
       if (cleaned !== (h.note || '')) { h.note = cleaned; notesCleaned++; }
-      // P1-5：早退前轉正気性與脚質簡寫，涵蓋自家架空馬並真實計數
+      // P1-5：早退前轉正気性與脚質簡寫（並過濾無效佔位符），涵蓋自家架空馬並真實計數
       const nt = normalizeTemperGas_(h.temper), ns = normalizeStyleGas_(h.runningStyle);
       if (nt !== (h.temper || '') || ns !== (h.runningStyle || '')) { h.temper = nt; h.runningStyle = ns; normFixed++; }
+      // SP=79 空白七角一律回退 S+，嚴防遭主庫低七角混染
       if (String(h.spGrade || '').trim() === '79') {
         let filled = false;
-        hexKeys.forEach(function(hk) { if (!String(h[hk] || '').trim()) { h[hk] = 'S+'; filled = true; } });
+        hexKeys.forEach(function(hk) { if (!cleanHexGradeGas_(h[hk])) { h[hk] = 'S+'; filled = true; } });
         if (filled) hex79Filled++;
       }
       const cands = mMap.get(normKey_(h.nameJp)) || [];
       if (!cands.length) return;
-      const m = cands.find(function(c) { return c.sex === h.sex && Math.abs((Number(c.birthYear) || 0) - (Number(h.birthYear) || 0)) <= 1; }) || cands[0];
+      // P1-2：前後端統一嚴格同名比對（性別不衝突＋雙方有生年差 <= 1；缺生年多候選直退 null，不軟回退）
+      const by = Number(h.birthYear) || 0;
+      let pool = h.sex ? cands.filter(function(c) { return !c.sex || c.sex === h.sex; }) : cands;
+      if (by > 1800) {
+        pool = pool.filter(function(c) { const mby = Number(c.birthYear) || 0; return mby > 1800 && Math.abs(mby - by) <= 1; });
+      } else if (pool.length > 1) {
+        pool = [];
+      }
+      const m = pool[0] || null;
       if (!m) return;
       let ch = false;
       if (!h.sireRaw && m.sireRaw) { h.sireRaw = m.sireRaw; ch = true; }
@@ -212,8 +270,31 @@ function runV51MigrationAndRepair() {
       }
       if (!h.factorsRaw && Array.isArray(m.factors) && m.factors.length) { h.factorsRaw = m.factors.join(' '); ch = true; }
       const normC = normalizeCoatName_(h.coat || m.coat, h.nameJp); if (normC && normC !== (h.coat || '')) { h.coat = normC; coatsFilled++; ch = true; }
-      if (!h.turf && m.turf) { h.turf = m.turf; ch = true; } if (!h.dirt && m.dirt) { h.dirt = m.dirt; ch = true; }
-      if (!h.growth && m.growth) { h.growth = m.growth; ch = true; } if (!h.uniqueTrait && m.uniqueTrait) { h.uniqueTrait = m.uniqueTrait; ch = true; }
+      if (!cleanPlaceholderGas_(h.spGrade) && Number(m.speed) > 0) { h.spGrade = String(m.speed); ch = true; }
+      // P1-1：s7 正序七角補全，嚴格經 VAL_GRADES_ 白名單過濾無效佔位符
+      const mHex = parseMasterS7Gas_(m);
+      let anyH = false;
+      hexKeys.forEach(function(hk) {
+        if (!cleanHexGradeGas_(h[hk]) && mHex[hk]) { h[hk] = mHex[hk]; anyH = true; ch = true; }
+      });
+      if (anyH) hexFilled++;
+      // P2-2：距離帶缺失時由主庫距離或 6 階耐力刻度推估補全
+      if ((!Number(h.minDist) || !Number(h.maxDist))) {
+        if (Number(m.minDist) > 0 && Number(m.maxDist) > 0) {
+          h.minDist = Number(m.minDist); h.maxDist = Number(m.maxDist); distFilled++; ch = true;
+        } else if (Number(m.stamina) > 0) {
+          const est = estimateDistFromStaminaGas_(m.stamina);
+          if (est) { h.minDist = est.minDist; h.maxDist = est.maxDist; distFilled++; ch = true; }
+        }
+      }
+      if (!cleanPlaceholderGas_(h.turf) && cleanPlaceholderGas_(m.turf)) { h.turf = cleanPlaceholderGas_(m.turf); ch = true; }
+      if (!cleanPlaceholderGas_(h.dirt) && cleanPlaceholderGas_(m.dirt)) { h.dirt = cleanPlaceholderGas_(m.dirt); ch = true; }
+      if (!cleanPlaceholderGas_(h.growth) && cleanPlaceholderGas_(m.growth)) { h.growth = cleanPlaceholderGas_(m.growth); ch = true; }
+      const mt = normalizeTemperGas_(m.temper);
+      if (!h.temper && mt && VAL_TEMPER_GAS_.indexOf(mt) >= 0) { h.temper = mt; ch = true; }
+      const ms = normalizeStyleGas_(m.runningStyle);
+      if (!h.runningStyle && ms && VAL_STYLE_GAS_.indexOf(ms) >= 0) { h.runningStyle = ms; ch = true; }
+      if (!cleanPlaceholderGas_(h.uniqueTrait) && cleanPlaceholderGas_(m.uniqueTrait)) { h.uniqueTrait = cleanPlaceholderGas_(m.uniqueTrait); ch = true; }
       if (ch) { h.note = String(h.note || '').replace(/\(待GAS一鍵補全主庫剛性基因\)|\(待GAS補全主庫剛性基因\)/g, '(主庫已補全)'); enriched++; }
     });
     writeRanchSheetUnlocked_(ss, ranch);
@@ -254,7 +335,7 @@ function runV51MigrationAndRepair() {
     }
     return {
       ok: true, revRanch: revR, digests: getHotDigests_(ss),
-      msg: '\u2705 V5.4.2 一鍵修補完成！01表補全 ' + enriched + ' 匹（毛色 ' + coatsFilled + '、轉正気性/脚質 ' + normFixed + ' 筆、SP=79補S+ ' + hex79Filled + ' 匹、清亂碼 ' + notesCleaned + '）、02表ST ' + stFixed + '、03表轉性 ' + ancFixed + '、08表新增 ' + p08Added + ' 參數。',
+      msg: '\u2705 V5.4.3 一鍵修補完成！01表補全 ' + enriched + ' 匹（七角 ' + hexFilled + '、距離 ' + distFilled + '、毛色 ' + coatsFilled + '、轉正気性/脚質 ' + normFixed + '、SP=79補S+ ' + hex79Filled + '、清亂碼 ' + notesCleaned + '）、02表ST ' + stFixed + '、03表轉性 ' + ancFixed + '、08表新增 ' + p08Added + ' 參數。',
       ranch: readRanchSheet_(ss), systems: readSystemsSheet_(ss), ancestors: readAncestorsSheet_(ss), scheduleParams: readScheduleParamsSheet_(ss)
     };
   });
@@ -283,7 +364,6 @@ function cascadeRenameReferencesUnlocked_(ss, oldName, newName, oldBirthYear, ne
   const didChangeYear = Boolean(oldY > 0 && newY > 0 && oldY !== newY);
   let updatedRefs = 0, dirty01 = false, dirty05 = false, dirty09 = false;
 
-  // 01 表：僅單列局部寫入命中子代 Col 4-5（不整表清寫，保護空白列與第 42 欄後自訂欄）
   const sh01 = ss.getSheetByName(CONFIG.SHEET_RANCH);
   if (didRename && sh01 && sh01.getLastRow() >= 2) {
     const vals01 = sh01.getRange(2, 1, sh01.getLastRow() - 1, 5).getValues();
@@ -298,7 +378,6 @@ function cascadeRenameReferencesUnlocked_(ss, oldName, newName, oldBirthYear, ne
       if (hit) { sh01.getRange(rNum, 4, 1, 2).setValues([[sVal, dVal]]); dirty01 = true; }
     }
   }
-  // 05 表：本尊馬名/生年/年齡/區域同步 ＋ 子代 sireRaw 跨代守門
   const sh05 = ss.getSheetByName(CONFIG.SHEET_ACTIVE);
   if (sh05) {
     const list05 = readActiveHorsesSheet_(ss); let found05 = false;
@@ -327,7 +406,6 @@ function cascadeRenameReferencesUnlocked_(ss, oldName, newName, oldBirthYear, ne
     }
     if (dirty05) writeActiveHorsesUnlocked_(ss, list05);
   }
-  // 09 表：本尊幼駒名/產年同步 ＋ 子代 sire/dam 跨代守門
   const sh09 = ss.getSheetByName(CONFIG.SHEET_FOALS);
   if (sh09 && sh09.getLastRow() >= 2) {
     const m = getFoalsColMap_(sh09), rng = sh09.getRange(2, 1, sh09.getLastRow() - 1, sh09.getLastColumn()), vals = rng.getValues();
@@ -408,60 +486,4 @@ function apiRenameHorseCascade_(p) {
       ranch: readRanchSheet_(ss), activeHorses: cas.dirty05 ? readActiveHorsesSheet_(ss) : null, foals: cas.dirty09 ? readFoalsSheet_(ss) : null
     };
   });
-}
-
-
-function mkStrRange_(from, to, step) {
-  const out = [];
-  for (let v = from; v <= to; v += step) out.push(String(v));
-  return out;
-}
-
-function applyRanchValidations_(sh) {
-  const maxRows = Math.max(180, sh.getLastRow() + 40);
-  const mk = function(list) { return SpreadsheetApp.newDataValidation().requireValueInList(list, true).setAllowInvalid(true).build(); };
-  const ruleBool = SpreadsheetApp.newDataValidation().requireCheckbox().build();
-  const zeroToTen = mkStrRange_(0, 10, 1), distList = mkStrRange_(1000, 3600, 100);
-  const famSet = new Set();
-  if (sh.getLastRow() >= 2) {
-    sh.getRange(2, 20, sh.getLastRow() - 1, 1).getValues().forEach(function(r) { const f = String(r[0] || '').trim(); if (f) famSet.add(f); });
-  }
-  const famList = Array.from(famSet).slice(0, 200);
-  sh.getRange(2, 3, maxRows, 1).setDataValidation(mk(['牡', '牝']));
-  sh.getRange(2, 7, maxRows, 3).setDataValidation(mk(zeroToTen));
-  sh.getRange(2, 12, maxRows, 1).setDataValidation(mk(['無', 'S+', 'S', 'A+', 'A', 'B']));
-  sh.getRange(2, 16, maxRows, 1).setDataValidation(mk(['幼駒', '現役中', '在籍中', '待買清單', '\uD83C\uDF1F未來副系種馬', '舊檔封存', '已退役售出']));
-  sh.getRange(2, 17, maxRows, 1).setDataValidation(mk(['自家架空', '競走馬Edit', '繁殖牝馬Edit', '史實無改']));
-  sh.getRange(2, 18, maxRows, 1).setDataValidation(ruleBool);
-  sh.getRange(2, 19, maxRows, 1).setDataValidation(mk(['無', '名種牡馬', '大種牡馬', '世界種牡馬']));
-  if (famList.length > 0) sh.getRange(2, 20, maxRows, 1).setDataValidation(mk(famList));
-  sh.getRange(2, 21, maxRows, 1).setDataValidation(mk(['Lv0', 'Lv1', 'Lv2', 'Lv3', '10傑Lv3(+6)']));
-  sh.getRange(2, 22, maxRows, 1).setDataValidation(mk(zeroToTen));
-  sh.getRange(2, 24, maxRows, 1).setDataValidation(mk(VAL_SP_));
-  sh.getRange(2, 25, maxRows, 7).setDataValidation(mk(VAL_GRADES_));
-  sh.getRange(2, 32, maxRows, 2).setDataValidation(mk(['◎', '○', '▲', '△', '×']));
-  sh.getRange(2, 34, maxRows, 2).setDataValidation(mk(distList));
-  sh.getRange(2, 36, maxRows, 1).setDataValidation(mk(VAL_GROWTHS_));
-  sh.getRange(2, 37, maxRows, 1).setDataValidation(mk(['大人', '普通', '荒い', '激']));
-  sh.getRange(2, 38, maxRows, 1).setDataValidation(mk(['大逃', '逃げ', '先行', '差し', '追込', '自在', '自先', '自差']));
-  sh.getRange(2, 39, maxRows, 1).setDataValidation(mk(['JP', 'EU', 'US']));
-  sh.getRange(2, 41, maxRows, 1).setDataValidation(mk(['白毛', '尾花栗毛', '尾花栃栗毛', '芦毛', '青毛', '青鹿毛', '黒鹿毛', '鹿毛', '栗毛', '栃栗毛']));
-}
-
-function applyActiveHorseValidations_(sh) {
-  const maxRows = Math.max(100, sh.getLastRow() + 40);
-  const zeroToTen = mkStrRange_(0, 10, 1), distList = mkStrRange_(1000, 3600, 100);
-  const mk = function(list) { return SpreadsheetApp.newDataValidation().requireValueInList(list, true).setAllowInvalid(true).build(); };
-  const ruleBool = SpreadsheetApp.newDataValidation().requireCheckbox().build();
-  sh.getRange(2, 6, maxRows, 1).setDataValidation(mk(['JP', 'US', 'EU']));
-  sh.getRange(2, 7, maxRows, 1).setDataValidation(mk(VAL_SP_));
-  sh.getRange(2, 8, maxRows, 7).setDataValidation(mk(VAL_GRADES_));
-  sh.getRange(2, 15, maxRows, 2).setDataValidation(mk(['◎', '○', '▲', '△', '×']));
-  sh.getRange(2, 17, maxRows, 3).setDataValidation(mk(zeroToTen));
-  sh.getRange(2, 20, maxRows, 2).setDataValidation(mk(distList));
-  sh.getRange(2, 22, maxRows, 1).setDataValidation(mk(VAL_GROWTHS_));
-  sh.getRange(2, 23, maxRows, 1).setDataValidation(mk(['\uD83D\uDC51主力王牌', '\uD83D\uDD25魔改異質種馬', '\uD83D\uDC8E魔改史實母馬', '\uD83D\uDEE1\uFE0F次等支線', '\uD83D\uDCB0賺錢提款', '\uD83C\uDF31育成養生', '\uD83C\uDF93已退役']));
-  sh.getRange(2, 24, maxRows, 1).setDataValidation(mk(['最密集', '一般', '寬鬆']));
-  sh.getRange(2, 25, maxRows, 1).setDataValidation(ruleBool);
-  sh.getRange(2, 27, maxRows, 1).setDataValidation(ruleBool);
 }

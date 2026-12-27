@@ -1,6 +1,6 @@
 /**
- * WP10 2026 V5.4.2 — 75 組黃金實戰回歸測試套件 (GitHub Actions Node v20 自動化守門)
- * 執行方式：node tests/golden_test.mjs（含既有 50 組 ＋ V5.4.0 8 組 ＋ V5.4.1 9 組 ＋ V5.4.2 8 組）
+ * WP10 2026 V5.4.3 — 84 組黃金實戰回歸測試套件 (GitHub Actions Node v20 自動化守門)
+ * 執行方式：node tests/golden_test.mjs（含既有 50 組 ＋ V5.4.0 8 組 ＋ V5.4.1 9 組 ＋ V5.4.2 8 組 ＋ V5.4.3 9 組）
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -21,6 +21,7 @@ import {
 import { runV540Tests } from './golden_v540.mjs';
 import { runV541Tests } from './golden_v541.mjs';
 import { runV542Tests } from './golden_v542.mjs';
+import { runV543Tests } from './golden_v543.mjs';
 
 const MOCK_CTX = {
   preset: 'presetA',
@@ -148,9 +149,9 @@ const MOCK_CTX = {
 };
 
 let passed = 0;
-function test(id, fn) { fn(); passed++; console.log(`  [PASS] ${id}`); }
+function test(id, fn) { fn(); passed++; console.log(` [PASS] ${id}`); }
 
-console.log('=== WP10 2026 V5.4.2 75-Group Golden Regression Suite ===');
+console.log('=== WP10 2026 V5.4.3 84-Group Golden Regression Suite ===');
 const g = buildGraphIndex(MOCK_CTX, true);
 
 test('B-01 トキノミノル×オーハヤブサ (ニックス/底線活性/安全非ST/活力源化/基準交配)', () => {
@@ -198,8 +199,8 @@ test('B-05 1968 避 ST ＆ Sir Gaylord 1975前/1976後轉性預警', () => {
 });
 
 test('B-06 劇本B SP 昇華成立', () => {
-  const spSire = { nameJp: 'ボールド系父', birthYear: 1970, sex: '牡', sireRaw: 'ボールドルーラー', damRaw: '母A', ped2: ['ナスルーラ', 'M1', 'ボールドルーラー', 'M2'], ped3: ['A','B','C','D','E','F','G','H'] };
-  const spDam = { nameJp: 'ボールド系母', birthYear: 1970, sex: '牝', sireRaw: 'ボールドルーラー', damRaw: '母B', ped2: ['ナスルーラ', 'M3', 'N1', 'N2'], ped3: ['I','J','K','L','M','N','O','P'] };
+  const spSire = { nameJp: 'ボールド系父', birthYear: 1970, sex: '牡', sireRaw: 'ボールドルーラー', damRaw: '母A', ped2: ['ナスルーラ', 'M1', 'ボールドルーラー', 'M2'], ped3: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'] };
+  const spDam = { nameJp: 'ボールド系母', birthYear: 1970, sex: '牝', sireRaw: 'ボールドルーラー', damRaw: '母B', ped2: ['ナスルーラ', 'M3', 'N1', 'N2'], ped3: ['I', 'J', 'K', 'L', 'M', 'N', 'O', 'P'] };
   const rB = calcBreedingV51(spSire, spDam, { graph: g, preset: 'presetB' }, MOCK_CTX);
   assert.ok(rB.breakdown.some((x) => x.includes('SP昇華')));
 });
@@ -577,7 +578,7 @@ test('V53-05 查馬百科複選篩選＋進階抽屜＋Windows ⚪芦毛與全�
   const idx = fs.readFileSync('web/index.html', 'utf8');
   assert.ok(enc.includes('enSourceChips') && enc.includes('enAdvDrawer') && enc.includes('buildBossRadarNameSet'));
   assert.ok(eg.includes('⚪芦毛') && !eg.includes('🩵') && !eg.includes('派手な毛色'));
-  assert.ok(idx.includes('globalEditMode') && /V5\.4\.[012]/.test(idx) && idx.includes('engine_dict.js') && idx.includes('engine_pedigree.js'));
+  assert.ok(idx.includes('globalEditMode') && /V5\.4\.[0-9]/.test(idx) && idx.includes('engine_dict.js') && idx.includes('engine_pedigree.js'));
 });
 
 test('V53-06 排程頁 P0-6 未存變更防蒸發保護＋現役馬 🧬血統樹＋牧場批次移區就位', () => {
@@ -637,5 +638,6 @@ test('V531-03 單檔輕量化檢核（engine_graph.js 解耦 engine_dict.js <= 3
 runV540Tests(test, MOCK_CTX);
 runV541Tests(test, MOCK_CTX);
 runV542Tests(test, MOCK_CTX);
+runV543Tests(test, MOCK_CTX);
 
-console.log(`\n=== ALL ${passed} GOLDEN TESTS PASSED ===`);
+console.log(`\nALL ${passed} GOLDEN TESTS PASSED! (WP10 2026 V5.4.3)`);

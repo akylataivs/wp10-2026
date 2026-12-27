@@ -1,5 +1,5 @@
 /**
- * WP10 2026 V5.4.2 PWA — API Client, IndexedDB, Magic Bytes Gzip Guard,
+ * WP10 2026 V5.4.3 PWA — API Client, IndexedDB, Magic Bytes Gzip Guard,
  * 外部祖先零污染三路徑自動分流、P0-7 .gz 異動背景自動偵測更新、全域 Edit流/不修改流開關、History API 返回防跳離與馬名 TTS
  */
 
@@ -17,7 +17,7 @@ const LANG_ORDER = ['ps5', 'bilingual', 'jp'];
 const LANG_LABELS = { ps5: '🌐 實機', bilingual: '🔤 雙語', jp: '日文' };
 
 export const APP = {
-  version: 'V5.4.2 PWA',
+  version: 'V5.4.3 PWA',
   schemaVersion: 54,
   gameYear: Number(lsGet('wp10_v5_year', '1972')),
   editWindow: lsGet('wp10_v5_win', ''),
@@ -81,10 +81,10 @@ function formatMasterCountText_(split) {
 }
 
 const CP1252_REV = {
-  0x20AC:0x80, 0x201A:0x82, 0x0192:0x83, 0x201E:0x84, 0x2026:0x85, 0x2020:0x86, 0x2021:0x87,
-  0x02C6:0x88, 0x2030:0x89, 0x0160:0x8A, 0x2039:0x8B, 0x0152:0x8C, 0x017D:0x8E, 0x2018:0x91,
-  0x2019:0x92, 0x201C:0x93, 0x201D:0x94, 0x2022:0x95, 0x2013:0x96, 0x2014:0x97, 0x02DC:0x98,
-  0x2122:0x99, 0x0161:0x9A, 0x203A:0x9B, 0x0153:0x9C, 0x017E:0x9E, 0x0178:0x9F
+  0x20AC: 0x80, 0x201A: 0x82, 0x0192: 0x83, 0x201E: 0x84, 0x2026: 0x85, 0x2020: 0x86, 0x2021: 0x87,
+  0x02C6: 0x88, 0x2030: 0x89, 0x0160: 0x8A, 0x2039: 0x8B, 0x0152: 0x8C, 0x017D: 0x8E, 0x2018: 0x91,
+  0x2019: 0x92, 0x201C: 0x93, 0x201D: 0x94, 0x2022: 0x95, 0x2013: 0x96, 0x2014: 0x97, 0x02DC: 0x98,
+  0x2122: 0x99, 0x0161: 0x9A, 0x203A: 0x9B, 0x0153: 0x9C, 0x017E: 0x9E, 0x0178: 0x9F
 };
 const MOJI_RE = /(?:[\u00c2-\u00f4][\u0080-\u00bf\u0152\u0153\u0160\u0161\u0178\u017D\u017E\u0192\u02C6\u02DC\u2013-\u2026\u2030\u2039\u203A\u20AC\u2122]+)+/g;
 
@@ -261,7 +261,7 @@ export function speakQueue(items = [], opts = {}) {
 }
 
 export function getApiConfig() { try { return JSON.parse(lsGet(CFG_KEY, '{}')); } catch { return {}; } }
-export function saveApiConfig(gasUrl, apiToken) { lsSet(CFG_KEY, JSON.stringify({ gasUrl: String(gasUrl||'').trim(), apiToken: String(apiToken||'').trim() })); }
+export function saveApiConfig(gasUrl, apiToken) { lsSet(CFG_KEY, JSON.stringify({ gasUrl: String(gasUrl || '').trim(), apiToken: String(apiToken || '').trim() })); }
 
 function openIdb() {
   return new Promise((resolve, reject) => {
@@ -387,7 +387,6 @@ export async function loadMasterData(forceRefresh = false) {
     APP.masterSource = `Drive 備援 (${formatMasterCountText_(split)})`;
     await idbSet('master_horses', arr);
     await idbSet('master_meta', isGzip ? 'Drive .gz.b64' : 'Drive .json');
-    // 清除靜態 .gz 簽章，防後續誤判 GitHub .gz 無須更新
     await idbSet('master_gz_sig', '');
     setBanner(''); APP.emit('master');
   } catch (err) { setBanner(''); toast('主庫載入失敗：' + err.message, 4500); }
@@ -423,7 +422,7 @@ export function applyBootstrapPayload(data) {
 export function updateTopBadges() {
   if (typeof document === 'undefined') return;
   const bS = document.getElementById('badgeSheetStat'), bM = document.getElementById('badgeMasterStat');
-  if (bS) { const act = (APP.activeHorses||[]).filter((h) => !String(h.role||'').includes('已退役')).length; bS.textContent = `📊 牧${(APP.ranch||[]).length}/役${act}/幼${(APP.foals||[]).length}`; }
+  if (bS) { const act = (APP.activeHorses || []).filter((h) => !String(h.role || '').includes('已退役')).length; bS.textContent = `📊 牧${(APP.ranch || []).length}/役${act}/幼${(APP.foals || []).length}`; }
   if (bM) {
     const mLen = (APP.master || []).length;
     const eLen = (APP.extAncestors || []).length;
@@ -455,9 +454,11 @@ export function updateConnBadge(state, label) {
 }
 
 export function exportLocalSnapshotJson() {
-  const snap = { exportedAt: new Date().toISOString(), version: APP.version, gameYear: APP.gameYear, sheetName: APP.sheetName,
+  const snap = {
+    exportedAt: new Date().toISOString(), version: APP.version, gameYear: APP.gameYear, sheetName: APP.sheetName,
     ranch: APP.ranch, systems: APP.systems, ancestors: APP.ancestors, breedingParams: APP.breedingParams,
-    activeHorses: APP.activeHorses, races: APP.races, ps5Templates: APP.ps5Templates, scheduleParams: APP.scheduleParams, foals: APP.foals };
+    activeHorses: APP.activeHorses, races: APP.races, ps5Templates: APP.ps5Templates, scheduleParams: APP.scheduleParams, foals: APP.foals
+  };
   const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
   a.download = `WP10_2026_9Tab_Snapshot_${APP.gameYear}_${new Date().toISOString().slice(0, 10)}.json`;
@@ -684,8 +685,8 @@ function initShell() {
   modal?.addEventListener('click', (e) => { if (e.target === modal) closeTopModal(false); });
   document.getElementById('btnSaveConn')?.addEventListener('click', async () => { saveApiConfig(document.getElementById('cfgGasUrl').value, document.getElementById('cfgApiToken').value); closeTopModal(false); await bootstrapAll(false); toast('✅ 已連線同步'); });
   document.getElementById('btnTestConn')?.addEventListener('click', async () => { saveApiConfig(document.getElementById('cfgGasUrl').value, document.getElementById('cfgApiToken').value); const m = document.getElementById('connTestMsg'); m.textContent = '測試中...'; try { const r = await gasCall('ping'); m.textContent = `✅ ${r.version}｜試算表：${r.sheetName}`; } catch (e) { m.textContent = '❌ ' + e.message; } });
-  document.getElementById('btnExportCfg')?.addEventListener('click', async () => { const c = getApiConfig(); if (!c.gasUrl||!c.apiToken) return toast('請先填入網址與金鑰'); await navigator.clipboard.writeText(btoa(JSON.stringify(c))).catch(()=>{}); toast('📋 已複製手機快速匯入碼'); });
-  document.getElementById('btnImportCfg')?.addEventListener('click', () => { const code = prompt('貼上快速匯入碼：'); if (!code) return; try { const c = JSON.parse(atob(code.trim())); document.getElementById('cfgGasUrl').value = c.gasUrl||''; document.getElementById('cfgApiToken').value = c.apiToken||''; saveApiConfig(c.gasUrl, c.apiToken); toast('✅ 已匯入，請按儲存並連線'); } catch { toast('❌ 格式無效'); } });
+  document.getElementById('btnExportCfg')?.addEventListener('click', async () => { const c = getApiConfig(); if (!c.gasUrl || !c.apiToken) return toast('請先填入網址與金鑰'); await navigator.clipboard.writeText(btoa(JSON.stringify(c))).catch(() => {}); toast('📋 已複製手機快速匯入碼'); });
+  document.getElementById('btnImportCfg')?.addEventListener('click', () => { const code = prompt('貼上快速匯入碼：'); if (!code) return; try { const c = JSON.parse(atob(code.trim())); document.getElementById('cfgGasUrl').value = c.gasUrl || ''; document.getElementById('cfgApiToken').value = c.apiToken || ''; saveApiConfig(c.gasUrl, c.apiToken); toast('✅ 已匯入，請按儲存並連線'); } catch { toast('❌ 格式無效'); } });
   document.getElementById('editModal')?.addEventListener('click', (e) => { if (e.target.id === 'editModal') closeTopModal(false); });
 
   if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && location.protocol.startsWith('http')) {

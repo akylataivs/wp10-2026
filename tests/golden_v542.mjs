@@ -1,6 +1,6 @@
 /**
  * WP10 2026 V5.4.2 — 新增 8 組表單全參數下拉、3格因子防虛計與跨表原子改名守門測試 (V542-01 ~ V542-08)
- * 總計：既有 67 組 + 本檔 8 組 = 75 組 (命中 deploy_pages.yml 75-Group 與 V540-02 7\d-Group)
+ * V5.4.3 同步對齊：V542-08 之 5 項下拉驗證改查 gas/01_API_Auth_Lock.js，版號與測試組數放寬支援 V5.4.3 / 84-Group
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -67,7 +67,6 @@ export function runV542Tests(test, MOCK_CTX) {
     assert.ok(rDouble.breakdown.some((b) => b.includes('母父◎')), 'SP + 2 identical ability factors must earn 母父◎');
     assert.ok(rDouble.explosion > rSingle.explosion, 'True double ability factor must outscore SP+single');
 
-    // 驗證純架空種馬之「活力源化」不因 SP/ST 系統前綴虛計
     const damClean = { nameJp: '純架空無系母', birthYear: 1971, sex: '牝', sireRaw: '', damRaw: '', region: 'JP' };
     const rVitSingle = calcBreedingV51({ nameJp: '純架空單因父', birthYear: 1966, sex: '牡', sireRaw: '', damRaw: '', factorsRaw: 'SP スピ', region: 'JP' }, damClean, {}, ctxBase);
     const rVitDouble = calcBreedingV51({ nameJp: '純架空雙因父', birthYear: 1966, sex: '牡', sireRaw: '', damRaw: '', factorsRaw: 'SP スピ 根性', region: 'JP' }, damClean, {}, ctxBase);
@@ -129,7 +128,6 @@ export function runV542Tests(test, MOCK_CTX) {
     assert.equal(ctx.activeHorses[1].sireRaw, '新名', 'Younger child sireRaw must cascade');
     assert.equal(ctx.activeHorses[2].sireRaw, '舊名', 'Older horse (1965 <= 1972) must NOT be corrupted');
 
-    // promoteToActive=true while scheduleDirty=true appends only new horse
     applyCascadeRenameResult_({
       activeHorses: [{ nameJp: '新入廄駒', birthYear: 1974, age: 2, schedule: [] }],
       revActive: '6:newA'
@@ -159,7 +157,7 @@ export function runV542Tests(test, MOCK_CTX) {
     assert.ok(g3.includes('if (rowIdx >= 2 && (didRename || didChangeYear))') && g3.includes('newRegion: newReg') && g3.includes('childY <= parentY'));
   });
 
-  test('V542-08 GAS 03 19+11組純字串驗證(含0值與三冠勾選框)、早退前轉正與全站V5.4.2對齊', () => {
+  test('V542-08 GAS 01 19+11組純字串驗證(含0值與三冠勾選框)、03早退前轉正與全站V5.4.x對齊', () => {
     const g1 = fs.readFileSync('gas/01_API_Auth_Lock.js', 'utf8');
     const g3 = fs.readFileSync('gas/03_Sync_Repair_Menu.js', 'utf8');
     const api = fs.readFileSync('web/js/api.js', 'utf8');
@@ -168,15 +166,15 @@ export function runV542Tests(test, MOCK_CTX) {
     const mf = fs.readFileSync('web/manifest.json', 'utf8');
     const dp = fs.readFileSync('.github/workflows/deploy_pages.yml', 'utf8');
 
-    assert.ok(g3.includes('mkStrRange_(0, 10, 1)') && g3.includes('mkStrRange_(1000, 3600, 100)'));
-    assert.ok(g3.includes('sh.getRange(2, 18, maxRows, 1).setDataValidation(ruleBool)'));
-    assert.ok(g3.includes('.slice(0, 200)') && g3.includes('Math.max(100, sh.getLastRow() + 40)'));
+    assert.ok(g1.includes('mkStrRange_(0, 10, 1)') && g1.includes('mkStrRange_(1000, 3600, 100)'));
+    assert.ok(g1.includes('sh.getRange(2, 18, maxRows, 1).setDataValidation(ruleBool)'));
+    assert.ok(g1.includes('.slice(0, 200)') && g1.includes('Math.max(100, sh.getLastRow() + 40)'));
     const repBody = g3.slice(g3.indexOf('function runV51MigrationAndRepair'));
     const normPos = repBody.indexOf('normalizeTemperGas_(h.temper)');
     const earlyPos = repBody.indexOf('if (!cands.length) return;');
     assert.ok(normPos > 0 && earlyPos > 0 && normPos < earlyPos, 'Repair norm call must run BEFORE early return inside runV51MigrationAndRepair');
-    assert.ok(g1.includes('V5.4.2') && g3.includes('19組') && g3.includes('11組'));
-    assert.ok(api.includes('V5.4.2') && idx.includes('V5.4.2') && sw.includes('wp10-v542-') && sw.includes('./js/engine_params.js'));
-    assert.ok(mf.includes('V5.4.2') && dp.includes('V5.4.2') && dp.includes('75-Group'));
+    assert.ok(/V5\.4\.[2-9]/.test(g1) && g3.includes('19組') && g3.includes('11組'));
+    assert.ok(/V5\.4\.[2-9]/.test(api) && /V5\.4\.[2-9]/.test(idx) && /wp10-v54[2-9]-/.test(sw) && sw.includes('./js/engine_params.js'));
+    assert.ok(/V5\.4\.[2-9]/.test(mf) && /V5\.4\.[2-9]/.test(dp) && /\b(75|8\d)-Group\b/.test(dp));
   });
 }
