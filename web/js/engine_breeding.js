@@ -184,9 +184,12 @@ export function evalInbreedingMasked(effSire, sPed, effDam, dPed, g) {
       if (sum <= 5) rawDanger += 3;
       else if (sum === 6) rawDanger += 2;
       else rawDanger += 1;
-    } else if (sd >= 2 && sd <= 3 && dd >= 2 && dd <= 3) {
+    } else if (sd >= 2 && sd <= 4 && dd >= 2 && dd <= 4) {
       const sO = sTree[si], dO = dTree[di];
-      const sF = sO && sO.sireRaw, sM = sO && sO.damRaw, dF = dO && dO.sireRaw, dM = dO && dO.damRaw;
+      const sF = (si * 2 <= 15 && sTree[si * 2] && (sTree[si * 2].nameJp || sTree[si * 2].nameEn)) || (sO && sO.sireRaw);
+      const sM = (si * 2 + 1 <= 15 && sTree[si * 2 + 1] && (sTree[si * 2 + 1].nameJp || sTree[si * 2 + 1].nameEn)) || (sO && sO.damRaw);
+      const dF = (di * 2 <= 15 && dTree[di * 2] && (dTree[di * 2].nameJp || dTree[di * 2].nameEn)) || (dO && dO.sireRaw);
+      const dM = (di * 2 + 1 <= 15 && dTree[di * 2 + 1] && (dTree[di * 2 + 1].nameJp || dTree[di * 2 + 1].nameEn)) || (dO && dO.damRaw);
       if (sF && sM && dF && dM && g.namesMatchAlias(sF, dF) && g.namesMatchAlias(sM, dM)) {
         hasFullSiblingInbreed = true;
       }

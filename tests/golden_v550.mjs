@@ -151,9 +151,9 @@ export function runV550Tests(test, MOCK_CTX) {
     assert.equal(r43.has4x3, true);
     assert.equal(r43.inbredPct, 18.75);
 
-    // 全きょうだいインブリード (全兄A × 全妹B)
+    // 全きょうだいインブリード (父=全兄A 牡 × 母=全妹B 牝)
     const sFs = { nameJp: 'SFS', birthYear: 1974, sex: '牡', sireRaw: '全兄A', damRaw: 'K1' };
-    const dFs = { nameJp: 'DFS', birthYear: 1974, sex: '牝', sireRaw: '全妹B', damRaw: 'K2' };
+    const dFs = { nameJp: 'DFS', birthYear: 1974, sex: '牝', sireRaw: 'K2', damRaw: '全妹B' };
     const rFs = evalInbreedingMasked(sFs, g.resolvePed3(sFs), dFs, g.resolvePed3(dFs), g);
     assert.equal(rFs.hasFullSiblingInbreed, true);
   });
