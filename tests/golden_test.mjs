@@ -1,5 +1,5 @@
 /**
- * WP10 2026 V5.4.0 — 58 組黃金實戰回歸測試套件 (GitHub Actions Node v20 自動化守門)
+ * WP10 2026 V5.4.1 — 67 組黃金實戰回歸測試套件 (GitHub Actions Node v20 自動化守門)
  * 執行方式：node tests/golden_test.mjs（本檔含既有 50 組並自動載入 tests/golden_v540.mjs 8 組）
  */
 import assert from 'node:assert/strict';
@@ -19,6 +19,7 @@ import {
   resolveCollisionsKeepLocked, buildTripleCrownTrophyWall, calcHallOfFameProgress
 } from '../web/js/engine_schedule.js';
 import { runV540Tests } from './golden_v540.mjs';
+import { runV541Tests } from './golden_v541.mjs';
 
 const MOCK_CTX = {
   preset: 'presetA',
@@ -148,7 +149,7 @@ const MOCK_CTX = {
 let passed = 0;
 function test(id, fn) { fn(); passed++; console.log(` [PASS] ${id}`); }
 
-console.log('=== WP10 2026 V5.4.0 58-Group Golden Regression Suite ===');
+console.log('=== WP10 2026 V5.4.1 67-Group Golden Regression Suite ===');
 const g = buildGraphIndex(MOCK_CTX, true);
 
 // Original B-01 ~ B-08
@@ -581,7 +582,7 @@ test('V53-05 查馬百科複選篩選＋進階抽屜＋Windows ⚪芦毛與全�
   const idx = fs.readFileSync('web/index.html', 'utf8');
   assert.ok(enc.includes('enSourceChips') && enc.includes('enAdvDrawer') && enc.includes('buildBossRadarNameSet'));
   assert.ok(eg.includes('⚪芦毛') && !eg.includes('🩶') && !eg.includes('派手な毛色'));
-  assert.ok(idx.includes('globalEditMode') && idx.includes('V5.4.0') && idx.includes('engine_dict.js') && idx.includes('engine_pedigree.js'));
+  assert.ok(idx.includes('globalEditMode') && /V5\.4\.[01]/.test(idx) && idx.includes('engine_dict.js') && idx.includes('engine_pedigree.js'));
 });
 
 test('V53-06 排程頁 P0-6 未存變更防蒸發保護＋現役馬 🧬血統樹＋牧場批次移區就位', () => {
@@ -641,5 +642,6 @@ test('V531-03 單檔輕量化檢核（engine_graph.js 解耦 engine_dict.js <= 3
 
 // V5.4.0 新增 8 組共享血統圖譜與零污染契約測試 (V540-01 ~ V540-08)
 runV540Tests(test, MOCK_CTX);
+runV541Tests(test, MOCK_CTX);
 
 console.log(`\nALL ${passed} GOLDEN TESTS PASSED!`);
