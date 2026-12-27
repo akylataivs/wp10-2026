@@ -1,5 +1,5 @@
 /**
- * WP10 2026 V5.4.3 — 84 組黃金實戰回歸測試套件 (GitHub Actions Node v20 自動化守門)
+ * WP10 2026 V5.5.0 — 110 組黃金實戰回歸測試套件 (GitHub Actions Node v20 自動化守門)
  * 執行方式：node tests/golden_test.mjs（含既有 50 組 ＋ V5.4.0 8 組 ＋ V5.4.1 9 組 ＋ V5.4.2 8 組 ＋ V5.4.3 9 組）
  */
 import assert from 'node:assert/strict';
@@ -23,6 +23,8 @@ import { runV541Tests } from './golden_v541.mjs';
 import { runV542Tests } from './golden_v542.mjs';
 import { runV543Tests } from './golden_v543.mjs';
 import { runV550Tests } from './golden_v550.mjs';
+import { runV551Tests } from './golden_v551.mjs';
+import { runV552Tests } from './golden_v552.mjs';
 
 const MOCK_CTX = {
   preset: 'presetA',
@@ -152,7 +154,7 @@ const MOCK_CTX = {
 let passed = 0;
 function test(id, fn) { fn(); passed++; console.log(` [PASS] ${id}`); }
 
-console.log('=== WP10 2026 V5.4.3 84-Group Golden Regression Suite ===');
+console.log('=== WP10 2026 V5.5.0 110-Group Golden Regression Suite ===');
 const g = buildGraphIndex(MOCK_CTX, true);
 
 test('B-01 トキノミノル×オーハヤブサ (ニックス/底線活性/安全非ST/活力源化/基準交配)', () => {
@@ -579,7 +581,7 @@ test('V53-05 查馬百科複選篩選＋進階抽屜＋Windows ⚪芦毛與全�
   const idx = fs.readFileSync('web/index.html', 'utf8');
   assert.ok(enc.includes('enSourceChips') && enc.includes('enAdvDrawer') && enc.includes('buildBossRadarNameSet'));
   assert.ok(eg.includes('⚪芦毛') && !eg.includes('🩵') && !eg.includes('派手な毛色'));
-  assert.ok(idx.includes('globalEditMode') && /V5\.4\.[0-9]/.test(idx) && idx.includes('engine_dict.js') && idx.includes('engine_pedigree.js'));
+  assert.ok(idx.includes('globalEditMode') && /V5\.[45]\.[0-9]/.test(idx) && idx.includes('engine_dict.js') && idx.includes('engine_pedigree.js'));
 });
 
 test('V53-06 排程頁 P0-6 未存變更防蒸發保護＋現役馬 🧬血統樹＋牧場批次移區就位', () => {
@@ -641,5 +643,7 @@ runV541Tests(test, MOCK_CTX);
 runV542Tests(test, MOCK_CTX);
 runV543Tests(test, MOCK_CTX);
 runV550Tests(test, MOCK_CTX);
+runV551Tests(test, MOCK_CTX);
+runV552Tests(test, MOCK_CTX);
 
-console.log(`\nALL ${passed} GOLDEN TESTS PASSED! (WP10 2026 V5.4.3)`);
+console.log(`\nALL ${passed} GOLDEN TESTS PASSED! (WP10 2026 V5.5.0)`);

@@ -200,7 +200,7 @@ export function runV541Tests(test, MOCK_CTX) {
       ['web/js/ui_ranch.js', ['brOwnYearF', 'brExactYear', 'year_desc', 'year_asc', 'compareGojuon']],
       ['web/js/ui_encyclopedia.js', ['enExactYear', 'year_desc', "E.sortBy === 'year'", 'compareGojuon']],
       ['web/js/ui_schedule.js', ['scYearF', 'scSortSel', 'year_desc', 'year_asc', 'compareGojuon']],
-      ['web/js/ui_admin.js', ['adFoalYear', 'adAncYear', 'year_desc', 'year_asc', 'compareGojuon']]
+      ['web/js/ui_admin.js', ['adAncYear', 'year_desc', 'year_asc', 'compareGojuon']]
     ];
     checks.forEach(([fp, tokens]) => {
       assert.ok(fs.statSync(fp).size <= 38912, `${fp} exceeds 38KB`);

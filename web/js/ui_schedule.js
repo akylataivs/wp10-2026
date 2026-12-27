@@ -19,7 +19,9 @@ import {
   buildPs5RotationCopyText, detectScheduleCollisions, resolveCollisionsKeepLocked,
   buildTripleCrownTrophyWall, calcHallOfFameProgress
 } from './engine_schedule.js';
+import { MARK_RANK, getHorseMark, loadLocalMarks } from './engine_filter_sort.js';
 import { renderHorseCapabilityBlockHtml } from './ui_specs.js';
+import { renderMarkBarHtml, applyHorseMarkChange } from './ui_filter_panel.js';
 import { openBrickScheduleModal, openActiveHorseModal } from './ui_schedule_modal.js';
 
 const SC = {
@@ -71,7 +73,11 @@ export function renderSchedule() {
     if (SC.filterAge !== 'ALL') return Number(h.age) === Number(SC.filterAge);
     return true;
   });
-  if (SC.sortBy === 'year_desc') list.sort((a, b) => ((Number(b.h.birthYear) || 0) - (Number(a.h.birthYear) || 0)) || compareGojuon(a.h.nameJp, b.h.nameJp));
+  const localMarks = loadLocalMarks();
+  const gy = Number(APP.gameYear) || 1972;
+  const ageMismatchList = (APP.activeHorses || []).filter((h) => !String(h.role || '').includes('已退役') && Number(h.birthYear) > 1800 && Number(h.age) !== (gy - Number(h.birthYear)));
+  if (SC.sortBy === 'mark') list.sort((a, b) => ((MARK_RANK[getHorseMark(getRanchRecord(b.h) || b.h, localMarks)] || 0) - (MARK_RANK[getHorseMark(getRanchRecord(a.h) || a.h, localMarks)] || 0)) || ((Number(b.h.birthYear) || 0) - (Number(a.h.birthYear) || 0)) || compareGojuon(a.h.nameJp, b.h.nameJp));
+  else if (SC.sortBy === 'year_desc') list.sort((a, b) => ((Number(b.h.birthYear) || 0) - (Number(a.h.birthYear) || 0)) || compareGojuon(a.h.nameJp, b.h.nameJp));
   else if (SC.sortBy === 'year_asc') list.sort((a, b) => ((Number(a.h.birthYear) || 0) - (Number(b.h.birthYear) || 0)) || compareGojuon(a.h.nameJp, b.h.nameJp));
   else if (SC.sortBy === 'gojuon') list.sort((a, b) => compareGojuon(a.h.nameJp, b.h.nameJp));
 
@@ -88,6 +94,8 @@ export function renderSchedule() {
       <div>⚠️ <strong>排程尚有未儲存變更</strong>（切換廄舍國別也不會洗掉，請完成後按「💾 回寫 05 表」保存至雲端）</div>
       <button class="btn sm success" id="scSaveBtnBanner">💾 立即回寫 05 表</button>
     </div>` : ''}
+
+    ${ageMismatchList.length ? `<div class="card warn-banner" style="padding:7px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><div>📅 <strong>偵測到 ${ageMismatchList.length} 匹現役馬年齡與目前年份 (${gy}年) 不符</strong>（切年後建議同步現役年齡）</div><button class="btn sm primary" id="scSyncAgeBtn">🔄 立即同步現役</button></div>` : ''}
 
     ${collisions.length ? `<div class="card danger-banner">
       <div class="card-hd" style="margin-bottom:5px">
@@ -127,7 +135,7 @@ export function renderSchedule() {
       <div class="ctl-row" style="margin-bottom:0">
         ${[['ALL', '全齡'], ['2', '2歲'], ['3', '3歲'], ['4+', '4歲+']].map(([k, l]) => `<button class="chip ${SC.filterAge === k ? 'active' : ''}" data-sa="${k}">${l}</button>`).join('')}
         <select id="scYearF" style="width:auto" title="依出生年篩選現役馬"><option value="ALL">全生年</option>${actYears.map((y) => `<option value="${y}" ${String(SC.filterYear) === String(y) ? 'selected' : ''}>${y}年</option>`).join('')}</select>
-        <select id="scSortSel" style="width:auto" title="現役馬排序"><option value="sheet" ${SC.sortBy === 'sheet' ? 'selected' : ''}>實表序</option><option value="year_desc" ${SC.sortBy === 'year_desc' ? 'selected' : ''}>📅生年新→舊</option><option value="year_asc" ${SC.sortBy === 'year_asc' ? 'selected' : ''}>📅生年舊→新</option><option value="gojuon" ${SC.sortBy === 'gojuon' ? 'selected' : ''}>PS5五十音</option></select>
+        <select id="scSortSel" style="width:auto" title="現役馬排序"><option value="sheet" ${SC.sortBy === 'sheet' ? 'selected' : ''}>實表序</option><option value="mark" ${SC.sortBy === 'mark' ? 'selected' : ''}>★印記優先</option><option value="year_desc" ${SC.sortBy === 'year_desc' ? 'selected' : ''}>📅生年新→舊</option><option value="year_asc" ${SC.sortBy === 'year_asc' ? 'selected' : ''}>📅生年舊→新</option><option value="gojuon" ${SC.sortBy === 'gojuon' ? 'selected' : ''}>PS5五十音</option></select>
         <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center"><input type="checkbox" id="scTend" ${SC.useTendency ? 'checked' : ''} style="width:auto">賽道傾向加權</label>
         <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center"><input type="checkbox" id="scG1Only" ${SC.g1Only ? 'checked' : ''} style="width:auto">只排G1/Jpn1</label>
         <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center"><input type="checkbox" id="scShowRet" ${SC.showRetired ? 'checked' : ''} style="width:auto">含已退役</label>
@@ -178,7 +186,7 @@ export function renderSchedule() {
         <div class="card-hd" style="margin-bottom:4px">
           <div>
             <strong style="font-size:15px">${formatHorseNameHtml(h, { owned: true, withTts: true }, APP)}</strong>
-            ${renderAceAndGenBadgesHtml(m01 || h, APP)} ${renderUmaBadgeHtml(h)}
+            ${renderMarkBarHtml(m01 || h, localMarks, idx)} ${renderAceAndGenBadgesHtml(m01 || h, APP)} ${renderUmaBadgeHtml(h)}
             <span class="badge b-sp">${h.age}歲${h.sex}</span>
             <select class="reg-sel sc-reg-sel" data-idx="${idx}" title="切換廄舍國別（同步 01 表，絕不覆蓋未存排程）">
               <option value="JP" ${(h.origin || 'JP') === 'JP' ? 'selected' : ''}>JP</option>
@@ -245,6 +253,8 @@ export function renderSchedule() {
   pane.querySelector('#scToggleTrophy')?.addEventListener('click', () => { SC.showTrophyWall = !SC.showTrophyWall; renderSchedule(); });
   pane.querySelector('#scAddActive')?.addEventListener('click', () => openActiveHorseModal(null, -1));
   pane.querySelector('#scSaveBtn')?.addEventListener('click', doSaveAll);
+  pane.querySelector('#scSyncAgeBtn')?.addEventListener('click', async () => { if (SC.dirty && !confirm('排程尚有未存草稿，同步現役將覆蓋未存排程，確定繼續？')) return; try { toast(`🔄 依 ${gy} 年同步現役...`); const r = await gasCall('syncActiveByYear', { gameYear: gy }); if (r.activeHorses) { APP.activeHorses = r.activeHorses; SC.dirty = false; } APP.emit('active'); toast(r.msg || '✅ 同步完成'); } catch (e) { toast('❌ ' + e.message); } });
+  pane.querySelectorAll('.mark-btn').forEach((b) => b.addEventListener('click', async () => { const h = APP.activeHorses[Number(b.dataset.mki)]; if (!h) return; const m01 = getRanchRecord(h); await applyHorseMarkChange(m01 || h, b.dataset.mk, true); renderSchedule(); }));
   pane.querySelector('#scSaveBtnBanner')?.addEventListener('click', doSaveAll);
 
   pane.querySelector('#scResolveCol')?.addEventListener('click', () => {

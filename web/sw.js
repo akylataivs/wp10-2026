@@ -1,8 +1,8 @@
-const CACHE_NAME = 'wp10-v543-__BUILD_HASH__';
+const CACHE_NAME = 'wp10-v550-__BUILD_HASH__';
 const SHELL_ASSETS = [
   './', './index.html', './manifest.json', './css/app.css',
-  './js/api.js', './js/engine_params.js', './js/engine_dict.js', './js/engine_kana.js', './js/engine_pedigree.js', './js/engine_graph.js', './js/engine_breeding.js', './js/engine_schedule.js', './js/ui_specs.js',
-  './js/ui_commander.js', './js/ui_my_ranch.js', './js/ui_ranch.js', './js/ui_ranch_modal.js',
+  './js/api.js', './js/engine_params.js', './js/engine_dict.js', './js/engine_kana.js', './js/engine_pedigree.js', './js/engine_graph.js', './js/engine_breeding.js', './js/engine_filter_sort.js', './js/engine_schedule.js', './js/ui_specs.js', './js/ui_filter_panel.js', './js/ui_ranch_army.js',
+  './js/ui_commander.js', './js/ui_my_ranch_sub.js', './js/ui_my_ranch.js', './js/ui_ranch.js', './js/ui_ranch_modal.js',
   './js/ui_encyclopedia.js', './js/ui_schedule.js', './js/ui_schedule_modal.js', './js/ui_kana_panel.js', './js/ui_admin.js'
 ];
 self.addEventListener('install', (e) => {
