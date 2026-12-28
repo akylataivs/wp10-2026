@@ -1,16 +1,15 @@
 /**
- * WP10 2026 V5.5-B — 分頁 4：🔍 全量查馬百科
- * V5.5-B 升級：預設對齊目前遊戲年＋-1歲(可Edit)快篩、3層多重排序記憶、PS5絞り込み面板（精簡剛性版、
- * 含性別雙勾選/純繁殖退役隔年入庫分流/因子>1/瞬消持總分/零細/三合一祖先後代/入種馬庫）、隱藏已在籍待買與雙向移出、5級印記、PK比較、+80載入更多
+ * WP10 2026 V5.5.1 — 分頁 4：🔍 全量查馬百科
+ * V5.5.1 修復：補齊 renderCoatBadgesHtml 遺漏匯入（修掉命中590筆卻空白卡死）、
+ * 支援仔出上下限區間、PS5面板勾純繁殖自動放寬生年、跨年代同名防誤標已在籍
  */
 
 import { APP, gasCall, toast, switchTab } from './api.js';
 import {
-  countAbilityFactors, normalizeTemper, normalizeRunningStyle,
-  mergeHorseWithMaster, estimateDistRangeFromStamina
+  normalizeTemper, normalizeRunningStyle, mergeHorseWithMaster, estimateDistRangeFromStamina
 } from './engine_params.js';
 import {
-  escHtml, normKey, normalizeCoatName, getOutcrossSiresList, buildGraphIndex,
+  escHtml, normKey, normalizeCoatName, renderCoatBadgesHtml, getOutcrossSiresList, buildGraphIndex,
   inferRegionFromCountry, compareGojuon, renderPedigreeTreeHtml, invalidateGraph,
   formatHorseNameHtml, formatHorseName, renderUmaBadgeHtml, getBannedRootList,
   buildBannedDescendantSet, isHorseBanned, previewBanImpact, classifyMasterSource,
@@ -48,35 +47,35 @@ function syncDefaultYearToGame(force = false) {
 function mountEncycShell(pane) {
   syncDefaultYearToGame(false);
   pane.innerHTML = `
-  <div class="card">
-    <div class="card-hd">
-      <div class="card-title" id="enTitle">🔍 全量查馬百科</div>
-      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-        <span class="muted" id="enSrcInfo" style="font-size:11px"></span>
-        <button class="btn sm gold" id="enOpenPk" style="display:none">⚖️ PK比較</button>
-        <button class="btn sm" id="enResetAll" title="一鍵清空篩選並對齊目前遊戲年">↺ 重設篩選</button>
+    <div class="card">
+      <div class="card-hd">
+        <div class="card-title" id="enTitle">🔍 全量查馬百科</div>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+          <span class="muted" id="enSrcInfo" style="font-size:11px"></span>
+          <button class="btn sm gold" id="enOpenPk" style="display:none">⚖️ PK比較</button>
+          <button class="btn sm" id="enResetAll" title="一鍵清空篩選並對齊目前遊戲年">↺ 重設篩選</button>
+        </div>
       </div>
-    </div>
-    <div class="chip-bar" id="enSourceChips"></div>
-    <div class="chip-bar" id="enFlagChips"></div>
-    <div class="ctl-row" style="margin-bottom:4px">
-      <input type="search" id="enQ" name="wp10_encyc_q" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${escHtml(E.q)}" placeholder="搜日/英馬名、父/母、特性或ウマソナ..." style="flex:1;min-width:160px">
-      <select id="enReg" class="w-auto"><option value="ALL">全區</option><option value="JP">JP</option><option value="US">US</option><option value="EU">EU</option></select>
-      <div style="display:inline-flex;align-items:center;gap:4px">
-        <input type="number" id="enYMin" value="${E.yMin}" style="width:68px" title="出生年起">
-        <span class="muted">~</span>
-        <input type="number" id="enYMax" value="${E.yMax}" style="width:68px" title="出生年迄">
-        <select id="enExactYear" class="w-auto" title="快速鎖定單一生年"><option value="ALL">單年</option>${Array.from({ length: 76 }, (_, k) => 2030 - k).map((y) => `<option value="${y}">${y}年</option>`).join('')}</select>
+      <div class="chip-bar" id="enSourceChips"></div>
+      <div class="chip-bar" id="enFlagChips"></div>
+      <div class="ctl-row" style="margin-bottom:4px">
+        <input type="search" id="enQ" name="wp10_encyc_q" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${escHtml(E.q)}" placeholder="搜日/英馬名、父/母、特性或ウマソナ..." style="flex:1;min-width:160px">
+        <select id="enReg" class="w-auto"><option value="ALL">全區</option><option value="JP">JP</option><option value="US">US</option><option value="EU">EU</option></select>
+        <div style="display:inline-flex;align-items:center;gap:4px">
+          <input type="number" id="enYMin" value="${E.yMin}" style="width:68px" title="出生年起">
+          <span class="muted">~</span>
+          <input type="number" id="enYMax" value="${E.yMax}" style="width:68px" title="出生年迄">
+          <select id="enExactYear" class="w-auto" title="快速鎖定單一生年"><option value="ALL">單年</option>${Array.from({ length: 76 }, (_, k) => 2030 - k).map((y) => `<option value="${y}">${y}年</option>`).join('')}</select>
+        </div>
+        <label class="chk-lbl"><input type="checkbox" id="enHideOwn" ${E.hideOwnedOrWish ? 'checked' : ''} class="w-auto">隱藏已在籍/待買</label>
+        <label class="chk-lbl"><input type="checkbox" id="enShowBan" ${E.showBanned ? 'checked' : ''} class="w-auto">👁️顯示已封殺</label>
+        <button type="button" class="btn sm primary" id="enToggleAdv">🎛️ PS5絞り込み</button>
       </div>
-      <label class="chk-lbl"><input type="checkbox" id="enHideOwn" ${E.hideOwnedOrWish ? 'checked' : ''} class="w-auto">隱藏已在籍/待買</label>
-      <label class="chk-lbl"><input type="checkbox" id="enShowBan" ${E.showBanned ? 'checked' : ''} class="w-auto">👁️顯示已封殺</label>
-      <button type="button" class="btn sm primary" id="enToggleAdv">🎛️ PS5絞り込み</button>
+      <div id="enSortBar"></div>
+      <div id="enAdvDrawer" style="display:${E.advOpen ? 'block' : 'none'}"></div>
     </div>
-    <div id="enSortBar"></div>
-    <div id="enAdvDrawer" style="display:${E.advOpen ? 'block' : 'none'}"></div>
-  </div>
-  <div id="enBanSummary"></div>
-  <div id="enListBox"></div>`;
+    <div id="enBanSummary"></div>
+    <div id="enListBox"></div>`;
 
   let comp = false, tmr = null;
   const inp = pane.querySelector('#enQ');
@@ -117,14 +116,19 @@ function renderEncycBody(pane) {
     return Boolean((h.nameJp && graph.namesMatchAlias(h.nameJp, rName)) || (h.nameEn && graph.namesMatchAlias(h.nameEn, rName)));
   };
 
-  const ranchStatusMap = new Map();
+  const ranchByExact = new Map(), ranchNoYear = new Map();
   (APP.ranch || []).forEach((r) => {
-    if (!['舊檔封存', '已退役售出'].includes(r.ranchStatus)) {
-      ranchStatusMap.set(`${normKey(r.nameJp)}_${Number(r.birthYear) || 0}`, r);
-      ranchStatusMap.set(normKey(r.nameJp), r);
-    }
+    if (['舊檔封存', '已退役售出'].includes(r.ranchStatus)) return;
+    const nk = normKey(r.nameJp), by = Number(r.birthYear) || 0;
+    if (!nk) return;
+    if (by > 0) ranchByExact.set(`${nk}_${by}`, r);
+    else ranchNoYear.set(nk, r);
   });
-  const getRanchHit = (h) => ranchStatusMap.get(`${normKey(h.nameJp)}_${Number(h.birthYear) || 0}`) || ranchStatusMap.get(normKey(h.nameJp)) || null;
+  const getRanchHit = (h) => {
+    const nk = normKey(h.nameJp || h.nameEn), by = Number(h.birthYear) || 0;
+    if (!nk) return null;
+    return (by > 0 ? ranchByExact.get(`${nk}_${by}`) : null) || ranchNoYear.get(nk) || null;
+  };
 
   const isAllYears = E.yMin <= 1940 && E.yMax >= 2030 && E.exactYear === 'ALL' && E.ps5.ageChips.size === 0;
   pane.querySelector('#enSourceChips').innerHTML = `
@@ -169,7 +173,14 @@ function renderEncycBody(pane) {
   if (tog) tog.textContent = `🎛️ PS5絞り込み${advCnt ? ` (${advCnt}項)` : ''} ${E.advOpen ? '▲' : '▼'}`;
   const advBox = pane.querySelector('#enAdvDrawer');
   advBox.style.display = E.advOpen ? 'block' : 'none';
-  if (E.advOpen) { advBox.innerHTML = renderPs5PanelHtml(E.ps5, { isBreed: false }); bindPs5Panel(advBox, E.ps5, () => { E.displayLimit = 80; renderEncycBody(pane); }); }
+  if (E.advOpen) {
+    advBox.innerHTML = renderPs5PanelHtml(E.ps5, { isBreed: false });
+    bindPs5Panel(advBox, E.ps5, () => {
+      if (E.ps5.sources.has('BROOD') && E.yMin >= gy && E.exactYear === 'ALL') E.yMin = Math.max(1955, gy - 10);
+      E.displayLimit = 80;
+      renderEncycBody(pane);
+    });
+  }
 
   pane.querySelector('#enYMin').value = E.yMin; pane.querySelector('#enYMax').value = E.yMax;
   pane.querySelector('#enReg').value = E.region; pane.querySelector('#enExactYear').value = String(E.exactYear);
@@ -187,7 +198,6 @@ function renderEncycBody(pane) {
     if (E.region !== 'ALL' && pw.src.region !== E.region) return false;
     if (E.exactYear !== 'ALL') { if (by !== Number(E.exactYear)) return false; }
     else if (E.ps5.ageChips.size === 0 && !qLow && by && (by < E.yMin || by > E.yMax)) return false;
-    if (E.ps5.factorMin === '2+' && countAbilityFactors(h) < 2) return false;
     if (!matchHorsePs5Filter(h, E.ps5, filterCtx)) return false;
     if (E.flags.has('OUTCROSS') && !outSet.has(normKey(h.nameJp))) return false;
     if (E.flags.has('EDITABLE') && by < minEditY) return false;
@@ -336,7 +346,7 @@ function renderEncycBody(pane) {
       if (!confirm(`確定封殺 ${disp} (${h.birthYear || '?'})？\n\n💥 連鎖屏蔽共 ${imp.count} 匹後代（含 S 級/高仔出 ${imp.sTierCount} 匹、白毛 ${imp.whiteCount} 匹）。`)) { chk.checked = false; return; }
       nextList = [...new Set([...curRoots, entry])];
     } else {
-      nextList = curRoots.filter((x) => { const m = String(x || '').trim().match(/^([^\(（]+)[\(（]?(\d{4})?[\)）]?$/); return !isSameBanRoot(h, m ? m[1].trim() : String(x || '').trim(), (m && m[2]) ? parseInt(m[2], 10) : 0); });
+      nextList = curRoots.filter((x) => { const m = String(x || '').trim().match(/^([^(（]+)[(（]?(\d{4})?[)）]?$/); return !isSameBanRoot(h, m ? m[1].trim() : String(x || '').trim(), (m && m[2]) ? parseInt(m[2], 10) : 0); });
     }
     try { const r = await gasCall('saveBannedHorses', { bannedList: nextList }); if (r.scheduleParams) APP.scheduleParams = r.scheduleParams; invalidateGraph(); APP.emit('all'); toast(chk.checked ? `⛔ 已封殺 ${h.nameJp}` : `✅ 已解除 ${h.nameJp} 封殺`); } catch (err) { chk.checked = !chk.checked; toast('❌ ' + err.message); }
   }));
@@ -350,5 +360,7 @@ export function renderEncyclopedia() {
 }
 
 APP.onChange((reason) => {
-  if (['all', 'master', 'bootstrap', 'ranch', 'time', 'lang', 'editMode', 'tab:encyclopedia'].includes(reason)) renderEncyclopedia();
+  if (['all', 'master', 'bootstrap', 'ranch', 'time', 'lang', 'editMode', 'tab:encyclopedia'].includes(reason)) {
+    if (APP.activeTab === 'encyclopedia') renderEncyclopedia();
+  }
 });

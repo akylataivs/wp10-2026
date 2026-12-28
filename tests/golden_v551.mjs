@@ -1,5 +1,5 @@
 /**
- * WP10 2026 V5.5-B — 新增 8 組頂部常駐、選配 3 模式、查馬百科與 PS5 絞り込み面板回歸測試 (V551-01 ~ V551-08)
+ * WP10 2026 V5.5.1 — 新增 10 組頂部常駐、選配 3 模式、查馬百科、PS5 絞り込み面板與 V5.5.1 熱修回歸測試 (V551-01 ~ V551-10)
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,7 +14,7 @@ import { buildMasterOffspringIndex, extractSortFieldValue } from '../web/js/engi
 const MOJI_RE = /(?:\u00f0\u009f|\u00f0\u0178|\u00c3[\u0080-\u00bf]|\uFFFD)/;
 
 export function runV551Tests(test, MOCK_CTX) {
-  test('V551-01 V5.5-B 全異動檔體積紅線、零BOM/Mojibake、SW/HTML/Manifest V5.5.0 契約', () => {
+  test('V551-01 V5.5-B/V5.5.1 全異動檔體積紅線、零BOM/Mojibake、SW/HTML/Manifest V5.5.0 契約', () => {
     const caps = [
       ['web/index.html', 38912], ['web/sw.js', 38912], ['web/css/app.css', 30720],
       ['web/js/api.js', 38912], ['web/js/engine_breeding.js', 38912], ['web/js/engine_filter_sort.js', 38912],
@@ -45,7 +45,7 @@ export function runV551Tests(test, MOCK_CTX) {
     assert.ok(api.includes('btnYearPrev') && api.includes('btnYearNext') && api.includes('在籍${own}｜待買${wsh}'));
   });
 
-  test('V551-03 PS5 絞り込み面板過濾契約（性別雙勾選、-1歲、瞬消持≥22、因子>1、馬場/距離、零細、祖先後代）', () => {
+  test('V551-03 PS5 絞り込み面板過濾契約（性別雙勾選、-1歲、瞬消持≥22、雙因子、馬場/距離、零細、祖先後代）', () => {
     const g = buildGraphIndex(MOCK_CTX, true);
     const offIdx = buildMasterOffspringIndex(MOCK_CTX.master);
     const f = createDefaultPs5Filter();
@@ -100,7 +100,7 @@ export function runV551Tests(test, MOCK_CTX) {
     assert.ok(!fp.includes('種付け料') && !fp.includes('本株あり') && !fp.includes('余勢株') && !fp.includes('護符') && !fp.includes('早熟') && !fp.includes('晩成'));
     assert.ok(fp.includes('ps5-anc-quick') && fp.includes('ps5-sys-quick') && fp.includes('ps5-ancinp'));
     assert.ok(fp.includes('直仔/直女') && fp.includes('母父直孫') && fp.includes('3代內全後代'));
-    assert.ok(fp.includes('史實必入種馬庫') && fp.includes('含可Edit自推種馬') && fp.includes('🔮模擬確立') && fp.includes('因子 > 1'));
+    assert.ok(fp.includes('史實必入種馬庫') && fp.includes('含可Edit自推種馬') && fp.includes('🔮模擬確立') && fp.includes('💎雙因子(≥2)') && fp.includes('有因子(≥1)'));
   });
 
   test('V551-08 5級印記與2-3匹並排PK比較完整接線於選配引擎與查馬百科', () => {
@@ -110,5 +110,75 @@ export function runV551Tests(test, MOCK_CTX) {
     assert.ok(fp.includes('openCompareModal') && fp.includes('batchSetHorseMark') && fp.includes('★'));
     assert.ok(ur.includes('renderMarkBarHtml(') && ur.includes('openCompareModal('));
     assert.ok(en.includes('renderMarkBarHtml(') && en.includes('openCompareModal('));
+  });
+
+  test('V551-09 V5.5.1 熱修契約：仔出上下限(指定6~6/反向≤6/不限0)、軍團0仔出、1母選公系統/仔出對齊、排程草稿印記保護', () => {
+    const g = buildGraphIndex(MOCK_CTX, true);
+    const offIdx = buildMasterOffspringIndex(MOCK_CTX.master);
+    const ctxObj = { graph: g, offspringIdx: offIdx, localMarks: {}, gameYear: 1972, editWindow: 'AFTER_APR', appCtx: MOCK_CTX };
+    const h0 = { nameJp: '仔0馬', birthYear: 1972, sex: '牝', subOutput: 0 };
+    const h6 = { nameJp: '仔6馬', birthYear: 1972, sex: '牝', subOutput: 6 };
+    const h9 = { nameJp: '仔9馬', birthYear: 1972, sex: '牝', subOutput: 9 };
+
+    const f = createDefaultPs5Filter();
+    assert.equal(matchHorsePs5Filter(h0, f, ctxObj), true, 'Unlimited kodashi must keep 0');
+    assert.equal(matchHorsePs5Filter(h6, f, ctxObj), true, 'Unlimited kodashi must keep 6');
+    assert.equal(matchHorsePs5Filter(h9, f, ctxObj), true, 'Unlimited kodashi must keep 9');
+
+    f.minKodashi = 6; f.maxKodashi = 6;
+    assert.equal(matchHorsePs5Filter(h0, f, ctxObj), false);
+    assert.equal(matchHorsePs5Filter(h6, f, ctxObj), true, '6~6 must match 6');
+    assert.equal(matchHorsePs5Filter(h9, f, ctxObj), false, '6~6 must exclude 9');
+    assert.equal(countActivePs5Filters(f, false), 1);
+
+    f.minKodashi = 0; f.maxKodashi = 6;
+    assert.equal(matchHorsePs5Filter(h0, f, ctxObj), true, '≤6 must keep 0');
+    assert.equal(matchHorsePs5Filter(h6, f, ctxObj), true, '≤6 must keep 6');
+    assert.equal(matchHorsePs5Filter(h9, f, ctxObj), false, '≤6 must exclude 9');
+    assert.equal(countActivePs5Filters(f, false), 1);
+
+    f.minKodashi = 0; f.maxKodashi = 0;
+    assert.equal(matchHorsePs5Filter(h0, f, ctxObj), true);
+    assert.equal(matchHorsePs5Filter(h6, f, ctxObj), false);
+
+    resetPs5Filter(f);
+    assert.equal(f.minKodashi, 0);
+    assert.equal(f.maxKodashi, null);
+    assert.equal(countActivePs5Filters(f, false), 0);
+
+    const ur = fs.readFileSync('web/js/ui_ranch.js', 'utf8');
+    const arm = fs.readFileSync('web/js/ui_ranch_army.js', 'utf8');
+    const fp = fs.readFileSync('web/js/ui_filter_panel.js', 'utf8');
+    assert.ok(!ur.includes('DEFAULT_BREED_MIN_KODASHI'), 'ui_ranch.js must NOT silently override minKodashi=0 with DEFAULT_BREED_MIN_KODASHI');
+    assert.ok(ur.includes('isSire2Dam ? res.damSysName : res.sireSysName') && ur.includes('isSire2Dam ? res.effKodashi : Number(effC.subOutput || 0)'), 'dam2sire must show candidate stallion sys & kodashi');
+    assert.ok(ur.includes("k === 'kodashi' && !isSire2Dam"), 'dam2sire must sort by candidate stallion kodashi');
+    assert.ok(ur.includes('buildRanchStatusLookup'), 'ui_ranch.js must use exact name+birthYear ranch lookup');
+    assert.ok(!arm.includes('ST.armyMinKodashi || 7') && arm.includes('ST.armyMinKodashi ?? 7'), 'ui_ranch_army.js must preserve 0 kodashi');
+    assert.ok(fp.includes('ps5-kdmin') && fp.includes('ps5-kdmax') && fp.includes('APP.scheduleDirty && Array.isArray(APP.activeHorses)'));
+  });
+
+  test('V551-10 全站前端 UI 靜態漏匯入守門（防範 renderCoatBadgesHtml 等跨模組漏 import 卡死畫面）', () => {
+    const uiFiles = [
+      'web/js/ui_encyclopedia.js', 'web/js/ui_ranch.js', 'web/js/ui_ranch_army.js',
+      'web/js/ui_filter_panel.js', 'web/js/ui_my_ranch.js', 'web/js/ui_my_ranch_sub.js',
+      'web/js/ui_commander.js', 'web/js/ui_schedule.js', 'web/js/ui_admin.js'
+    ];
+    const sharedFns = [
+      'renderCoatBadgesHtml', 'renderHorseCapabilityBlockHtml', 'renderPedigreeTreeHtml',
+      'renderMarkBarHtml', 'renderSort3BarHtml', 'renderPs5PanelHtml', 'formatParentName',
+      'formatHorseNameHtml', 'renderUmaBadgeHtml', 'renderTraitTransitionHtml',
+      'escHtml', 'normKey', 'mergeHorseWithMaster', 'classifyPurchaseWindow'
+    ];
+    uiFiles.forEach((p) => {
+      if (!fs.existsSync(p)) return;
+      const src = fs.readFileSync(p, 'utf8');
+      const importHeader = (src.match(/^[\s\S]*?(?=\n(?:const|let|var|function|export)\b)/) || [''])[0];
+      sharedFns.forEach((fn) => {
+        const callRe = new RegExp(`(?<![.\\w])${fn}\\s*\\(`);
+        if (!callRe.test(src)) return;
+        const definedRe = new RegExp(`(?:import[\\s\\S]*?\\b${fn}\\b|function\\s+${fn}\\b|const\\s+${fn}\\b)`);
+        assert.ok(definedRe.test(importHeader) || new RegExp(`(?:function\\s+${fn}\\b|const\\s+${fn}\\s*=)`).test(src), `Missing import/def for ${fn} in ${p}`);
+      });
+    });
   });
 }

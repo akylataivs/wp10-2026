@@ -1,5 +1,5 @@
 /**
- * WP10 2026 V5.5-B — 共用 3 層多重排序列、PS5 風格絞り込み面板（精簡實戰版）、
+ * WP10 2026 V5.5.1 — 共用 3 層多重排序列、PS5 風格絞り込み面板（含仔出上下限區間 0~10）、
  * 三合一祖先系統目標選擇器、世代血路分流、🐎入種馬庫雙軌快篩、🔮模擬未來確立、5級印記與 2–3 匹 PK 比較
  */
 
@@ -28,6 +28,7 @@ export function createDefaultPs5Filter() {
     ageChips: new Set(),
     marks: new Set(),
     minKodashi: 0,
+    maxKodashi: null, // null=不限, 0~10=上限（可做反向篩選如 ≤6 或指定 6~6）
     minFit3: 0,
     onlyUnique: false,
     factorMin: 'ALL', // 'ALL' | '1+' | '2+' (因子 > 1)
@@ -55,7 +56,7 @@ export function createDefaultPs5Filter() {
 export function resetPs5Filter(f) {
   f.sexM = true; f.sexF = true;
   f.sources.clear(); f.ageChips.clear(); f.marks.clear();
-  f.minKodashi = 0; f.minFit3 = 0; f.onlyUnique = false;
+  f.minKodashi = 0; f.maxKodashi = null; f.minFit3 = 0; f.onlyUnique = false;
   f.factorMin = 'ALL'; f.factorKeys.clear();
   f.coatQuick = 'ALL'; f.exactCoat = 'ALL';
   f.tracks.clear(); f.dists.clear();
@@ -70,7 +71,7 @@ export function countActivePs5Filters(f, isBreed = false) {
   if (f.sources.size) c++;
   if (f.ageChips.size) c++;
   if (f.marks.size) c++;
-  if (f.minKodashi > 0) c++;
+  if (f.minKodashi > 0 || (f.maxKodashi !== null && f.maxKodashi !== undefined)) c++;
   if (f.minFit3 > 0) c++;
   if (f.onlyUnique) c++;
   if (f.factorMin !== 'ALL') c++;
@@ -119,7 +120,9 @@ export function matchHorsePs5Filter(h, f, ctxObj = {}) {
   }
 
   if (f.marks.size > 0 && !f.marks.has(getHorseMark(h, localMarks))) return false;
-  if (f.minKodashi > 0 && Number(h.subOutput || 0) < f.minKodashi) return false;
+  const kdVal = Number(h.subOutput || 0);
+  if (f.minKodashi > 0 && kdVal < f.minKodashi) return false;
+  if (f.maxKodashi !== null && f.maxKodashi !== undefined && kdVal > Number(f.maxKodashi)) return false;
   if (f.minFit3 > 0 && calcFit3Total(h) < f.minFit3) return false;
   if (f.onlyUnique && !String(h.uniqueTrait || '').includes('[固]')) return false;
 
@@ -243,7 +246,12 @@ export function renderPs5PanelHtml(f, opts = {}) {
   const wishSires = (APP.ranch || []).filter((h) => h.sex === '牡' && ['待買清單', '🌟未來副系種馬'].includes(h.ranchStatus));
   const systems = (APP.systems || []).filter((s) => s && s.jp);
   const simQuickNames = ['ヘイロー', 'セクレタリアト', ...outSires.map((o) => o.name)].filter((v, i, a) => v && a.indexOf(v) === i).slice(0, 8);
-  const pill = (cls, attr, val, lbl, active) => `<button type="button" class="ps5-pill ${active ? cls : ''}" ${attr}="${escHtml(val)}">${lbl}</button>`;
+  const pill = (cls, attr, val, lbl, active, ttl = '') => `<button type="button" class="ps5-pill ${active ? cls : ''}" ${attr}="${escHtml(val)}"${ttl ? ` title="${escHtml(ttl)}"` : ''}>${lbl}</button>`;
+  const noMaxKd = f.maxKodashi === null || f.maxKodashi === undefined;
+  const kdMinOpts = `<option value="0" ${Number(f.minKodashi || 0) === 0 ? 'selected' : ''}>下限:不限</option>`
+    + Array.from({ length: 10 }, (_, idx) => idx + 1).map((v) => `<option value="${v}" ${Number(f.minKodashi) === v ? 'selected' : ''}>≥${v}</option>`).join('');
+  const kdMaxOpts = `<option value="" ${noMaxKd ? 'selected' : ''}>上限:不限</option>`
+    + Array.from({ length: 11 }, (_, v) => `<option value="${v}" ${!noMaxKd && Number(f.maxKodashi) === v ? 'selected' : ''}>≤${v}</option>`).join('');
 
   return `<div class="ps5-panel">
     ${isBreed ? `
@@ -297,11 +305,14 @@ export function renderPs5PanelHtml(f, opts = {}) {
       <div class="ps5-lbl">剛性＆因子</div>
       <div class="ps5-pills">
         <span class="muted" style="font-size:11px">仔出:</span>
-        ${[0, 6, 7, 8].map((k) => pill('active', 'data-pkod', String(k), k === 0 ? '不限' : `≥${k}`, f.minKodashi === k)).join('')}
+        ${[0, 6, 7, 8].map((k) => pill('active', 'data-pkod', String(k), k === 0 ? '不限' : `≥${k}`, Number(f.minKodashi || 0) === k && noMaxKd)).join('')}
+        <select class="ps5-kdmin" style="width:auto;padding:2px 5px;font-size:11px" title="仔出下限（可與上限搭配指定如 6～6）">${kdMinOpts}</select>
+        <span class="muted" style="font-size:11px">～</span>
+        <select class="ps5-kdmax" style="width:auto;padding:2px 5px;font-size:11px" title="仔出上限（可反向篩選如 不限～6 或 6～6）">${kdMaxOpts}</select>
         <span class="muted" style="font-size:11px;margin-left:3px">瞬消持:</span>
         ${[0, 18, 22].map((k) => pill('active', 'data-pfit3', String(k), k === 0 ? '不限' : `≥${k}`, f.minFit3 === k)).join('')}
         ${pill('active', 'data-puniq', '1', '⭐含[固]', f.onlyUnique)}
-        ${[['ALL', '因子不限'], ['2+', '💎因子 > 1'], ['1+', '因子 ≥ 1']].map(([k, l]) => pill('active-blue', 'data-pfmin', k, l, f.factorMin === k)).join('')}
+        ${[['ALL', '因子不限', ''], ['2+', '💎雙因子(≥2)', '能力因子數 > 1（至少 2 個能力因子）'], ['1+', '有因子(≥1)', '能力因子數 ≥ 1（單因子與雙因子皆含）']].map(([k, l, t]) => pill('active-blue', 'data-pfmin', k, l, f.factorMin === k, t)).join('')}
         ${CORE_ABILITY_FACTORS.map((fk) => pill('active', 'data-pfkey', fk, fk, f.factorKeys.has(fk))).join('')}
         <span class="muted" style="font-size:11px;margin-left:3px">印:</span>
         ${['★', '◎', '◯', '▲', '△'].map((m) => pill('active', 'data-pmark', m, m, f.marks.has(m))).join('')}
@@ -367,7 +378,27 @@ export function bindPs5Panel(container, f, onChanged) {
   container.querySelector('.ps5-sexf')?.addEventListener('change', (e) => { f.sexF = e.target.checked; onChanged(); });
   container.querySelectorAll('[data-psrc]').forEach((b) => b.addEventListener('click', () => togSet(f.sources, b.dataset.psrc)));
   container.querySelectorAll('[data-pstud]').forEach((b) => b.addEventListener('click', () => { f.studFilter = b.dataset.pstud; onChanged(); }));
-  container.querySelectorAll('[data-pkod]').forEach((b) => b.addEventListener('click', () => { f.minKodashi = Number(b.dataset.pkod) || 0; onChanged(); }));
+  container.querySelectorAll('[data-pkod]').forEach((b) => b.addEventListener('click', () => {
+    f.minKodashi = Number(b.dataset.pkod) || 0;
+    f.maxKodashi = null;
+    onChanged();
+  }));
+  container.querySelector('.ps5-kdmin')?.addEventListener('change', (e) => {
+    const v = Number(e.target.value) || 0;
+    f.minKodashi = v;
+    if (f.maxKodashi !== null && f.maxKodashi !== undefined && v > Number(f.maxKodashi)) f.maxKodashi = v;
+    onChanged();
+  });
+  container.querySelector('.ps5-kdmax')?.addEventListener('change', (e) => {
+    const raw = e.target.value;
+    if (raw === '') { f.maxKodashi = null; }
+    else {
+      const v = Number(raw);
+      f.maxKodashi = isNaN(v) ? null : v;
+      if (f.maxKodashi !== null && Number(f.minKodashi || 0) > f.maxKodashi) f.minKodashi = f.maxKodashi;
+    }
+    onChanged();
+  });
   container.querySelectorAll('[data-pfit3]').forEach((b) => b.addEventListener('click', () => { f.minFit3 = Number(b.dataset.pfit3) || 0; onChanged(); }));
   container.querySelectorAll('[data-puniq]').forEach((b) => b.addEventListener('click', () => { f.onlyUnique = !f.onlyUnique; onChanged(); }));
   container.querySelectorAll('[data-pfmin]').forEach((b) => b.addEventListener('click', () => { f.factorMin = b.dataset.pfmin; onChanged(); }));
@@ -381,7 +412,6 @@ export function bindPs5Panel(container, f, onChanged) {
   container.querySelector('.ps5-coatq')?.addEventListener('change', (e) => { f.coatQuick = e.target.value; onChanged(); });
   container.querySelector('.ps5-excoat')?.addEventListener('change', (e) => { f.exactCoat = e.target.value; onChanged(); });
 
-  // 三合一目標選擇器 + 世代血路分流
   container.querySelector('.ps5-anc-quick')?.addEventListener('change', (e) => {
     if (!e.target.value) return;
     f.ancTarget = e.target.value;
@@ -398,7 +428,6 @@ export function bindPs5Panel(container, f, onChanged) {
   container.querySelectorAll('[data-pancm]').forEach((b) => b.addEventListener('click', () => { f.ancMode = b.dataset.pancm; onChanged(); }));
   container.querySelector('.ps5-ancclear')?.addEventListener('click', () => { f.ancTarget = ''; onChanged(); });
 
-  // 選配專屬 PS5 列 + 模擬確立
   container.querySelectorAll('[data-pexp]').forEach((b) => b.addEventListener('click', () => togSet(f.expBands, b.dataset.pexp)));
   container.querySelectorAll('[data-pnick]').forEach((b) => b.addEventListener('click', () => togSet(f.nicksTiers, b.dataset.pnick)));
   container.querySelectorAll('[data-pinb]').forEach((b) => b.addEventListener('click', () => togSet(f.inbModes, b.dataset.pinb)));
@@ -428,7 +457,16 @@ export async function applyHorseMarkChange(horse, clickedMark, isRanchOwned = fa
     try {
       const r = await gasCall('batchSetHorseMark', { items: [{ nameJp: horse.nameJp, birthYear: horse.birthYear }], mark: next, syncToActive: true });
       if (r.ranch) APP.ranch = r.ranch;
-      if (r.activeHorses && !APP.scheduleDirty) APP.activeHorses = r.activeHorses;
+      if (r.activeHorses && !APP.scheduleDirty) {
+        APP.activeHorses = r.activeHorses;
+      } else if (APP.scheduleDirty && Array.isArray(APP.activeHorses)) {
+        const hk = normKey(horse.nameJp), hy = Number(horse.birthYear) || 0;
+        APP.activeHorses.forEach((a) => {
+          if (normKey(a.nameJp) === hk && (!hy || Number(a.birthYear) === hy)) {
+            a.note = setMarkTagInNote(a.note, next);
+          }
+        });
+      }
       invalidateGraph(); APP.emit('ranch');
       toast(next ? `★ 已同步印記 ${next}：${horse.nameJp}` : `已清除印記：${horse.nameJp}`);
     } catch (err) {
@@ -492,6 +530,7 @@ export function openCompareModal() {
   body.querySelector('#pkClearAll')?.addEventListener('click', () => { APP.comparePool = []; closeTopModal(false); APP.emit('all'); });
   body.querySelectorAll('.pk-rm').forEach((b) => b.addEventListener('click', () => {
     APP.comparePool.splice(Number(b.dataset.pi), 1);
-    if (!APP.comparePool.length) { closeTopModal(false); APP.emit('all'); } else openCompareModal();
+    if (!APP.comparePool.length) { closeTopModal(false); APP.emit('all'); }
+    else openCompareModal();
   }));
 }
