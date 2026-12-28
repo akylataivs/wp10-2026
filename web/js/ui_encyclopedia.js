@@ -6,7 +6,7 @@
 
 import { APP, gasCall, toast, switchTab } from './api.js';
 import {
-  normalizeTemper, normalizeRunningStyle, mergeHorseWithMaster, estimateDistRangeFromStamina
+  countAbilityFactors, normalizeTemper, normalizeRunningStyle, mergeHorseWithMaster, estimateDistRangeFromStamina
 } from './engine_params.js';
 import {
   escHtml, normKey, normalizeCoatName, renderCoatBadgesHtml, getOutcrossSiresList, buildGraphIndex,
@@ -198,6 +198,7 @@ function renderEncycBody(pane) {
     if (E.region !== 'ALL' && pw.src.region !== E.region) return false;
     if (E.exactYear !== 'ALL') { if (by !== Number(E.exactYear)) return false; }
     else if (E.ps5.ageChips.size === 0 && !qLow && by && (by < E.yMin || by > E.yMax)) return false;
+    if (E.ps5.factorMin === '2+' && countAbilityFactors(h) < 2) return false;
     if (!matchHorsePs5Filter(h, E.ps5, filterCtx)) return false;
     if (E.flags.has('OUTCROSS') && !outSet.has(normKey(h.nameJp))) return false;
     if (E.flags.has('EDITABLE') && by < minEditY) return false;
