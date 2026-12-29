@@ -259,6 +259,8 @@ function dispatchApiAction_(action, payload) {
       return apiBatchDeleteRanchHorses_(payload.items, payload.alsoDeleteActive);
     case 'batchSetHorseMark':
       return apiBatchSetHorseMark_(payload.items, payload.mark, payload.syncToActive);
+    case 'commitStagedChanges':
+      return apiCommitStagedChanges_(payload);
     case 'renameHorseCascade':
       return apiRenameHorseCascade_(payload);
     case 'saveSystems':

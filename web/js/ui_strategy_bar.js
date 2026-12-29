@@ -1,5 +1,6 @@
 // WP10 2026 V5.6-P1B — 憲法UI條、[角:...]多型讀寫(方案A零動01_API)與BREED_ASSIGN_V1近2季同步
 import { APP, gasCall, toast } from './api.js';
+import { stageRoleChange, stageParamChange } from './engine_stage.js';
 import { normKey, escHtml, invalidateGraph, getBannedRootList } from './engine_graph.js';
 import {
   STRATEGY_PARAM_KEY, BREED_ASSIGN_PARAM_KEY, FACILITY_MODES, FILLY_POLICIES,
@@ -32,11 +33,21 @@ export function migrateAndGetAssignMap(gameYear = APP.gameYear, ctx = APP) {
 }
 export const getAssignMap = (yr = APP.gameYear) => migrateAndGetAssignMap(yr, APP).yearMap;
 
-export async function saveBreedAssignYear(yearMap, gameYear = APP.gameYear) {
+export async function saveBreedAssignYear(yearMap, gameYear = APP.gameYear, opts = {}) {
   const gy = Number(gameYear) || 1972, { fullMap } = migrateAndGetAssignMap(gy, APP);
+  const prevLs = lsGet(ASSIGN_LS_PREFIX + gy);
   if (yearMap && Object.keys(yearMap).length) fullMap[String(gy)] = Object.assign({}, yearMap); else delete fullMap[String(gy)];
   const pruned = pruneAssignYears(fullMap, gy);
   lsSet(ASSIGN_LS_PREFIX + gy, JSON.stringify(pruned[String(gy)] || {}));
+  if (!opts.immediate) {
+    const cnt = Object.keys(pruned[String(gy)] || {}).length;
+    const st = stageParamChange(BREED_ASSIGN_PARAM_KEY, pruned, '戰略憲法', '年度配種鎖定(近2季)', 'assign', `🔒 配種鎖定(${gy}年：${cnt}對)`, {
+      onUndoExtra: () => lsSet(ASSIGN_LS_PREFIX + gy, prevLs || '{}')
+    }, APP);
+    if (!st.ok) { toast('⚠️ 08表未載入，鎖定暫存本機'); return { ok: false, localOnly: true, pruned }; }
+    toast(`🔒 已暫存 ${gy} 年配種鎖定 (${cnt}對・點下方確認更新寫入)`, 1800);
+    return { ok: true, staged: true, pruned };
+  }
   const up = upsertScheduleParam(APP.scheduleParams, BREED_ASSIGN_PARAM_KEY, pruned, '戰略憲法', '年度配種鎖定(近2季)');
   if (!up.ok) { toast('⚠️ 08表未載入，鎖定暫存本機'); return { ok: false, localOnly: true, pruned }; }
   try {
@@ -45,10 +56,16 @@ export async function saveBreedAssignYear(yearMap, gameYear = APP.gameYear) {
     toast(`✅ 配種鎖定已存08表(近2季)；${SYNC_HINT}`); return { ok: true, pruned };
   } catch (e) { toast(`⚠️ 本機已更新，雲端失敗：${e.message}`); return { ok: false, error: e.message, pruned }; }
 }
-export async function saveStrategyProfileUpdate(patch = {}) {
+export async function saveStrategyProfileUpdate(patch = {}, opts = {}) {
   const cur = loadStrategyProfile(APP), next = Object.assign({}, cur, patch);
   if (patch.historicalEditPreset) next.historicalEditPreset = Object.assign({}, cur.historicalEditPreset, patch.historicalEditPreset);
   if (patch.sireLineGoal) next.sireLineGoal = Object.assign({}, cur.sireLineGoal, patch.sireLineGoal);
+  if (!opts.immediate) {
+    const st = stageParamChange(STRATEGY_PARAM_KEY, next, '戰略憲法', 'PS5憲法(V5.6)', 'strategy', `⚖️ 憲法：口徑 ${next.facilityMode} / 架空牝 ${next.homebredFillyPolicy}`, {}, APP);
+    if (!st.ok) { toast('⚠️ 防誤洗：請先載入08表再改憲法'); return { ok: false, error: st.error }; }
+    toast('⚖️ 已暫存憲法設定（點下方確認更新寫入）', 1800);
+    return { ok: true, staged: true, profile: next };
+  }
   const up = upsertScheduleParam(APP.scheduleParams, STRATEGY_PARAM_KEY, next, '戰略憲法', 'PS5憲法(V5.6)');
   if (!up.ok) { toast('⚠️ 防誤洗：請先載入08表再改憲法'); return { ok: false, error: up.error }; }
   try {
@@ -61,9 +78,14 @@ function patchLocalRole_(items, role) {
   const ks = new Set(items.map((it) => `${normKey(it.nameJp)}_${Number(it.birthYear) || 0}`));
   [APP.ranch, APP.activeHorses].forEach((arr) => { if (Array.isArray(arr)) arr.forEach((h) => { if (ks.has(`${normKey(h.nameJp)}_${Number(h.birthYear) || 0}`)) h.note = setRoleTagInNote(h.note, role); }); });
 }
-export async function applyBatchRoleChange(items = [], role = '') {
+export async function applyBatchRoleChange(items = [], role = '', opts = {}) {
   if (!items.length) return { ok: false };
   const cr = ROLE_LIST.includes(String(role || '')) ? String(role || '') : '';
+  if (!opts.immediate) {
+    stageRoleChange(items, cr, { syncToActive: true }, APP);
+    toast(cr ? `🏷️ 已暫存角色 [角:${cr}]（${items.length}筆・點下方確認更新寫入）` : `已暫存清除角色（${items.length}筆）`, 1800);
+    return { ok: true, staged: true };
+  }
   try {
     const r = await gasCall('batchSetHorseMark', { items, mark: { role: cr }, syncToActive: true });
     if (Array.isArray(r.ranch)) APP.ranch = r.ranch;

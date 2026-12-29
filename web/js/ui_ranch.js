@@ -16,6 +16,7 @@ buildMasterOffspringIndex,getHorseMark,setMarkTagInNote
 } from './engine_filter_sort.js';
 import {renderHorseCapabilityBlockHtml,renderStrippedShippuHtml} from './ui_specs.js';
 import {isOwnHomebredHorse} from './engine_strategy.js';
+import {stageRanchUpsert} from './engine_stage.js';
 import {loadStrategyProfile,getAssignMap,saveBreedAssignYear,renderStrategyBarHtml,bindStrategyBar,renderRoleSelectHtml,applyHorseRoleChange} from './ui_strategy_bar.js';
 import {
 createDefaultPs5Filter,resetPs5Filter,countActivePs5Filters,matchHorsePs5Filter,
@@ -322,11 +323,8 @@ growth: h.growth || '',temper: normalizeTemper(h.temper || ''),runningStyle: nor
 uniqueTrait: h.uniqueTrait || '',coat: normalizeCoatName(h.coat,h),
 note: setMarkTagInNote(isDirectBuy ? 'V5.5選配直接買入' : 'V5.5選配加入待買',getHorseMark(h,localMarks))
 },buildMasterHexPayload(h,applyMax));
-try {
-const r = await gasCall('upsertRanchHorse',{horse: payload});
-if (r.ranch) APP.ranch = r.ranch;
-invalidateGraph();APP.emit('ranch');toast(`✅ ${isDirectBuy ? '已買入' : '已加入待買'}：${h.nameJp}`);
-} catch (err) {toast('❌ '+ err.message);}
+stageRanchUpsert(payload,null,isDirectBuy ? 'buy' : 'wish',APP);
+toast(`${isDirectBuy ? '✅ 已暫存買入' : '🛒 已暫存待買'}：${h.nameJp}（點下方確認更新）`,2000);
 };
 listBox.querySelectorAll('.br-add-wish').forEach((b) => b.addEventListener('click',() => saveFromMaster(Number(b.dataset.ri),false)));
 listBox.querySelectorAll('.br-buy-direct').forEach((b) => b.addEventListener('click',() => saveFromMaster(Number(b.dataset.ri),true)));

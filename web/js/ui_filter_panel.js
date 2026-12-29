@@ -18,6 +18,7 @@ import {
   matchAncestorOrSystem, isFutureStallionCandidate, saveSortSpec
 } from './engine_filter_sort.js';
 import { renderHorseCapabilityBlockHtml } from './ui_specs.js';
+import { stageMarkChange } from './engine_stage.js';
 
 const CORE_ABILITY_FACTORS = ['スピ', 'スタ', 'パワ', '瞬発', '根性', '柔軟'];
 
@@ -450,8 +451,13 @@ export function renderMarkBarHtml(horse, localMarks = null, dataIdx = '') {
   return `<span class="mark-bar" title="遊戲同款 5 級印記（★◎◯▲△）">${['★', '◎', '◯', '▲', '△'].map((m) => `<button type="button" class="mark-btn ${cur === m ? 'on' : ''}" data-mk="${m}" data-mki="${escHtml(String(dataIdx))}">${m}</button>`).join('')}</span>`;
 }
 
-export async function applyHorseMarkChange(horse, clickedMark, isRanchOwned = false) {
+export async function applyHorseMarkChange(horse, clickedMark, isRanchOwned = false, opts = {}) {
   const cur = getHorseMark(horse), next = cur === clickedMark ? '' : clickedMark;
+  if (isRanchOwned && !opts.immediate) {
+    stageMarkChange([{ nameJp: horse.nameJp, birthYear: horse.birthYear, note: horse.note }], next, { syncToActive: true }, APP);
+    toast(next ? `★ 已暫存印記 ${next}：${horse.nameJp}（點下方確認更新寫入）` : `已暫存清除印記：${horse.nameJp}`, 1800);
+    return next;
+  }
   saveLocalMark(horse, next);
   if (isRanchOwned) {
     try {

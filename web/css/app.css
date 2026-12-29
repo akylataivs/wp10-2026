@@ -246,3 +246,20 @@ body.hide-zh-phonetic .zh-phonetic { display: none !important; }
 .b-role-tag { background: rgba(99,102,241,0.24); color: #c7d2fe; border: 1px solid rgba(129,140,248,0.55); }
 .mirage-strike { display: inline-flex; align-items: center; font-size: 11px; color: var(--muted); text-decoration: line-through; opacity: 0.78; padding: 1px 5px; border-radius: 5px; background: rgba(100,116,139,0.14); }
 .assign-locked-dim { opacity: 0.52; filter: grayscale(0.35); }
+
+/* V5.8 Full-Site Staged Commit Floating Bar */
+body.has-stage-bar { padding-bottom: 74px; }
+.stage-bar { display: none; position: fixed; left: 0; right: 0; bottom: 0; z-index: 180; background: rgba(11,16,27,0.96); border-top: 2px solid var(--gold); box-shadow: 0 -8px 28px rgba(0,0,0,0.65); padding: 8px 12px; backdrop-filter: blur(8px); }
+.stage-bar.open { display: block; }
+.stage-bar-inner { max-width: 1180px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.stage-info { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.stage-chips { display: flex; gap: 4px; flex-wrap: wrap; }
+.stage-chip { font-size: 11px; padding: 2px 7px; border-radius: 99px; background: rgba(251,191,36,0.16); color: #fde68a; border: 1px solid rgba(251,191,36,0.42); font-weight: 700; }
+.stage-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.stage-det-list { max-height: 52vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.stage-det-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 9px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; }
+@media (max-width: 600px) {
+  body.has-stage-bar { padding-bottom: 112px; }
+  .stage-bar { padding: 7px 8px; }
+  .stage-actions { width: 100%; justify-content: flex-end; }
+}

@@ -7,6 +7,7 @@
  */
 
 import { APP, gasCall, toast, switchTab } from './api.js';
+import { stageRanchUpsert } from './engine_stage.js';
 import {
   escHtml, normKey, getOutcrossSiresList, parseCoatInfo, renderCoatBadgesHtml,
   formatHorseNameHtml, formatHorseName, calcBroodmareCapacityForecast,
@@ -266,11 +267,8 @@ export function renderCommander() {
     const mHit = g.lookupMasterExact(t), minEditY = isBeforeApr ? yr : yr + 1;
     const applyMax = Boolean(APP.editFlowMode) && (by >= minEditY || String(t.editLocation || '').includes('Edit')) && !isBrood;
     const patch = Object.assign({ ranchStatus: isBrood ? '在籍中' : '幼駒' }, buildMasterHexPayload(mHit || t, applyMax));
-    try {
-      const r = await gasCall('upsertRanchHorse', { horse: Object.assign({}, t, patch), originalKey: { nameJp: nm, birthYear: by } });
-      if (r.ranch) APP.ranch = r.ranch;
-      invalidateGraph(); APP.emit('ranch'); toast(`✅ 已購入 ${nm} → ${patch.ranchStatus}`);
-    } catch (err) { toast('❌ ' + err.message); }
+    stageRanchUpsert(Object.assign({}, t, patch), { nameJp: nm, birthYear: by }, 'buy', APP);
+    toast(`✅ 已暫存購入 ${nm} → ${patch.ranchStatus}（點下方確認更新）`, 2000);
   }));
 }
 

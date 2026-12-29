@@ -21,6 +21,7 @@ import {
 import { loadStrategyProfile, getRoleFromNote } from './engine_strategy.js';
 import { recordAIExport } from './engine_ai_pack.js';
 import { renderHorseCapabilityBlockHtml } from './ui_specs.js';
+import { stageRanchUpsert } from './engine_stage.js';
 
 function initRadarState_(ST, gy) {
   if (ST.armyYearMin === undefined) ST.armyYearMin = gy + 3;
@@ -320,10 +321,7 @@ export function renderArmyModePanel(pane, ST, ctxBag) {
       growth: s.growth || '', temper: normalizeTemper(s.temper || ''), runningStyle: normalizeRunningStyle(s.runningStyle || ''),
       uniqueTrait: s.uniqueTrait || '', coat: normalizeCoatName(s.coat, s), note: 'V5.6異種雷達加入待買'
     }, hexPatch);
-    try {
-      const r = await gasCall('upsertRanchHorse', { horse: payload });
-      if (r.ranch) APP.ranch = r.ranch;
-      invalidateGraph(); APP.emit('ranch'); toast(`✅ 已加入待買：${s.nameJp}`);
-    } catch (e) { toast('❌ ' + e.message); }
+    stageRanchUpsert(payload, null, 'wish', APP);
+    toast(`🛒 已暫存加入待買：${s.nameJp}（點下方確認更新）`, 2000);
   }));
 }

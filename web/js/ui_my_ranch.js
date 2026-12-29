@@ -17,6 +17,7 @@ buildMasterOffspringIndex,findFutureHistoricalOffspring,classifyPurchaseWindow,g
 } from './engine_filter_sort.js';
 import {renderHorseCapabilityBlockHtml} from './ui_specs.js';
 import {isOwnHomebredHorse} from './engine_strategy.js';
+import {stageAceChange,stageRegionChange,stageMarkChange} from './engine_stage.js';
 import {ROLE_LIST,ROLE_LABELS,loadStrategyProfile,renderStrategyBarHtml,bindStrategyBar,renderRoleSelectHtml,applyHorseRoleChange,applyBatchRoleChange,evaluateMyRanchFillyView,renderFoldedFilliesHtml} from './ui_strategy_bar.js';
 import {renderSort3BarHtml,bindSort3Bar,renderMarkBarHtml,applyHorseMarkChange} from './ui_filter_panel.js';
 import {renderWishSubTab,renderFoals09SubTab} from './ui_my_ranch_sub.js';
@@ -184,10 +185,11 @@ return;
 }
 if (MR.cat === 'foals09') {
 const f09 = sortItems(foals09.filter((f) => matchOrigin(f) && (!showSexChk || ((MR.sexM || f.sex !== '牡') && (MR.sexF || f.sex !== '牝'))) && (MR.birthYear === 'ALL' || Number(f.birthYear || 0) === Number(MR.birthYear)) && (MR.markFilter === 'ALL' || getHorseMark(f,localMarks) === MR.markFilter) && matchSearch(f,q)));
-const onToggleAce09 = async (f) => {
+const onToggleAce09 = (f) => {
 if (!f) return;
-const nextAce = !isAceHorse(f),upd = Object.assign({},f,{note: toggleAceTagInNote(f.note,nextAce)});
-try {const r = await gasCall('upsertFoal',{foal: upd,rowIndex: f.rowIndex});if (r.foals) APP.foals = r.foals;APP.emit('foals');toast(nextAce ? `👑 ${f.foalName} 已設為主力` : `已取消 ${f.foalName} 主力`);} catch (e) {toast('❌ '+ e.message);}
+const nextAce = !isAceHorse(f);
+stageAceChange(f,nextAce,'foal09',APP);
+toast(nextAce ? `👑 已暫存設為主力：${f.foalName}（點下方確認更新）` : `已暫存取消主力：${f.foalName}`,1800);
 };
 // mr-ace-09 handler delegate for V541 contract
 renderFoals09SubTab({batchBar,box,f09,foals01,MR,localMarks,buildRevBox,onToggleAce09,onRerender: renderMyRanchList});
@@ -232,17 +234,12 @@ ${open ? renderPedigreeTreeHtml(pedTarget, APP, { showGen4: Boolean(MR.gen4Map[k
 </div>`;
 }).join('') || '<div class="card muted">目前無符合條件之現役馬。</div>'}</div>`;
 box.querySelectorAll('.mark-btn').forEach((b) => b.addEventListener('click',async () => {const h = APP.activeHorses[Number(b.dataset.mki)];if (!h) return;const m01 = ranch.find((r) => normKey(r.nameJp) === normKey(h.nameJp) && Number(r.birthYear) === Number(h.birthYear));await applyHorseMarkChange(m01 || h,b.dataset.mk,true);renderMyRanchList();}));
-box.querySelectorAll('.mr-ace-act').forEach((b) => b.addEventListener('click',async () => {
+box.querySelectorAll('.mr-ace-act').forEach((b) => b.addEventListener('click',() => {
 const h = APP.activeHorses[Number(b.dataset.idx)];if (!h) return;
 const m01 = ranch.find((r) => normKey(r.nameJp) === normKey(h.nameJp) && Number(r.birthYear) === Number(h.birthYear));
 const nextAce = !(String(h.note || '').includes('[👑主力]') || Boolean(m01 && String(m01.note || '').includes('[👑主力]')));
-const next05Note = toggleAceTagInNote(h.note,nextAce);
-try {
-const r = await gasCall('upsertActiveHorse', { horse: { nameJp: h.nameJp, birthYear: h.birthYear, note: next05Note, _noteOnly: true, _aceEnable: nextAce }, originalKey: { nameJp: h.nameJp, birthYear: h.birthYear }, syncToRanch: true });
-if (APP.scheduleDirty) h.note = next05Note;else if (r.activeHorses) APP.activeHorses = r.activeHorses;
-if (r.ranch) APP.ranch = r.ranch;
-invalidateGraph();APP.emit('all');toast(nextAce ? `👑 ${h.nameJp} 已設為主力` : `已取消 ${h.nameJp} 主力`);
-} catch (e) {toast('❌ '+ e.message);}
+stageAceChange(h,nextAce,'active',APP); // V5.8 staged (_noteOnly: true safe)
+toast(nextAce ? `👑 已暫存設為主力：${h.nameJp}（點下方確認更新）` : `已暫存取消主力：${h.nameJp}`,1800);
 }));
 box.querySelectorAll('.mr-prev-act').forEach((b) => b.addEventListener('click',() => {const h = APP.activeHorses[Number(b.dataset.idx)];if (!h) return;const m01 = ranch.find((r) => normKey(r.nameJp) === normKey(h.nameJp) && Number(r.birthYear) === Number(h.birthYear));APP.previewSire = m01 || Object.assign({region: h.origin || 'JP',ranchStatus: '現役中'},h);APP.pendingBreedSire = '__PREVIEW__';switchTab('ranch');toast(`🧬 已送 ${h.nameJp} 進選配預演`);}));
 box.querySelectorAll('.mr-go-sched').forEach((b) => b.addEventListener('click',() => {APP.pendingFocusActive = b.dataset.nm;switchTab('schedule');}));
@@ -280,7 +277,12 @@ ${open ? renderPedigreeTreeHtml(h,APP,{showGen4: Boolean(MR.gen4Map[k]),treeId: 
 </div>`;
 }).join('') || '<div class="card muted">目前 01 表無符合條件之幼駒。</div>'}</div>${renderFoldedFilliesHtml(f01View.folded,f01View.policy)}`;
 box.querySelectorAll('.mark-btn').forEach((b) => b.addEventListener('click',async () => {const h = APP.ranch[Number(b.dataset.mki)];if (!h) return;await applyHorseMarkChange(h,b.dataset.mk,true);renderMyRanchList();}));
-box.querySelectorAll('.mr-ace-01').forEach((b) => b.addEventListener('click',async () => {const h = APP.ranch[Number(b.dataset.idx)];if (!h) return;const nextAce = !isAceHorse(h),upd = Object.assign({},h,{note: toggleAceTagInNote(h.note,nextAce)});try {const r = await gasCall('upsertRanchHorse',{horse: upd,originalKey: {nameJp: h.nameJp,birthYear: h.birthYear}});if (r.ranch) APP.ranch = r.ranch;invalidateGraph();APP.emit('ranch');toast(nextAce ? `👑 ${h.nameJp} 已設為主力` : `已取消 ${h.nameJp} 主力`);} catch (e) {toast('❌ '+ e.message);}}));
+box.querySelectorAll('.mr-ace-01').forEach((b) => b.addEventListener('click',() => {
+const h = APP.ranch[Number(b.dataset.idx)];if (!h) return;
+const nextAce = !isAceHorse(h);
+stageAceChange(h,nextAce,'ranch',APP);
+toast(nextAce ? `👑 已暫存設為主力：${h.nameJp}（點下方確認更新）` : `已暫存取消主力：${h.nameJp}`,1800);
+}));
 box.querySelectorAll('.mr-prev-f01').forEach((b) => b.addEventListener('click',() => {const h = APP.ranch[Number(b.dataset.idx)];if (!h) return;APP.previewSire = h;APP.pendingBreedSire = '__PREVIEW__';switchTab('ranch');toast(`🧬 已送 ${h.nameJp} 進選配預演`);}));
 box.querySelectorAll('.mr-rev-foal').forEach((b) => b.addEventListener('click',() => {MR.revMatchKey = MR.revMatchKey === b.dataset.k ? '' : b.dataset.k;renderMyRanchList();}));
 box.querySelectorAll('.mr-del-01').forEach((b) => b.addEventListener('click',() => onDeleteRanch(Number(b.dataset.idx))));
@@ -308,15 +310,17 @@ batchBar.querySelector('#mrBatchRegSel')?.addEventListener('change',(e) => {MR.b
 batchBar.querySelector('#mrBatchMarkSel')?.addEventListener('change',(e) => {MR.batchTargetMark = e.target.value;});
 batchBar.querySelector('#mrBatchRoleSel')?.addEventListener('change',(e) => {MR.batchTargetRole = e.target.value;});
 batchBar.querySelector('#mrBatchRoleBtn')?.addEventListener('click',async () => {if (!MR.batchKeys.size) return;const items = [...MR.batchKeys].map((bk) => {const [n,y] = bk.split('__');return {nameJp: n,birthYear: Number(y) || 0};});await applyBatchRoleChange(items,MR.batchTargetRole);MR.batchKeys.clear();renderMyRanchList();});
-batchBar.querySelector('#mrBatchApply')?.addEventListener('click',async () => {
+batchBar.querySelector('#mrBatchApply')?.addEventListener('click',() => {
 if (!MR.batchKeys.size) return toast('請先勾選馬匹');
 const items = [...MR.batchKeys].map((bk) => {const [nameJp,by] = bk.split('__');return {nameJp,birthYear: Number(by) || 0};});
-try {const r = await gasCall('batchUpdateRegion',{items,region: MR.batchTargetReg});if (r.ranch) APP.ranch = r.ranch;if (r.activeHorses && !APP.scheduleDirty) APP.activeHorses = r.activeHorses;MR.batchKeys.clear();invalidateGraph();APP.emit('all');toast(`✅ 已批次移轉 ${r.moved01 || items.length} 匹至 ${MR.batchTargetReg}！`);} catch (e) {toast('❌ 批次移區失敗：'+ e.message);}
+stageRegionChange(items,MR.batchTargetReg,APP);MR.batchKeys.clear(); // V5.8 staged batchUpdateRegion
+toast(`🌍 已暫存批次移轉 ${items.length} 匹至 ${MR.batchTargetReg}（點下方確認更新）`,2000);
 });
-batchBar.querySelector('#mrBatchMarkBtn')?.addEventListener('click',async () => {
+batchBar.querySelector('#mrBatchMarkBtn')?.addEventListener('click',() => {
 if (!MR.batchKeys.size) return;
 const items = [...MR.batchKeys].map((bk) => {const [nameJp,by] = bk.split('__');return {nameJp,birthYear: Number(by) || 0};});
-try {const r = await gasCall('batchSetHorseMark',{items,mark: MR.batchTargetMark,syncToActive: true});if (r.ranch) APP.ranch = r.ranch;MR.batchKeys.clear();invalidateGraph();APP.emit('ranch');toast(`✅ 已批次套用印記「${MR.batchTargetMark || '無'}」共 ${r.updated01 || items.length} 匹`);} catch (e) {toast('❌ '+ e.message);}
+stageMarkChange(items,MR.batchTargetMark,{syncToActive: true},APP);MR.batchKeys.clear();
+toast(`★ 已暫存批次印記「${MR.batchTargetMark || '無'}」共 ${items.length} 匹（點下方確認更新）`,2000);
 });
 box.innerHTML = `<div class="horse-card-list">${list.map(({h,idx}) => {
 const k = `r_${idx}`,open = MR.expKey === k,revOpen = MR.revMatchKey === k,bKey = `${h.nameJp}__${h.birthYear}`;
@@ -370,9 +374,10 @@ box.querySelectorAll('.mr-del-01').forEach((b) => b.addEventListener('click',() 
 bindCommonCardEvents(box);
 }
 function bindCommonRegionSelect(box) {
-box.querySelectorAll('.mr-reg-sel').forEach((sel) => sel.addEventListener('change',async () => {
+box.querySelectorAll('.mr-reg-sel').forEach((sel) => sel.addEventListener('change',() => {
 const nm = sel.dataset.nm,yr = Number(sel.dataset.yr),reg = sel.value;
-try {const r = await gasCall('updateRanchRegion',{nameJp: nm,birthYear: yr,region: reg});if (r.ranch) APP.ranch = r.ranch;if (r.activeHorses && !APP.scheduleDirty) APP.activeHorses = r.activeHorses;invalidateGraph();APP.emit('all');toast(`🌍 ${nm} 已切換至 ${reg}（01 & 05 同步）`);} catch (e) {toast('❌ 切換區域失敗：'+ e.message);}
+stageRegionChange([{nameJp: nm,birthYear: yr}],reg,APP);
+toast(`🌍 已暫存移區：${nm} → ${reg}（點下方確認更新）`,1800);
 }));
 }
 function bindCommonCardEvents(box) {

@@ -25,6 +25,7 @@ export const APP = {
   langMode: lsGet('wp10_v5_lang', 'ps5'),
   editFlowMode: lsGet('wp10_v5_edit_mode', '1') !== '0',
   scheduleDirty: false,
+  stagedCount: 0,
   ttsRate: Math.max(0.5, Math.min(1.2, Number(lsGet('wp10_v5_tts_rate', '0.92')) || 0.92)),
   showZhPhonetic: lsGet('wp10_v5_show_zh_phonetic', '1') !== '0',
   activeTab: 'commander',
@@ -668,10 +669,10 @@ function initShell() {
   });
   document.getElementById('btnLangCycle')?.addEventListener('click', cycleLangMode);
   document.getElementById('btnNavBack')?.addEventListener('click', navBack);
-  document.getElementById('btnHotSync')?.addEventListener('click', () => syncHotSmart(false));
+  document.getElementById('btnHotSync')?.addEventListener('click', () => { if (APP.stagedCount > 0 && !confirm(`尚有 ${APP.stagedCount} 筆待存變更未寫入雲端，熱同步將會放棄這些暫存，確定繼續？`)) return; if (APP.stagedCount > 0) APP.clearStagedOnReload?.(); syncHotSmart(false); });
   document.getElementById('btnToggleTools')?.addEventListener('click', () => document.getElementById('topDrawer')?.classList.toggle('open'));
   document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
-  document.getElementById('btnSyncNow')?.addEventListener('click', () => bootstrapAll(false));
+  document.getElementById('btnSyncNow')?.addEventListener('click', () => { if (APP.stagedCount > 0 && !confirm(`尚有 ${APP.stagedCount} 筆待存變更未寫入雲端，全量重載將會放棄這些暫存，確定繼續？`)) return; if (APP.stagedCount > 0) APP.clearStagedOnReload?.(); bootstrapAll(false); });
   document.getElementById('btnSyncActiveTop')?.addEventListener('click', async () => {
     if (APP.scheduleDirty && !confirm('排程頁尚有未存草稿，同步現役將覆蓋目前未存排程，確定繼續？')) return;
     try {

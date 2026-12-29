@@ -21,6 +21,7 @@ import {
   calcRigidGeneScore, findFutureHistoricalOffspring
 } from './engine_filter_sort.js';
 import { renderHorseCapabilityBlockHtml } from './ui_specs.js';
+import { stageMarkChange, stageRanchUpsert } from './engine_stage.js';
 import { renderMarkBarHtml, applyHorseMarkChange } from './ui_filter_panel.js';
 import { openRanchModal, openNamingModal, openFoalModal } from './ui_ranch_modal.js';
 
@@ -59,14 +60,11 @@ export function renderWishSubTab(ctx) {
   batchBar.querySelector('#mrBatchMarkSel')?.addEventListener('change', (e) => { MR.batchTargetMark = e.target.value; });
   const collectSel = () => [...MR.batchKeys].map((bk) => { const [nameJp, by] = bk.split('__'); return { nameJp, birthYear: Number(by) || 0 }; });
 
-  batchBar.querySelector('#mrBatchMarkBtn')?.addEventListener('click', async () => {
+  batchBar.querySelector('#mrBatchMarkBtn')?.addEventListener('click', () => {
     const items = collectSel(); if (!items.length) return;
-    try {
-      const r = await gasCall('batchSetHorseMark', { items, mark: MR.batchTargetMark, syncToActive: true });
-      if (r.ranch) APP.ranch = r.ranch;
-      MR.batchKeys.clear(); invalidateGraph(); APP.emit('ranch');
-      toast(`✅ 已批次套用印記「${MR.batchTargetMark || '無'}」共 ${r.updated01 || items.length} 匹`);
-    } catch (e) { toast('❌ 批次印記失敗：' + e.message); }
+    stageMarkChange(items, MR.batchTargetMark, { syncToActive: true }, APP); // V5.8 staged batchSetHorseMark
+    MR.batchKeys.clear();
+    toast(`★ 已暫存批次印記「${MR.batchTargetMark || '無'}」共 ${items.length} 匹（點下方確認更新）`, 2000);
   });
 
   batchBar.querySelector('#mrBatchDelBtn')?.addEventListener('click', async () => {
@@ -184,11 +182,8 @@ export function renderWishSubTab(ctx) {
       minDist: Number(h.minDist) || (estDist ? estDist.minDist : 0), maxDist: Number(h.maxDist) || (estDist ? estDist.maxDist : 0),
       temper: normalizeTemper(h.temper || srcH.temper || ''), runningStyle: normalizeRunningStyle(h.runningStyle || srcH.runningStyle || '')
     }, hexPatch);
-    try {
-      const r = await gasCall('upsertRanchHorse', { horse: updated, originalKey: { nameJp: h.nameJp, birthYear: h.birthYear } });
-      if (r.ranch) APP.ranch = r.ranch;
-      invalidateGraph(); APP.emit('ranch'); toast(`✅ 已買入 ${h.nameJp} → ${updated.ranchStatus}`);
-    } catch (e) { toast('❌ ' + e.message); }
+    stageRanchUpsert(updated, { nameJp: h.nameJp, birthYear: h.birthYear }, 'buy', APP);
+    toast(`✅ 已暫存買入 ${h.nameJp} → ${updated.ranchStatus}（點下方確認更新）`, 2000);
   }));
   box.querySelectorAll('.mr-del-01').forEach((b) => b.addEventListener('click', () => onDeleteRanch(Number(b.dataset.idx))));
   box.querySelectorAll('.mr-exp').forEach((b) => b.addEventListener('click', () => { MR.expKey = MR.expKey === b.dataset.k ? '' : b.dataset.k; onRerender(); }));

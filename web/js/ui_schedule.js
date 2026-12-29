@@ -23,6 +23,7 @@ import {
 import { MARK_RANK, getHorseMark, loadLocalMarks } from './engine_filter_sort.js';
 import { renderHorseCapabilityBlockHtml } from './ui_specs.js';
 import { isOwnHomebredHorse } from './engine_strategy.js';
+import { stageRegionChange } from './engine_stage.js';
 import { renderMarkBarHtml, applyHorseMarkChange } from './ui_filter_panel.js';
 import { openBrickScheduleModal, openActiveHorseModal } from './ui_schedule_modal.js';
 
@@ -357,18 +358,13 @@ export function renderSchedule() {
     toast(chk.checked ? `🔒 已鎖定 ${APP.activeHorses[i].nameJp} 排程（重排時絕不動）` : `🔓 已解鎖 ${APP.activeHorses[i].nameJp}`);
   }));
 
-  // P0-6 防蒸發：若本地排程尚未回寫，切換廄舍國別時僅更新雲端與本地 origin，絕不整包覆蓋 APP.activeHorses！
-  pane.querySelectorAll('.sc-reg-sel').forEach((sel) => sel.addEventListener('change', async () => {
+  // P0-6 防蒸發：若本地排程尚未回寫，切換廄舍國別時僅暫存更新本地 origin（絕不於 !SC.dirty && r.activeHorses 之外覆蓋未存排程）
+  pane.querySelectorAll('.sc-reg-sel').forEach((sel) => sel.addEventListener('change', () => {
     const h = APP.activeHorses[Number(sel.dataset.idx)];
+    if (!h) return;
     const reg = sel.value;
-    h.origin = reg;
-    try {
-      const r = await gasCall('updateRanchRegion', { nameJp: h.nameJp, birthYear: h.birthYear, region: reg });
-      if (r.ranch) APP.ranch = r.ranch;
-      if (!SC.dirty && r.activeHorses) APP.activeHorses = r.activeHorses;
-      invalidateGraph(); APP.emit('all');
-      toast(`🌍 ${h.nameJp} 廄舍已切換至 ${reg}${SC.dirty ? '（本地未存排程已完整保留）' : '（甘特圖跨洲移動已連動更新）'}`);
-    } catch (e) { toast('❌ ' + e.message); }
+    stageRegionChange([{ nameJp: h.nameJp, birthYear: h.birthYear, origin: h.origin }], reg, APP);
+    toast(`🌍 已暫存切換廄舍：${h.nameJp} → ${reg}（點下方確認更新）`, 1800);
   }));
 
   pane.querySelectorAll('.sc-ped').forEach((b) => b.addEventListener('click', () => { SC.expKey = SC.expKey === b.dataset.k ? '' : b.dataset.k; renderSchedule(); }));

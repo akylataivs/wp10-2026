@@ -23,6 +23,7 @@ import {
   getCoreSaturatedParentLines, isHorseInSaturatedLines, findOwnedDamSelfBreed
 } from './engine_filter_sort.js';
 import { renderHorseCapabilityBlockHtml } from './ui_specs.js';
+import { stageRanchUpsert, stageParamChange } from './engine_stage.js';
 import {
   createDefaultPs5Filter, resetPs5Filter, countActivePs5Filters, matchHorsePs5Filter,
   renderSort3BarHtml, bindSort3Bar, renderPs5PanelHtml, bindPs5Panel,
@@ -327,11 +328,8 @@ function renderEncycBody(pane) {
       uniqueTrait: h.uniqueTrait || '', coat: normalizeCoatName(h.coat, h),
       note: setMarkTagInNote(isBuyNow ? 'V5.5查馬百科買入' : 'V5.5查馬百科加入待買', getHorseMark(h, localMarks))
     }, hexPatch);
-    try {
-      const r = await gasCall('upsertRanchHorse', { horse: payload });
-      if (r.ranch) APP.ranch = r.ranch;
-      invalidateGraph(); APP.emit('ranch'); toast(`✅ ${isBuyNow ? '已買入' : '已加入待買'}：${h.nameJp}`);
-    } catch (err) { toast('❌ ' + err.message); }
+    stageRanchUpsert(payload, null, isBuyNow ? 'buy' : 'wish', APP);
+    toast(`${isBuyNow ? '✅ 已暫存買入' : '🛒 已暫存待買'}：${h.nameJp}（點下方確認更新）`, 2000);
   };
   box.querySelectorAll('.en-wish').forEach((b) => b.addEventListener('click', () => { const h = shown[Number(b.dataset.i)]; if (h) saveHorse(h, false); }));
   box.querySelectorAll('.en-buy').forEach((b) => b.addEventListener('click', () => { const h = shown[Number(b.dataset.i)]; if (h) saveHorse(h, true); }));
@@ -352,7 +350,10 @@ function renderEncycBody(pane) {
     } else {
       nextList = curRoots.filter((x) => { const m = String(x || '').trim().match(/^([^(（]+)[(（]?(\d{4})?[)）]?$/); return !isSameBanRoot(h, m ? m[1].trim() : String(x || '').trim(), (m && m[2]) ? parseInt(m[2], 10) : 0); });
     }
-    try { const r = await gasCall('saveBannedHorses', { bannedList: nextList }); if (r.scheduleParams) APP.scheduleParams = r.scheduleParams; invalidateGraph(); APP.emit('all'); toast(chk.checked ? `⛔ 已封殺 ${h.nameJp}` : `✅ 已解除 ${h.nameJp} 封殺`); } catch (err) { chk.checked = !chk.checked; toast('❌ ' + err.message); }
+    const valStr = nextList.filter(Boolean).join(',');
+    const st = stageParamChange('BANNED_HISTORICAL_HORSES', valStr, '封殺防線', '已封殺史實馬清單（逗號分隔）', 'ban', chk.checked ? `⛔ 封殺：${h.nameJp}` : `✅ 解封：${h.nameJp}`, {}, APP);
+    if (!st.ok) { chk.checked = !chk.checked; toast('⚠️ 08表未載入，無法暫存封殺'); }
+    else toast(chk.checked ? `⛔ 已暫存封殺 ${h.nameJp}（點下方確認更新）` : `✅ 已暫存解除 ${h.nameJp} 封殺`, 2000);
   }));
 }
 

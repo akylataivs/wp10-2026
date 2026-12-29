@@ -118,3 +118,180 @@ const revA = updated05 > 0 ? bumpRevisionToken_(ss,CONFIG.PROP_REV_ACTIVE,CONFIG
 return {ok: true,mark: spec.mark,role: spec.role,updated01: updated01,updated05: updated05,revRanch: revR,revActive: revA,digests: getHotDigests_(ss),ranch: readRanchSheet_(ss),activeHorses: updated05 > 0 ? readActiveHorsesSheet_(ss) : null};
 });
 }
+
+function apiCommitStagedChanges_(payload) {
+  const p = payload && typeof payload === 'object' ? payload : {};
+  const ranchUpserts = Array.isArray(p.ranchUpserts) ? p.ranchUpserts : [];
+  const notePatches = Array.isArray(p.notePatches) ? p.notePatches : [];
+  const regionMoves = Array.isArray(p.regionMoves) ? p.regionMoves : [];
+  const foal09Aces = Array.isArray(p.foal09Aces) ? p.foal09Aces : [];
+  const paramUpdates = Array.isArray(p.paramUpdates) ? p.paramUpdates : [];
+  if (!ranchUpserts.length && !notePatches.length && !regionMoves.length && !foal09Aces.length && !paramUpdates.length) {
+    return { ok: true, applied: { ranchUpserts: 0, notes01: 0, notes05: 0, regions01: 0, regions05: 0, foals09: 0, params08: 0 } };
+  }
+  return withDocLock_(function() {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const applied = { ranchUpserts: 0, notes01: 0, notes05: 0, regions01: 0, regions05: 0, foals09: 0, params08: 0 };
+    let touched01 = false, touched05 = false, touched08 = false, touched09 = false;
+
+    if (ranchUpserts.length) {
+      const sh01 = ss.getSheetByName(CONFIG.SHEET_RANCH) || ss.insertSheet(CONFIG.SHEET_RANCH);
+      ranchUpserts.forEach(function(item) {
+        const horse = item && item.horse ? item.horse : null;
+        if (!horse || !horse.nameJp) return;
+        const orig = item.originalKey || null;
+        const sName = (orig && orig.nameJp) ? orig.nameJp : horse.nameJp;
+        const sYear = (orig && orig.birthYear) ? orig.birthYear : horse.birthYear;
+        const rowIdx = findRowByNameYear_(sh01, sName, sYear);
+        const rowArr = ranchObjToRow_(horse);
+        if (rowIdx >= 2) sh01.getRange(rowIdx, 1, 1, rowArr.length).setValues([rowArr]);
+        else sh01.appendRow(rowArr);
+        applied.ranchUpserts++;
+        touched01 = true;
+      });
+    }
+
+    if (notePatches.length) {
+      const byExact = {}, byName = {};
+      notePatches.forEach(function(np) {
+        if (!np || !np.nameJp) return;
+        const nk = normKey_(np.nameJp), yr = Number(np.birthYear) || 0;
+        if (!nk) return;
+        if (yr > 0) byExact[nk + '_' + yr] = np;
+        else byName[nk] = np;
+      });
+      const applyOneNote_ = function(prev, np) {
+        let out = cleanMojibakeText_(prev);
+        if (np.hasAce) out = toggleAceTagInNoteGas_(out, Boolean(np.ace));
+        if (np.hasMark) out = setMarkTagInNoteGas_(out, np.mark);
+        if (np.hasRole) out = setRoleTagInNoteGas_(out, np.role);
+        return out;
+      };
+      const sh01 = ss.getSheetByName(CONFIG.SHEET_RANCH);
+      if (sh01 && sh01.getLastRow() >= 2) {
+        const nRows = sh01.getLastRow() - 1;
+        const ny = sh01.getRange(2, 1, nRows, 2).getValues();
+        const noteCol = sh01.getRange(2, 15, nRows, 1).getValues();
+        let ch01 = 0;
+        for (let i = 0; i < nRows; i++) {
+          const nk = normKey_(ny[i][0]), yr = Number(ny[i][1]) || 0;
+          const np = (nk && (byExact[nk + '_' + yr] || byName[nk])) || null;
+          if (!np) continue;
+          const prev = cleanMojibakeText_(noteCol[i][0]), next = applyOneNote_(prev, np);
+          if (next !== prev) { noteCol[i][0] = next; ch01++; }
+        }
+        if (ch01 > 0) { sh01.getRange(2, 15, nRows, 1).setValues(noteCol); applied.notes01 = ch01; touched01 = true; }
+      }
+      const sh05 = ss.getSheetByName(CONFIG.SHEET_ACTIVE);
+      if (sh05 && sh05.getLastRow() >= 2) {
+        const n5 = sh05.getLastRow() - 1;
+        const ny5 = sh05.getRange(2, 1, n5, 2).getValues();
+        const note5 = sh05.getRange(2, 32, n5, 1).getValues();
+        let ch05 = 0;
+        for (let j = 0; j < n5; j++) {
+          const nk5 = normKey_(ny5[j][0]), yr5 = Number(ny5[j][1]) || 0;
+          const np = (nk5 && (byExact[nk5 + '_' + yr5] || byName[nk5])) || null;
+          if (!np || np.syncToActive === false) continue;
+          const prev5 = cleanMojibakeText_(note5[j][0]), next5 = applyOneNote_(prev5, np);
+          if (next5 !== prev5) { note5[j][0] = next5; ch05++; }
+        }
+        if (ch05 > 0) { sh05.getRange(2, 32, n5, 1).setValues(note5); applied.notes05 = ch05; touched05 = true; }
+      }
+    }
+
+    if (regionMoves.length) {
+      const rExact = {}, rName = {};
+      regionMoves.forEach(function(rm) {
+        if (!rm || !rm.nameJp) return;
+        const nk = normKey_(rm.nameJp), yr = Number(rm.birthYear) || 0;
+        const reg = (rm.region === 'US' || rm.region === 'EU') ? rm.region : 'JP';
+        if (!nk) return;
+        if (yr > 0) rExact[nk + '_' + yr] = reg;
+        else rName[nk] = reg;
+      });
+      const sh01 = ss.getSheetByName(CONFIG.SHEET_RANCH);
+      if (sh01 && sh01.getLastRow() >= 2) {
+        const nRows = sh01.getLastRow() - 1;
+        const ny = sh01.getRange(2, 1, nRows, 2).getValues();
+        const regCol = sh01.getRange(2, 39, nRows, 1).getValues();
+        let mv01 = 0;
+        for (let i = 0; i < nRows; i++) {
+          const nk = normKey_(ny[i][0]), yr = Number(ny[i][1]) || 0;
+          const reg = (nk && (rExact[nk + '_' + yr] || rName[nk])) || '';
+          if (reg && String(regCol[i][0] || '') !== reg) { regCol[i][0] = reg; mv01++; }
+        }
+        if (mv01 > 0) { sh01.getRange(2, 39, nRows, 1).setValues(regCol); applied.regions01 = mv01; touched01 = true; }
+      }
+      const sh05 = ss.getSheetByName(CONFIG.SHEET_ACTIVE);
+      if (sh05 && sh05.getLastRow() >= 2) {
+        const n5 = sh05.getLastRow() - 1;
+        const ny5 = sh05.getRange(2, 1, n5, 2).getValues();
+        const reg5 = sh05.getRange(2, 6, n5, 1).getValues();
+        let mv05 = 0;
+        for (let j = 0; j < n5; j++) {
+          const nk5 = normKey_(ny5[j][0]), yr5 = Number(ny5[j][1]) || 0;
+          const reg = (nk5 && (rExact[nk5 + '_' + yr5] || rName[nk5])) || '';
+          if (reg && String(reg5[j][0] || '') !== reg) { reg5[j][0] = reg; mv05++; }
+        }
+        if (mv05 > 0) { sh05.getRange(2, 6, n5, 1).setValues(reg5); applied.regions05 = mv05; touched05 = true; }
+      }
+    }
+
+    if (foal09Aces.length) {
+      const sh09 = ss.getSheetByName(CONFIG.SHEET_FOALS);
+      if (sh09 && sh09.getLastRow() >= 2) {
+        const m = getFoalsColMap_(sh09);
+        const noteColIdx = m.cNote >= 0 ? (m.cNote + 1) : -1;
+        if (noteColIdx > 0) {
+          foal09Aces.forEach(function(item) {
+            const rIdx = Number(item && item.rowIndex) || 0;
+            if (rIdx >= 2 && rIdx <= sh09.getLastRow() && item.foal) {
+              sh09.getRange(rIdx, noteColIdx).setValue(cleanMojibakeText_(item.foal.note || ''));
+              applied.foals09++;
+              touched09 = true;
+            }
+          });
+        }
+      }
+    }
+
+    if (paramUpdates.length) {
+      const sh08 = ss.getSheetByName(CONFIG.SHEET_SCHED_PARAMS) || ss.insertSheet(CONFIG.SHEET_SCHED_PARAMS);
+      const lastR = sh08.getLastRow();
+      const keyMap = {};
+      if (lastR >= 2) {
+        const keys = sh08.getRange(2, 2, lastR - 1, 1).getValues();
+        for (let i = 0; i < keys.length; i++) {
+          const k = String(keys[i][0] || '').trim();
+          if (k) keyMap[k] = i + 2;
+        }
+      }
+      paramUpdates.forEach(function(pu) {
+        if (!pu || !pu.key) return;
+        const k = String(pu.key).trim();
+        const val = typeof pu.value === 'string' ? pu.value : JSON.stringify(pu.value);
+        if (keyMap[k]) sh08.getRange(keyMap[k], 3).setValue(val);
+        else {
+          sh08.appendRow([pu.category || '戰略憲法', k, val, pu.desc || '']);
+          keyMap[k] = sh08.getLastRow();
+        }
+        applied.params08++;
+        touched08 = true;
+      });
+    }
+
+    const revR = touched01 ? bumpRevisionToken_(ss, CONFIG.PROP_REV_RANCH, CONFIG.SHEET_RANCH) : null;
+    const revA = touched05 ? bumpRevisionToken_(ss, CONFIG.PROP_REV_ACTIVE, CONFIG.SHEET_ACTIVE) : null;
+    return {
+      ok: true,
+      applied: applied,
+      revRanch: revR,
+      revActive: revA,
+      digests: getHotDigests_(ss),
+      ranch: touched01 ? readRanchSheet_(ss) : null,
+      activeHorses: touched05 ? readActiveHorsesSheet_(ss) : null,
+      foals: touched09 ? readFoalsSheet_(ss) : null,
+      scheduleParams: touched08 ? readScheduleParamsSheet_(ss) : null
+    };
+  });
+}
