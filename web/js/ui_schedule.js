@@ -4,9 +4,10 @@
  * 1. 現役主卡疊合「05 現役 > 01 牧場 > 主庫回退」直出 PS5 八角雷達圖＋統一規格條與特性全文（不覆蓋 05 六角與排程）
  * 2. 展開按鈕統一「🧬 血統」（保留 pedTarget 確保 V53-06 血統樹完整不斷鏈）
  * 3. 保留 P0-6 未存排程防蒸發保護與雙向 SC.dirty 代理
+ * 4. V5.7.1：點擊「📋ローテ」改為直接彈窗顯示完整賽程文字＋自動複製/一鍵複製/全選/ESC 關閉
  */
 
-import { APP, gasCall, toast } from './api.js';
+import { APP, gasCall, toast, openModalWithHistory, closeTopModal } from './api.js';
 import { mergeHorseWithMaster } from './engine_params.js';
 import {
   escHtml, normKey, renderCoatBadgesHtml, buildGraphIndex,
@@ -34,6 +35,71 @@ const SC = {
 
 function getRanchRecord(h) {
   return (APP.ranch || []).find((r) => normKey(r.nameJp) === normKey(h.nameJp) && Number(r.birthYear) === Number(h.birthYear)) || null;
+}
+
+async function copyRotationText_(txt, taEl = null) {
+  if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+    try { await navigator.clipboard.writeText(txt); return true; } catch {}
+  }
+  if (taEl) {
+    taEl.focus();
+    taEl.select();
+    try { return Boolean(document.execCommand && document.execCommand('copy')); } catch {}
+  }
+  return false;
+}
+
+export function openRotationCopyModal(horse, races) {
+  if (!horse) return;
+  const body = document.getElementById('editModalBody');
+  const txt = buildPs5RotationCopyText(horse, races, APP);
+  if (!body) {
+    copyRotationText_(txt).then((ok) => toast(ok ? `📋 已複製 ${horse.nameJp} 的 PS5 ローテーション登錄表！` : '⚠️ 無法開啟彈窗且複製失敗'));
+    return;
+  }
+  const st = calcHorseScheduleStats(horse, races);
+  const lineCnt = txt.split('\n').length;
+  const rows = Math.max(8, Math.min(20, lineCnt + 1));
+  body.innerHTML = `
+    <div class="card-hd">
+      <div class="card-title">📋 PS5 ローテーション登錄表：${escHtml(horse.nameJp)} <span class="badge b-sp">${escHtml(String(horse.age))}歲${escHtml(horse.sex)}・${escHtml(horse.origin || 'JP')}・${st.count}戰・${st.totalPrizeYi}億</span></div>
+      <button class="btn sm" id="rotClose" title="關閉 (ESC)">✕</button>
+    </div>
+    ${st.count === 0 ? '<div class="muted" style="font-size:12px;margin-bottom:6px">尚未排定賽事，可先點「🧱 積木」或「🚀 零撞場自動入座」。</div>' : ''}
+    <div id="rotCopyStatus" class="muted" style="font-size:12px;margin-bottom:6px">已直接顯示完整賽程，正在嘗試同步複製至剪貼簿…</div>
+    <textarea id="rotCopyText" readonly rows="${rows}" style="font-family:Consolas,ui-monospace,monospace;font-size:12.5px;line-height:1.55;white-space:pre;overflow-x:auto;resize:vertical">${escHtml(txt)}</textarea>
+    <div class="ctl-row" style="margin:8px 0 0;justify-content:flex-end">
+      <button class="btn sm" id="rotSelectBtn">🔎 全選文字</button>
+      <button class="btn sm primary" id="rotCopyBtn">📋 一鍵複製全部</button>
+      <button class="btn sm" id="rotCloseBtn">關閉</button>
+    </div>`;
+  const ta = body.querySelector('#rotCopyText');
+  const statusEl = body.querySelector('#rotCopyStatus');
+  const onKey = (e) => {
+    if (e.key === 'Escape' && document.getElementById('editModal')?.classList.contains('open')) {
+      e.preventDefault();
+      closeTopModal(false);
+    }
+  };
+  document.addEventListener('keydown', onKey);
+  body.querySelector('#rotClose')?.addEventListener('click', () => closeTopModal(false));
+  body.querySelector('#rotCloseBtn')?.addEventListener('click', () => closeTopModal(false));
+  body.querySelector('#rotSelectBtn')?.addEventListener('click', () => {
+    if (ta) { ta.focus(); ta.select(); }
+    toast('🔎 已全選賽程文字');
+  });
+  body.querySelector('#rotCopyBtn')?.addEventListener('click', async () => {
+    const ok = await copyRotationText_(txt, ta);
+    if (statusEl) statusEl.textContent = ok ? '✅ 已複製全部賽程文字至剪貼簿！' : '⚠️ 瀏覽器阻擋自動複製，請長按或按 Ctrl+C 手動複製上方文字。';
+    toast(ok ? `📋 已複製 ${horse.nameJp} 的 PS5 ローテーション登錄表！` : '⚠️ 複製受限，請手動全選後 Ctrl+C');
+  });
+  openModalWithHistory('editModal', () => document.removeEventListener('keydown', onKey));
+  copyRotationText_(txt, null).then((ok) => {
+    if (!statusEl) return;
+    statusEl.textContent = ok
+      ? '✅ 已直接顯示並同步複製到剪貼簿，可直接對著電視照抄或 Ctrl+V 貼上。'
+      : 'ℹ️ 已直接顯示完整賽程；如需貼至他處，請點下方「📋 一鍵複製全部」。';
+  });
 }
 
 function renderGanttTableHtml(horse, idx, races) {
@@ -305,10 +371,9 @@ export function renderSchedule() {
   pane.querySelectorAll('.ped-toggle-g4').forEach((b) => b.addEventListener('click', () => { SC.gen4Map[b.dataset.tid] = !SC.gen4Map[b.dataset.tid]; renderSchedule(); }));
   pane.querySelectorAll('.sc-brick').forEach((b) => b.addEventListener('click', () => openBrickScheduleModal(Number(b.dataset.idx), renderSchedule)));
   pane.querySelectorAll('.sc-edit').forEach((b) => b.addEventListener('click', () => { const i = Number(b.dataset.idx); openActiveHorseModal(APP.activeHorses[i], i); }));
-  pane.querySelectorAll('.sc-copy').forEach((b) => b.addEventListener('click', async () => {
+  pane.querySelectorAll('.sc-copy').forEach((b) => b.addEventListener('click', () => {
     const h = APP.activeHorses[Number(b.dataset.idx)];
-    await navigator.clipboard.writeText(buildPs5RotationCopyText(h, races, APP)).catch(() => {});
-    toast(`📋 已複製 ${h.nameJp} 的 PS5 ローテーション登錄表！`);
+    openRotationCopyModal(h, races);
   }));
   pane.querySelectorAll('.sc-retire').forEach((b) => b.addEventListener('click', async () => {
     const h = APP.activeHorses[Number(b.dataset.idx)];

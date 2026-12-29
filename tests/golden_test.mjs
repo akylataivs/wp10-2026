@@ -652,6 +652,13 @@ runV552Tests(test, MOCK_CTX);
 runV560Tests(test);
 runV562aTests(test);
 runV562bTests(test);
+test('V571-01 排程頁 📋ローテ 點擊改為彈窗直接顯示賽程文字＋一鍵複製/全選/ESC', () => {
+  const sc = fs.readFileSync('web/js/ui_schedule.js', 'utf8');
+  assert.ok(sc.includes('openModalWithHistory') && sc.includes('closeTopModal') && sc.includes('openRotationCopyModal'));
+  assert.ok(sc.includes('rotCopyText') && sc.includes('rotCopyBtn') && sc.includes('rotSelectBtn') && sc.includes('openRotationCopyModal(h, races)'));
+  assert.ok(sc.includes('escHtml(txt)') && sc.includes("e.key === 'Escape'"));
+});
+
 runV570Tests(test);
 
 console.log(`\nALL ${passed} GOLDEN TESTS PASSED! (WP10 2026 V5.5.0)`);
