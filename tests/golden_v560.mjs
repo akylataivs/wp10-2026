@@ -116,7 +116,7 @@ export function runV560Tests(test, MOCK = BASE) {
  });
  test('V560-08 [79/S+ 滿改] 摺疊、破洞摘要、政策摺疊與 Copy-Clean CSS', () => {
   const cap=renderHorseCapabilityBlockHtml({ nameJp:'滿改母', spGrade:'79', shunpatsu:'S+', konjo:'S+', power:'S+', junan:'S+', seishin:'S+', kashikosa:'S+', kenko:'S+', editLocation:'繁殖牝馬Edit' });
-  assert.ok(cap.includes('[79/S+ 滿改]')&&!cap.includes('<svg'));
+  assert.ok(cap.includes('[79/S+ 滿改]')&&cap.includes('<svg'));
   const fH=renderHorseSpecsBarHtml(mkH('アキラマルティニ','牝','A','S,C,S+,S+,S+,A,S+',[7,6,6],{ note:'[角:王牌]' }));
   assert.ok(fH.includes('🟢必留')&&fH.includes('SP:A 洞:根C')&&renderRoleBadgeHtml({ note:'[角:王牌]' }).includes('👑王牌'));
   assert.equal(ES.shouldShowByFillyPolicy(mkH('アキラボア','牝','C','A,B+,S+,S+,S+,F+,S+',[7,6,6]),null,{ homebredFillyPolicy:'ELITE_ONLY' }).visible,false);

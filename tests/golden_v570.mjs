@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { buildGraphIndex } from '../web/js/engine_pedigree.js';
 import * as W from '../web/js/engine_washout.js';
+import { isOwnHomebredHorse } from '../web/js/engine_strategy.js';
+import { parseHexFromNote, renderHorseOctagonHtml, renderHorseCapabilityBlockHtml } from '../web/js/ui_specs.js';
 
 const MOJI_RE = /(?:\u00f0\u009f|\u00f0\u0178|\u00c3[\u0080-\u00bf]|\uFFFD)/;
 
@@ -144,6 +146,46 @@ export function runV570Tests(test, ctxIn = MOCK_V57) {
     assert.equal(sol.lockedAssignments.length, 1);
     assert.equal(sol.solvedAssignments.length, 1);
     assert.equal(sol.solvedAssignments[0].sireName, 'アキラエルベス', 'Diesel quota (1) consumed by lock, so free mare must go to Elves');
+  });
+
+  test('V572-01 parseHexFromNote 解析備註八角且不誤讀瞬5/持3/消8', () => {
+    const p1 = parseHexFromNote('天然牧場 ・ 空胎 ・ 気性大人 ・ 因子(スピ) ・ SP A/根C/パA/健S+/賢S+/精C/柔S/瞬S+');
+    assert.deepEqual(p1, { sp:'A', konjo:'C', power:'A', kenko:'S+', kashikosa:'S+', seishin:'C', junan:'S', shunpatsu:'S+' });
+    const p2 = parseHexFromNote('瞬5/持3/消8 (計16) 成長:早熟');
+    assert.equal(p2.shunpatsu, '');
+    assert.equal(p2.sp, '');
+  });
+
+  test('V572-02 全馬種皆顯示8角圖（滿改79/S+、僅備註能力馬、空殼09幼駒）且保V543相容', () => {
+    assert.equal(renderHorseOctagonHtml({ nameJp:'09空殼幼駒' }), '');
+    const bEmpty = renderHorseCapabilityBlockHtml({ nameJp:'09空殼幼駒', sex:'牡' });
+    assert.ok(bEmpty.includes('<svg class="oct-svg"') && bEmpty.includes('未登錄'));
+    const bNote = renderHorseCapabilityBlockHtml({ nameJp:'アキラアカデミー', note:'天然牧場・SP A/根C/パA/健S+/賢S+/精C/柔S/瞬S+' });
+    assert.ok(bNote.includes('<svg class="oct-svg"') && bNote.includes('class="oct-data"') && bNote.includes('SP:A'));
+    const bMax = renderHorseCapabilityBlockHtml({ nameJp:'セクレタリアト', spGrade:'79', editLocation:'競走馬Edit' });
+    assert.ok(bMax.includes('<svg class="oct-svg"') && bMax.includes('[79/S+ 滿改]'));
+  });
+
+  test('V572-03 isOwnHomebredHorse 嚴格只保留1代以後自家生產馬（排除0代始祖與史實馬）', () => {
+    const mHist = { id:'1001', nameJp:'セクレタリアト', birthYear:1970, sources:['海外競技'] };
+    const ctx = { scheduleParams: [{ key:'ANCESTOR_FOUNDER_NAME', value:'トキノミノル' }, { key:'RANCH_PREFIX_MAIN', value:'アキラ' }] };
+    assert.equal(isOwnHomebredHorse({ nameJp:'トキノミノル', birthYear:1948, editLocation:'史實無改' }, null, ctx, null), false);
+    assert.equal(isOwnHomebredHorse({ nameJp:'セクレタリアト', birthYear:1970, editLocation:'競走馬Edit' }, null, ctx, mHist), false);
+    assert.equal(isOwnHomebredHorse({ nameJp:'ハクタイユー', birthYear:1979 }, null, ctx, { id:'2002', nameJp:'ハクタイユー', sources:['日本競技'] }), false);
+    assert.equal(isOwnHomebredHorse({ nameJp:'アキラウィンダム', birthYear:1970, editLocation:'自家架空' }, null, ctx, null), true);
+    assert.equal(isOwnHomebredHorse({ nameJp:'アキラアカデミー', birthYear:1971, note:'天然牧場・空胎' }, null, ctx, null), true);
+    assert.equal(isOwnHomebredHorse({ foalName:'自家09幼駒', birthYear:1972 }, null, ctx, null), true);
+  });
+
+  test('V572-04 牧場/排程/選配「只看自家馬(1代+)」與09幼駒8角圖UI掛載契約', () => {
+    const mr = fs.readFileSync('web/js/ui_my_ranch.js', 'utf8');
+    const sub = fs.readFileSync('web/js/ui_my_ranch_sub.js', 'utf8');
+    const sc = fs.readFileSync('web/js/ui_schedule.js', 'utf8');
+    const ur = fs.readFileSync('web/js/ui_ranch.js', 'utf8');
+    assert.ok(mr.includes('mrOriginFilter') && mr.includes('isOwnHomebredHorse') && mr.includes('HOMEBRED'));
+    assert.ok(!sub.includes('hasAnyHexValue(fObj) ? renderHorseCapabilityBlockHtml(fObj)') && sub.includes('renderHorseCapabilityBlockHtml(fObj)'));
+    assert.ok(sc.includes('scHomeOnly') && sc.includes('isOwnHomebredHorse') && sc.includes('openRotationCopyModal'));
+    assert.ok(ur.includes('brOnlyHome') && ur.includes('isOwnHomebredHorse'));
   });
 
   test('V570-08 UI 掛載契約：入口掛於綠燈檔 ui_ai_drawer.js、獨立 ui_washout_modal.js', () => {

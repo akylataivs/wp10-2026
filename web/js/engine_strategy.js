@@ -98,6 +98,24 @@ export function normalizeMarkAndRoleArg(arg) {
  if (raw.startsWith('ROLE:')) { const rs = raw.slice(5).trim(); return { hasMark:false, mark:'', hasRole:true, role:ROLE_LIST.includes(rs)?rs:'' }; }
  return { hasMark:true, mark:MARK_SET.has(raw)?raw:'', hasRole:false, role:'' };
 }
+export function isOwnHomebredHorse(h, m01 = null, ctx = APP, mHit = null) {
+ if (!h) return false;
+ const src = m01 || h;
+ const nm = normKey(src.nameJp || h.nameJp || h.foalName || '');
+ const founder = normKey(getSchedParam('ANCESTOR_FOUNDER_NAME', 'トキノミノル', ctx));
+ if (founder && nm === founder) return false;
+ const el = String(src.editLocation || h.editLocation || '').trim();
+ if (el === '自家架空') return true;
+ if (el === '競走馬Edit' || el === '繁殖牝馬Edit' || el === '史實無改') return false;
+ if (isHorseHistorical(src, mHit)) return false;
+ const pfx = String(getSchedParam('RANCH_PREFIX_MAIN', 'アキラ', ctx) || 'アキラ').trim();
+ const raw = String(src.nameJp || h.nameJp || h.foalName || '').trim();
+ if (pfx && raw.startsWith(pfx)) return true;
+ const note = `${src.note || ''} ${h.note || ''}`;
+ if (/自家架空|自家生産|自家生產|自家産|自家產|天然牧場/.test(note)) return true;
+ if (h.foalName && !mHit) return true;
+ return !mHit;
+}
 export function isHorseHistorical(h, mHit = null) {
  if (!h) return false;
  if (typeof h.isHistorical==='boolean') return h.isHistorical;

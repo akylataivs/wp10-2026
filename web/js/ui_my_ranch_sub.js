@@ -220,7 +220,7 @@ export function renderFoals09SubTab(ctx) {
         </div>
         <div style="display:flex;gap:4px;align-items:center">${renderMarkBarHtml(fObj, localMarks, fi)}<span class="badge ${String(f.status).includes('定案') ? 'b-ok' : String(f.status).includes('捨棄') ? 'b-danger' : 'b-warn'}">${escHtml(f.status || '觀察')}</span></div>
       </div>
-      ${hasAnyHexValue(fObj) ? renderHorseCapabilityBlockHtml(fObj) : ''}
+      ${renderHorseCapabilityBlockHtml(fObj)}
       <div class="muted" style="font-size:11.5px;margin-top:4px">評價：${escHtml(f.valuationText || '-')}｜印數：${escHtml(f.marksText || '-')} ${f.note ? '｜' + escHtml(f.note) : ''}</div>
       <div class="hc-actions">
         <button class="btn sm ${ace ? 'gold' : ''} mr-ace-09" data-fi="${fi}">${ace ? '👑 取消主力' : '👑 設為主力'}</button>

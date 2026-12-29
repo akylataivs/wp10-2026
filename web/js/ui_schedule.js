@@ -22,11 +22,12 @@ import {
 } from './engine_schedule.js';
 import { MARK_RANK, getHorseMark, loadLocalMarks } from './engine_filter_sort.js';
 import { renderHorseCapabilityBlockHtml } from './ui_specs.js';
+import { isOwnHomebredHorse } from './engine_strategy.js';
 import { renderMarkBarHtml, applyHorseMarkChange } from './ui_filter_panel.js';
 import { openBrickScheduleModal, openActiveHorseModal } from './ui_schedule_modal.js';
 
 const SC = {
-  filterAge: 'ALL', filterYear: 'ALL', sortBy: 'sheet', showRetired: false, useTendency: true, g1Only: true,
+  filterAge: 'ALL', filterYear: 'ALL', sortBy: 'sheet', showRetired: false, homebredOnly: false, useTendency: true, g1Only: true,
   show07Gallery: false, showTrophyWall: false, tplAgeFilter: 'ALL',
   get dirty() { return Boolean(APP.scheduleDirty); },
   set dirty(v) { APP.scheduleDirty = Boolean(v); },
@@ -135,6 +136,7 @@ export function renderSchedule() {
   const list = (APP.activeHorses || []).map((h, i) => ({ h, idx: i })).filter(({ h }) => {
     if (!SC.showRetired && String(h.role || '').includes('已退役')) return false;
     if (SC.filterYear !== 'ALL' && Number(h.birthYear || 0) !== Number(SC.filterYear)) return false;
+    if (SC.homebredOnly) { const m01 = getRanchRecord(h); if (!isOwnHomebredHorse(h, m01, APP, g.lookupMasterExact(m01 || h))) return false; }
     if (SC.filterAge === '4+') return Number(h.age) >= 4;
     if (SC.filterAge !== 'ALL') return Number(h.age) === Number(SC.filterAge);
     return true;
@@ -205,6 +207,7 @@ export function renderSchedule() {
         <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center"><input type="checkbox" id="scTend" ${SC.useTendency ? 'checked' : ''} style="width:auto">賽道傾向加權</label>
         <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center"><input type="checkbox" id="scG1Only" ${SC.g1Only ? 'checked' : ''} style="width:auto">只排G1/Jpn1</label>
         <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center"><input type="checkbox" id="scShowRet" ${SC.showRetired ? 'checked' : ''} style="width:auto">含已退役</label>
+        <label style="font-size:11.5px;display:inline-flex;gap:3px;align-items:center;color:var(--green)"><input type="checkbox" id="scHomeOnly" ${SC.homebredOnly ? 'checked' : ''} style="width:auto">🏠只看自家馬(1代+)</label>
         <button class="btn sm ${SC.showTrophyWall ? 'gold' : ''}" id="scToggleTrophy">🏆 ${SC.showTrophyWall ? '收合' : '展開'} +4三冠獎盃牆 (${done3cCnt}/${trophyWall.length})</button>
         <button class="btn sm" id="scToggle07">📚 ${SC.show07Gallery ? '收合' : '展開'} 07範本 (${APP.ps5Templates.length})</button>
       </div>
@@ -315,6 +318,7 @@ export function renderSchedule() {
   pane.querySelector('#scTend')?.addEventListener('change', (e) => { SC.useTendency = e.target.checked; });
   pane.querySelector('#scG1Only')?.addEventListener('change', (e) => { SC.g1Only = e.target.checked; });
   pane.querySelector('#scShowRet')?.addEventListener('change', (e) => { SC.showRetired = e.target.checked; renderSchedule(); });
+  pane.querySelector('#scHomeOnly')?.addEventListener('change', (e) => { SC.homebredOnly = e.target.checked; renderSchedule(); });
   pane.querySelector('#scToggle07')?.addEventListener('click', () => { SC.show07Gallery = !SC.show07Gallery; renderSchedule(); });
   pane.querySelector('#scToggleTrophy')?.addEventListener('click', () => { SC.showTrophyWall = !SC.showTrophyWall; renderSchedule(); });
   pane.querySelector('#scAddActive')?.addEventListener('click', () => openActiveHorseModal(null, -1));

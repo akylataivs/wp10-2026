@@ -16,13 +16,14 @@ calcRelativeAge,formatAgeBadgeText,calcBroodmareRetireCountdown,calcHorseRareMet
 buildMasterOffspringIndex,findFutureHistoricalOffspring,classifyPurchaseWindow,getHorseMark
 } from './engine_filter_sort.js';
 import {renderHorseCapabilityBlockHtml} from './ui_specs.js';
+import {isOwnHomebredHorse} from './engine_strategy.js';
 import {ROLE_LIST,ROLE_LABELS,loadStrategyProfile,renderStrategyBarHtml,bindStrategyBar,renderRoleSelectHtml,applyHorseRoleChange,applyBatchRoleChange,evaluateMyRanchFillyView,renderFoldedFilliesHtml} from './ui_strategy_bar.js';
 import {renderSort3BarHtml,bindSort3Bar,renderMarkBarHtml,applyHorseMarkChange} from './ui_filter_panel.js';
 import {renderWishSubTab,renderFoals09SubTab} from './ui_my_ranch_sub.js';
 import {openRanchModal,openNamingModal,openFoalModal} from './ui_ranch_modal.js';
 import {openBrickScheduleModal,openActiveHorseModal} from './ui_schedule_modal.js';
 const MR = {
-cat: 'stallions',region: 'ALL',birthYear: 'ALL',coat: 'ALL',markFilter: 'ALL',
+cat: 'stallions',region: 'ALL',birthYear: 'ALL',coat: 'ALL',markFilter: 'ALL',originFilter: 'ALL',
 sexM: true,sexF: true,sort: 'multi',
 sortLevels: loadSavedSortSpec('myranch',[{key: 'mark',dir: 'desc'},{key: 'age',dir: 'asc'},{key: 'gojuon',dir: 'asc'}]),
 q: '',expKey: '',gen4Map: {},revMatchKey: '',
@@ -46,6 +47,7 @@ pane.innerHTML = `
 <select id="mrYearFilter" class="w-auto"><option value="ALL">全生年</option></select>
 <select id="mrMarkFilter" class="w-auto"><option value="ALL">全印記</option>${['★','◎','◯','▲','△'].map((m) => `<option value="${m}">印:${m}</option>`).join('')}</select>
 <select id="mrCoatFilter" class="w-auto"></select>
+<select id="mrOriginFilter" class="w-auto" title="篩選1代以後自家生產馬或史實馬"><option value="ALL">全來源</option><option value="HOMEBRED">🏠只看自家馬(1代+)</option><option value="HISTORICAL">📜僅史實馬</option></select>
 <button class="btn sm primary" id="mrAddBtn">➕ 新增馬匹</button>
 </div>
 <div id="mrSortBar"></div>
@@ -63,6 +65,7 @@ pane.querySelector('#mrRegFilter').addEventListener('change',(e) => {MR.region =
 pane.querySelector('#mrYearFilter').addEventListener('change',(e) => {MR.birthYear = e.target.value;renderMyRanchList();});
 pane.querySelector('#mrMarkFilter').addEventListener('change',(e) => {MR.markFilter = e.target.value;renderMyRanchList();});
 pane.querySelector('#mrCoatFilter').addEventListener('change',(e) => {MR.coat = e.target.value;renderMyRanchList();});
+pane.querySelector('#mrOriginFilter').addEventListener('change',(e) => {MR.originFilter = e.target.value;renderMyRanchList();});
 pane.querySelector('#mrAddBtn').addEventListener('click',() => {
 if (MR.cat === 'active') openActiveHorseModal(null,-1);
 else if (MR.cat === 'foals09') openFoalModal(null);
@@ -116,12 +119,18 @@ ySel.innerHTML = `<option value="ALL">全生年</option>${yrOpts.map((y) => `<op
 ySel.value = String(MR.birthYear);
 const cSel = pane.querySelector('#mrCoatFilter');
 cSel.innerHTML = `<option value="ALL">全毛色</option><option value="ANY_RARE">✨4大稀有</option><option value="DARK_SHIPPU">🌪️真疾風黑毛組</option>${rareCat.map((c) => `<option value="${c.key}">${c.label}</option>`).join('')}<optgroup label="指定10色">${ALL_10_COATS.map((c) => `<option value="EXACT:${c}">${c}</option>`).join('')}</optgroup>`;
-cSel.value = MR.coat;pane.querySelector('#mrRegFilter').value = MR.region;pane.querySelector('#mrMarkFilter').value = MR.markFilter;
+cSel.value = MR.coat;pane.querySelector('#mrRegFilter').value = MR.region;pane.querySelector('#mrMarkFilter').value = MR.markFilter;pane.querySelector('#mrOriginFilter').value = MR.originFilter;
 const sortBox = pane.querySelector('#mrSortBar');
 sortBox.innerHTML = renderSort3BarHtml('myranch',MR.sortLevels,false);
 bindSort3Bar(sortBox,'myranch',MR.sortLevels,() => renderMyRanchList());
 const batchBar = pane.querySelector('#mrBatchBar'),box = pane.querySelector('#mrListBox'),q = MR.q.trim();
-const filterItem = (h,regField = 'region') => {
+const matchOrigin = (h,m01 = null) => {
+if (MR.originFilter === 'ALL') return true;
+const own = isOwnHomebredHorse(h,m01,APP,g.lookupMasterExact(m01 || h));
+return MR.originFilter === 'HOMEBRED' ? own : !own;
+};
+const filterItem = (h,regField = 'region',m01 = null) => {
+if (!matchOrigin(h,m01)) return false;
 if (showSexChk) {if (!MR.sexM && h.sex === '牡') return false;if (!MR.sexF && h.sex === '牝') return false;}
 if (MR.region !== 'ALL' && (h[regField] || 'JP') !== MR.region) return false;
 if (MR.birthYear !== 'ALL' && Number(h.birthYear || 0) !== Number(MR.birthYear)) return false;
@@ -174,7 +183,7 @@ bindCommonRegionSelect(box);
 return;
 }
 if (MR.cat === 'foals09') {
-const f09 = sortItems(foals09.filter((f) => (!showSexChk || ((MR.sexM || f.sex !== '牡') && (MR.sexF || f.sex !== '牝'))) && (MR.birthYear === 'ALL' || Number(f.birthYear || 0) === Number(MR.birthYear)) && (MR.markFilter === 'ALL' || getHorseMark(f,localMarks) === MR.markFilter) && matchSearch(f,q)));
+const f09 = sortItems(foals09.filter((f) => matchOrigin(f) && (!showSexChk || ((MR.sexM || f.sex !== '牡') && (MR.sexF || f.sex !== '牝'))) && (MR.birthYear === 'ALL' || Number(f.birthYear || 0) === Number(MR.birthYear)) && (MR.markFilter === 'ALL' || getHorseMark(f,localMarks) === MR.markFilter) && matchSearch(f,q)));
 const onToggleAce09 = async (f) => {
 if (!f) return;
 const nextAce = !isAceHorse(f),upd = Object.assign({},f,{note: toggleAceTagInNote(f.note,nextAce)});
@@ -188,7 +197,7 @@ if (MR.cat === 'active') {
 batchBar.innerHTML = '';
 const list = sortItems(actives.filter(({h}) => {
 const m01 = ranch.find((r) => normKey(r.nameJp) === normKey(h.nameJp) && Number(r.birthYear) === Number(h.birthYear));
-return filterItem(Object.assign({coat: m01 ? m01.coat : '',damRaw: m01 ? m01.damRaw : ''},h),'origin');
+return filterItem(Object.assign({coat: m01 ? m01.coat : '',damRaw: m01 ? m01.damRaw : ''},h),'origin',m01);
 }));
 box.innerHTML = `<div class="horse-card-list">${list.map(({h,idx}) => {
 const m01 = ranch.find((r) => normKey(r.nameJp) === normKey(h.nameJp) && Number(r.birthYear) === Number(h.birthYear));

@@ -62,27 +62,56 @@ function octValueColor(valStr, isSp) {
   return '#64748b';
 }
 
+const NOTE_GRADE_TOKEN = '(S\\+|S|A\\+|A|B\\+|B|C\\+|C|D\\+|D|E\\+|E|F\\+|F|G\\+|G)';
+const NOTE_SEP_L = '(?:^|[\\s/・,，、(|（])';
+const NOTE_SEP_R = '(?=$|[\\s/・,，、)|）])';
+const NOTE_SP_RE = new RegExp(`${NOTE_SEP_L}(?:SP|スピード)\\s*[:：=]?\\s*(S\\+|S|A\\+|A|B\\+|B|C\\+|C|D\\+|D|E\\+|E|F\\+|F|G\\+|G|[4-7][0-9])${NOTE_SEP_R}`, 'i');
+const NOTE_HEX_PATTERNS = [
+  ['konjo', new RegExp(`${NOTE_SEP_L}(?:勝負根性|根性|根)\\s*[:：=]?\\s*${NOTE_GRADE_TOKEN}${NOTE_SEP_R}`, 'i')],
+  ['power', new RegExp(`${NOTE_SEP_L}(?:パワー|パワ|パ)\\s*[:：=]?\\s*${NOTE_GRADE_TOKEN}${NOTE_SEP_R}`, 'i')],
+  ['kenko', new RegExp(`${NOTE_SEP_L}(?:健康|健)\\s*[:：=]?\\s*${NOTE_GRADE_TOKEN}${NOTE_SEP_R}`, 'i')],
+  ['kashikosa', new RegExp(`${NOTE_SEP_L}(?:賢さ|賢)\\s*[:：=]?\\s*${NOTE_GRADE_TOKEN}${NOTE_SEP_R}`, 'i')],
+  ['seishin', new RegExp(`${NOTE_SEP_L}(?:精神力|精神|精)\\s*[:：=]?\\s*${NOTE_GRADE_TOKEN}${NOTE_SEP_R}`, 'i')],
+  ['junan', new RegExp(`${NOTE_SEP_L}(?:柔軟性|柔軟|柔)\\s*[:：=]?\\s*${NOTE_GRADE_TOKEN}${NOTE_SEP_R}`, 'i')],
+  ['shunpatsu', new RegExp(`${NOTE_SEP_L}(?:瞬発力|瞬発|瞬)\\s*[:：=]?\\s*${NOTE_GRADE_TOKEN}${NOTE_SEP_R}`, 'i')]
+];
+
+export function parseHexFromNote(note) {
+  const s = String(note || '');
+  const out = { sp: '', konjo: '', power: '', kenko: '', kashikosa: '', seishin: '', junan: '', shunpatsu: '' };
+  if (!s) return out;
+  const spM = s.match(NOTE_SP_RE);
+  if (spM) out.sp = spM[1].toUpperCase();
+  for (const [k, re] of NOTE_HEX_PATTERNS) {
+    const m = s.match(re);
+    if (m) out[k] = cleanHexGrade(m[1].toUpperCase());
+  }
+  return out;
+}
+
 function getEffectiveHexValues(effH) {
   const h = effH || {};
   const s7 = parseMasterS7(h.s7);
-  const spDisp = cleanPlaceholder(h.spGrade || h.speedGrade || (h.speed ? String(h.speed) : ''));
+  const nh = parseHexFromNote(h.note);
+  const spDisp = cleanPlaceholder(h.spGrade || h.speedGrade || (h.speed ? String(h.speed) : '')) || nh.sp;
   return {
     sp: spDisp,
-    konjo: cleanHexGrade(h.konjo) || s7.konjo || '',
-    power: cleanHexGrade(h.power) || s7.power || '',
-    kenko: cleanHexGrade(h.kenko) || s7.kenko || '',
-    kashikosa: cleanHexGrade(h.kashikosa) || s7.kashikosa || '',
-    seishin: cleanHexGrade(h.seishin) || s7.seishin || '',
-    junan: cleanHexGrade(h.junan) || s7.junan || '',
-    shunpatsu: cleanHexGrade(h.shunpatsu) || s7.shunpatsu || ''
+    konjo: cleanHexGrade(h.konjo) || s7.konjo || nh.konjo || '',
+    power: cleanHexGrade(h.power) || s7.power || nh.power || '',
+    kenko: cleanHexGrade(h.kenko) || s7.kenko || nh.kenko || '',
+    kashikosa: cleanHexGrade(h.kashikosa) || s7.kashikosa || nh.kashikosa || '',
+    seishin: cleanHexGrade(h.seishin) || s7.seishin || nh.seishin || '',
+    junan: cleanHexGrade(h.junan) || s7.junan || nh.junan || '',
+    shunpatsu: cleanHexGrade(h.shunpatsu) || s7.shunpatsu || nh.shunpatsu || ''
   };
 }
 
-export function renderHorseOctagonHtml(effH) {
+export function renderHorseOctagonHtml(effH, opts = {}) {
   if (!effH) return '';
   const vals = getEffectiveHexValues(effH);
   const tiers = OCTAGON_AXES.map((ax) => (ax.key === 'sp' ? spToOctTier(vals.sp) : gradeToOctTier(vals[ax.key])));
-  if (!tiers.some((t) => t > 0)) return '';
+  const hasData = tiers.some((t) => t > 0);
+  if (!hasData && !opts.allowEmpty) return '';
 
   const W = 160, H = 138, cx = 80, cy = 69, R = 37;
   const pt = (deg, r) => {
@@ -103,8 +132,10 @@ export function renderHorseOctagonHtml(effH) {
   }).join('');
 
   const dataPtsArr = OCTAGON_AXES.map((ax, i) => pt(ax.deg, R * (tiers[i] / 16)));
-  const dataPoly = `<polygon class="oct-data" points="${dataPtsArr.map(fmtPt).join(' ')}" fill="rgba(52,211,153,0.34)" stroke="#4ade80" stroke-width="1.6" stroke-linejoin="round"/>`;
-  const dots = dataPtsArr.map((p, i) => tiers[i] > 0 ? `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2" fill="#4ade80"/>` : '').join('');
+  const dataPoly = hasData
+    ? `<polygon class="oct-data" points="${dataPtsArr.map(fmtPt).join(' ')}" fill="rgba(52,211,153,0.34)" stroke="#4ade80" stroke-width="1.6" stroke-linejoin="round"/>`
+    : `<text x="${cx}" y="${cy + 3}" text-anchor="middle" font-size="9" fill="#64748b">未登錄</text>`;
+  const dots = hasData ? dataPtsArr.map((p, i) => tiers[i] > 0 ? `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2" fill="#4ade80"/>` : '').join('') : '';
 
   const labels = OCTAGON_AXES.map((ax) => {
     const rawV = vals[ax.key] || '-';
@@ -159,7 +190,7 @@ export function renderHorseSpecsBarHtml(effH, opts = {}) {
     pills.push(renderFictionalEvalBadgeHtml(h, opts));
   }
   if (opts.strippedShippuHit) pills.push(renderStrippedShippuHtml(opts.strippedShippuHit));
-  const spRaw = cleanPlaceholder(h.spGrade || h.speedGrade || (h.speed ? String(h.speed) : ''));
+  const spRaw = cleanPlaceholder(h.spGrade || h.speedGrade || (h.speed ? String(h.speed) : '')) || parseHexFromNote(h.note).sp;
   if (spRaw) {
     const spNum = Number(spRaw);
     const spCls = (spRaw === '79' || spRaw.toUpperCase() === 'S+' || spRaw.toUpperCase() === 'S' || (isFinite(spNum) && spNum >= 75))
@@ -225,12 +256,17 @@ export function renderHorseSpecsBarHtml(effH, opts = {}) {
 
 export function renderHorseCapabilityBlockHtml(effH, opts = {}) {
   if (!effH) return '';
+  const isMax79 = isHistoricalMaxCapsule(effH, opts.masterHit || null);
   const specHtml = renderHorseSpecsBarHtml(effH, opts);
-  if (opts.collapseMax79 !== false && isHistoricalMaxCapsule(effH, opts.masterHit || null)) {
+  if (opts.collapseMax79 === true && isMax79) {
     return `<div class="hc-cap-block hc-cap-collapsed"><span class="badge b-max79-cap">[79/S+ 滿改]</span><div class="hc-spec-col">${specHtml}</div></div>`;
   }
-  const octHtml = renderHorseOctagonHtml(effH);
+  const octTarget = isMax79
+    ? Object.assign({}, effH, { spGrade: '79', shunpatsu: 'S+', konjo: 'S+', power: 'S+', junan: 'S+', seishin: 'S+', kashikosa: 'S+', kenko: 'S+' })
+    : effH;
+  const octHtml = renderHorseOctagonHtml(octTarget, { allowEmpty: opts.allowEmpty !== false });
+  const maxBadge = isMax79 ? '<div style="margin-bottom:4px"><span class="badge b-max79-cap">[79/S+ 滿改]</span></div>' : '';
   if (!octHtml && !specHtml) return '';
-  if (!octHtml) return `<div class="hc-cap-block hc-cap-textonly"><div class="hc-spec-col">${specHtml}</div></div>`;
-  return `<div class="hc-cap-block"><div class="hc-oct-wrap">${octHtml}</div><div class="hc-spec-col">${specHtml}</div></div>`;
+  if (!octHtml) return `<div class="hc-cap-block hc-cap-textonly"><div class="hc-spec-col">${maxBadge}${specHtml}</div></div>`;
+  return `<div class="hc-cap-block"><div class="hc-oct-wrap">${octHtml}</div><div class="hc-spec-col">${maxBadge}${specHtml}</div></div>`;
 }
