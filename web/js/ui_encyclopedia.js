@@ -19,7 +19,8 @@ import { formatParentName } from './engine_pedigree.js';
 import {
   loadSavedSortSpec, createMultiComparator, extractSortFieldValue, loadLocalMarks,
   calcHorseRareMetrics, calcRigidGeneScore, classifyPurchaseWindow, formatAgeBadgeText,
-  buildMasterOffspringIndex, getHorseMark, setMarkTagInNote, isFutureStallionCandidate
+  buildMasterOffspringIndex, getHorseMark, setMarkTagInNote, isFutureStallionCandidate,
+  getCoreSaturatedParentLines, isHorseInSaturatedLines, findOwnedDamSelfBreed
 } from './engine_filter_sort.js';
 import { renderHorseCapabilityBlockHtml } from './ui_specs.js';
 import {
@@ -109,7 +110,7 @@ function renderEncycBody(pane) {
   const playableMaster = (APP.master || []).filter((h) => { const s = classifyMasterSource(h); return !s.isExternalAncestor && !s.isRetireStub; });
   const outSet = new Set(getOutcrossSiresList(APP).map((o) => normKey(o.name)));
   const bossSet = buildBossRadarNameSet(APP.meta), graph = buildGraphIndex(APP), offIdx = getOffIdx(), localMarks = loadLocalMarks();
-  const banRoots = getBannedRootList(APP), banDesc = buildBannedDescendantSet(APP);
+  const banRoots = getBannedRootList(APP), banDesc = buildBannedDescendantSet(APP), satLines = getCoreSaturatedParentLines(APP, graph);
   const isSameBanRoot = (h, rName, rYear) => {
     const hBy = Number(h.birthYear || 0);
     if (rYear && hBy && Math.abs(hBy - rYear) > 1) return false;
@@ -134,13 +135,14 @@ function renderEncycBody(pane) {
   pane.querySelector('#enSourceChips').innerHTML = `
     <span class="filter-lbl">🎂年齡(${gy}年)：</span>
     ${[['-1', `✏️-1歲(${gy + 1}可Edit)`], ['0', `🎯0歲(${gy}今年)`], ['-2', `⏳-2歲(${gy + 2}+)`], ['1', `1歲(${gy - 1})`], ['2+', '2歲+']].map(([k, l]) => `<button class="chip ${E.ps5.ageChips.has(k) ? 'active' : ''}" data-eage="${k}">${l}</button>`).join('')}
-    <button class="chip ${isAllYears ? 'active' : ''}" data-eage="ALL_YRS">全年代</button>
+    <button class="chip ${E.yMin === gy + 3 && E.yMax === gy + 10 && E.ps5.ageChips.size === 0 ? 'active' : ''}" data-eage="NEXT_WIN">🔭接班窗(${gy + 3}~${gy + 10})</button><button class="chip ${isAllYears ? 'active' : ''}" data-eage="ALL_YRS">全年代</button>
     <span class="filter-lbl" style="margin-left:4px">來源：</span>
     ${[['BROOD', '🔒純繁殖(退隔年買)'], ['JP_RACE', '🏇日競'], ['OVERSEAS_RACE', '🌍海競'], ['SH', '⚡SH']].map(([k, l]) => `<button class="chip sm ${E.ps5.sources.has(k) ? 'active' : ''}" data-esrc="${k}">${l}</button>`).join('')}
   `;
   pane.querySelectorAll('[data-eage]').forEach((b) => b.addEventListener('click', () => {
     const k = b.dataset.eage; E.exactYear = 'ALL'; E.displayLimit = 80;
-    if (k === 'ALL_YRS') { E.ps5.ageChips.clear(); E.yMin = 1940; E.yMax = 2035; }
+    if (k === 'NEXT_WIN') { E.ps5.ageChips.clear(); E.yMin = gy + 3; E.yMax = gy + 10; }
+    else if (k === 'ALL_YRS') { E.ps5.ageChips.clear(); E.yMin = 1940; E.yMax = 2035; }
     else { if (E.ps5.ageChips.has(k)) E.ps5.ageChips.delete(k); else { E.ps5.ageChips.add(k); E.yMin = 1940; E.yMax = 2035; } }
     renderEncycBody(pane);
   }));
@@ -154,7 +156,7 @@ function renderEncycBody(pane) {
   const flagDefs = [
     ['NON_ST', '🧬避ST安全'], ['PURE_SP', '⚡僅純SP系'], ['EST_SP', '⚡確立SP系'], ['NO_EST_ST', '🚫排除確立轉ST'],
     ['EDITABLE', `✏️可Edit(≥${minEditY})`], ['BUY_NOW', `🛒今年可買(${gy})`],
-    ['OUTCROSS', '🌟08異質公馬'], ['BOSS', `🔥歷代魔王(${bossSet.size})`], ['BANNED_ONLY', `⛔已封殺脈(${banDesc.count})`]
+    ['EXCL_SAT', `🧬排除飽和親系(${satLines.keys.size})`], ['OUTCROSS', '🌟08異質公馬'], ['BOSS', `🔥歷代魔王(${bossSet.size})`], ['BANNED_ONLY', `⛔已封殺脈(${banDesc.count})`]
   ];
   pane.querySelector('#enFlagChips').innerHTML = `<span class="filter-lbl">快捷條件：</span><button class="chip sm ${E.flags.size === 0 ? 'active' : ''}" data-sc="ALL">不限</button>${flagDefs.map(([k, l]) => `<button class="chip sm ${E.flags.has(k) ? 'active' : ''}" data-sc="${k}">${l}</button>`).join('')}`;
   pane.querySelectorAll('[data-sc]').forEach((b) => b.addEventListener('click', () => {
@@ -200,6 +202,7 @@ function renderEncycBody(pane) {
     else if (E.ps5.ageChips.size === 0 && !qLow && by && (by < E.yMin || by > E.yMax)) return false;
     if (E.ps5.factorMin === '2+' && countAbilityFactors(h) < 2) return false;
     if (!matchHorsePs5Filter(h, E.ps5, filterCtx)) return false;
+    if (E.flags.has('EXCL_SAT') && isHorseInSaturatedLines(h, satLines.keys, graph)) return false;
     if (E.flags.has('OUTCROSS') && !outSet.has(normKey(h.nameJp))) return false;
     if (E.flags.has('EDITABLE') && by < minEditY) return false;
     if (E.flags.has('BUY_NOW') && !pw.buyNow) return false;
@@ -261,7 +264,7 @@ function renderEncycBody(pane) {
           <strong style="color:var(--accent);font-size:14px">${formatHorseNameHtml(h, { owned: Boolean(isOwned), withTts: true }, APP)}</strong>
           <span class="badge ${pw.canEdit ? 'b-ok' : 'b-muted'}" style="margin-left:3px">${h.birthYear || '?'}・${escHtml(formatAgeBadgeText(h.birthYear, gy, APP.editWindow) || '?')} ${h.sex}</span>
           ${isOwned ? '<span class="badge b-ok">🏠已在籍</span>' : (isWish ? '<span class="badge b-warn">🛒已待買</span>' : '')}
-          ${stFlag && stFlag.isHistoricalStud ? '<span class="badge b-purple">🐎入種馬庫</span>' : ''}
+          ${stFlag && stFlag.isHistoricalStud ? `<span class="badge b-purple">🐎入種馬庫${stFlag.offspringCount ? `・直仔${stFlag.offspringCount}匹` : ''}</span>` : (stFlag && stFlag.offspringCount ? `<span class="badge b-muted">直仔${stFlag.offspringCount}匹</span>` : '')}${(() => { const sb = findOwnedDamSelfBreed(h, APP.ranch, gy); return sb ? `<span class="badge b-ace">${escHtml(sb.label)}</span>` : ''; })()}
           ${isBoss ? '<span class="badge b-danger">🔥魔王</span>' : ''} ${renderUmaBadgeHtml(h)}
           ${isRootBan ? '<span class="badge b-danger">⛔已封殺源頭</span>' : (isDescBan ? '<span class="badge b-st">⛔封殺後代</span>' : '')}
           <div class="parent-sub">父:${escHtml(formatParentName(h, true, {}, APP).primary)} × 母:${escHtml(formatParentName(h, false, {}, APP).primary)}</div>

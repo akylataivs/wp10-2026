@@ -13,7 +13,7 @@ import { normKey, compareGojuon, classifyMasterSource, isAceHorse } from './engi
 import { countAbilityFactors, cleanPlaceholder, mergeHorseWithMaster } from './engine_params.js';
 import { isClassicalFakeYear1930, buildGraphIndex } from './engine_pedigree.js';
 import { parseCoatInfo } from './engine_graph.js';
-import { isHorseHistorical, getRoleFromNote, setRoleTagInNote, ROLE_LIST, ROLE_LABELS } from './engine_strategy.js';
+import { isHorseHistorical, getRoleFromNote, setRoleTagInNote, ROLE_LIST, ROLE_LABELS, loadStrategyProfile, shouldShowByFillyPolicy } from './engine_strategy.js';
 export { getRoleFromNote, setRoleTagInNote, ROLE_LIST, ROLE_LABELS };
 export const MARK_LIST = ['', '★', '◎', '◯', '▲', '△'];
 export const MARK_RANK = { '★': 5, '◎': 4, '◯': 3, '▲': 2, '△': 1, '': 0 };
@@ -503,4 +503,196 @@ export function scanPedigreeAnomalies(ctx = APP, limit = 120) {
   homonymNoId,
   totalIssues: yearAnomalies.length + retireAnomalies.length + homonymNoId.length
  };
+}
+
+// ==================== V5.6-P2B 未來高仔出異種接班雷達（純 Zero-DOM 核心函式） ====================
+export const GOLDEN_OUTCROSS_LINES = [
+  { key: 'MATCHEM', label: 'マッチェム(Man o\' War/Relic)', defaultOn: true, nonStOnly: false, keys: ['マッチェム', 'Matchem', 'マンノウォー', "Man o' War", 'レリック', 'Relic', 'インリアリティ', 'In Reality'] },
+  { key: 'TOMFOOL', label: 'トムフール(Buckpasser)', defaultOn: true, nonStOnly: false, keys: ['トムフール', 'Tom Fool', 'バックパサー', 'Buckpasser'] },
+  { key: 'TEDDY', label: 'テディ(Damascus)', defaultOn: true, nonStOnly: false, keys: ['テディ', 'Teddy', 'ダマスカス', 'Damascus', 'ブルリー', 'Bull Lea'] },
+  { key: 'HIMYAR', label: 'ヒムヤー', defaultOn: true, nonStOnly: false, keys: ['ヒムヤー', 'Himyar', 'インテント', 'Intent', 'ホーリーブル', 'Holy Bull'] },
+  { key: 'DANTE', label: 'ダンテ/ファイントップ(非ST)', defaultOn: true, nonStOnly: true, keys: ['ダンテ', 'Dante', 'ファイントップ', 'Fine Top', 'サンクタス', 'Sanctus'] },
+  { key: 'FAIRWAY', label: 'フェアウェイ非ST(擴充)', defaultOn: false, nonStOnly: true, keys: ['フェアウェイ', 'Fairway', 'フェアトライアル', 'Fair Trial'] }
+];
+
+export const DEFAULT_GOLDEN_OUTCROSS_KEYS = GOLDEN_OUTCROSS_LINES.filter((x) => x.defaultOn).map((x) => x.key);
+
+export function matchGoldenOutcrossLine(horse, selectedKeys, g) {
+  if (!horse || !g) return null;
+  const sel = selectedKeys instanceof Set ? selectedKeys : new Set(Array.isArray(selectedKeys) ? selectedKeys : []);
+  if (!sel.size) return null;
+  const sys = g.getSysOfHorse(horse);
+  if (!sys) return null;
+  const isSt = sys.sysType === 'ST' || Boolean(sys.blocked);
+  const candNames = [sys.jp, sys.key, g.getParentSysName(sys)].filter(Boolean).map((n) => normKey(String(n).replace(/系$/, '')));
+  for (let i = 0; i < GOLDEN_OUTCROSS_LINES.length; i++) {
+    const def = GOLDEN_OUTCROSS_LINES[i];
+    if (!sel.has(def.key)) continue;
+    if (def.nonStOnly && isSt) continue;
+    const defKeys = def.keys.map((k) => normKey(k));
+    if (candNames.some((cn) => defKeys.includes(cn))) return def;
+  }
+  return null;
+}
+
+export function getCoreSaturatedParentLines(ctx = APP, g = null, profile = null) {
+  const graph = g || buildGraphIndex(ctx);
+  const prof = profile || loadStrategyProfile(ctx);
+  const keys = new Set(), labels = [];
+  const addSys = (hOrName) => {
+    if (!hOrName) return;
+    const sys = graph.getSysOfHorse(hOrName);
+    if (!sys) return;
+    const pName = graph.getParentSysName(sys) || sys.jp || sys.key;
+    const pk = normKey(String(pName || '').replace(/系$/, ''));
+    if (pk && !keys.has(pk)) { keys.add(pk); labels.push(String(pName)); }
+  };
+  (ctx.ranch || []).forEach((h) => {
+    if (!h || h.sex !== '牡' || !['在籍中', '現役中', '幼駒'].includes(h.ranchStatus)) return;
+    const mk = getHorseMark(h), role = getRoleFromNote(h.note);
+    if (isAceHorse(h) || mk === '★' || mk === '◎' || role === '王牌' || role === '獨苗') addSys(h);
+  });
+  if (prof && prof.branches) {
+    Object.values(prof.branches).forEach((b) => {
+      (b && Array.isArray(b.anchors) ? b.anchors : []).forEach((nm) => addSys(graph.lookupHorse(nm) || nm));
+    });
+  }
+  return { keys, labels };
+}
+
+export function isHorseInSaturatedLines(horse, saturatedSet, g) {
+  if (!horse || !saturatedSet || !saturatedSet.size || !g) return false;
+  const sys = g.getSysOfHorse(horse);
+  if (!sys) return false;
+  const pName = g.getParentSysName(sys) || sys.jp || sys.key;
+  const pk = normKey(String(pName || '').replace(/系$/, ''));
+  const sk = normKey(String(sys.jp || '').replace(/系$/, ''));
+  return Boolean((pk && saturatedSet.has(pk)) || (sk && saturatedSet.has(sk)));
+}
+
+export function resolveCoreBranchSires(ctx = APP, g = null, profile = null) {
+  const graph = g || buildGraphIndex(ctx);
+  const prof = profile || loadStrategyProfile(ctx);
+  const ranch = ctx.ranch || [];
+  const out = [], seen = new Set();
+  const pushSire = (s, tag) => {
+    if (!s) return;
+    const nk = normKey(s.nameJp || s.nameEn);
+    if (!nk || seen.has(nk)) return;
+    seen.add(nk);
+    out.push({ sire: s, label: tag || String(s.nameJp || s.nameEn).replace(/^アキラ/, '').slice(0, 4) });
+  };
+  if (prof && prof.branches) {
+    ['A', 'B', 'C'].forEach((bk) => {
+      const b = prof.branches[bk];
+      const anc = b && Array.isArray(b.anchors) && b.anchors[0];
+      if (!anc) return;
+      const hit = ranch.find((h) => normKey(h.nameJp) === normKey(anc)) || graph.lookupHorse(anc);
+      if (hit) pushSire(hit, `${bk}:${String(anc).replace(/^アキラ/, '').slice(0, 3)}`);
+    });
+  }
+  ranch.filter((h) => h.sex === '牡' && ['在籍中', '現役中', '幼駒'].includes(h.ranchStatus)).forEach((h) => {
+    if (out.length >= 4) return;
+    const role = getRoleFromNote(h.note), mk = getHorseMark(h);
+    if (role === '王牌' || role === '獨苗' || isAceHorse(h) || mk === '★') {
+      if (normKey(h.nameJp) !== normKey(prof && prof.sireLineGoal && prof.sireLineGoal.founder)) pushSire(h, '');
+    }
+  });
+  return out.slice(0, 4);
+}
+
+function collectPed3AncKeys_(horse, g) {
+  const set = new Set();
+  if (!horse) return set;
+  const addNode = (o) => {
+    if (!o || o._yearConflict) return;
+    [o.nameJp, o.nameEn].forEach((nm) => {
+      const nk = normKey(nm);
+      if (!nk) return;
+      const als = typeof g.getAliasKeys === 'function' ? g.getAliasKeys(nk) : [nk];
+      als.forEach((ak) => set.add(ak));
+    });
+  };
+  addNode(horse);
+  const p = g.resolvePed3(horse);
+  if (p) [p.f, p.m, p.ff, p.fm, p.mf, p.mm, ...(p.g3Objs || [])].forEach(addNode);
+  return set;
+}
+
+export function calcSireBranchCompatibility(candSire, branchSires = [], g) {
+  const totalBranches = Array.isArray(branchSires) ? branchSires.length : 0;
+  if (!candSire || !totalBranches || !g) {
+    return { passCount: 0, totalBranches, passBranches: [], blockedBranches: [], label: '-' };
+  }
+  const candAnc = collectPed3AncKeys_(candSire, g);
+  const passBranches = [], blockedBranches = [];
+  branchSires.forEach((item) => {
+    const bSire = item && item.sire ? item.sire : item;
+    const lbl = (item && item.label) || String((bSire && bSire.nameJp) || '?').slice(0, 4);
+    const bAnc = collectPed3AncKeys_(bSire, g);
+    let overlap = false;
+    for (const k of candAnc) { if (bAnc.has(k)) { overlap = true; break; } }
+    if (overlap) blockedBranches.push(lbl); else passBranches.push(lbl);
+  });
+  return {
+    passCount: passBranches.length, totalBranches, passBranches, blockedBranches,
+    label: `${passBranches.length}/${totalBranches}`
+  };
+}
+
+export function findOwnedDamSelfBreed(horse, ranch = [], gameYear = APP.gameYear) {
+  if (!horse || !horse.damRaw || !Array.isArray(ranch) || !ranch.length) return null;
+  const by = Number(horse.birthYear) || 0, gy = Number(gameYear) || 1972;
+  const breedYear = by > 1800 ? by - 1 : 0;
+  if (breedYear > 0 && breedYear < gy) return null;
+  const damKey = normKey(horse.damRaw);
+  if (!damKey) return null;
+  const hit = ranch.find((m) => {
+    if (!m || m.sex !== '牝' || m.ranchStatus !== '在籍中') return false;
+    if (normKey(m.nameJp) !== damKey && normKey(m.nameEn) !== damKey) return false;
+    const mBy = Number(m.birthYear) || 0;
+    if (by > 1800 && mBy > 1800) {
+      const ageAtBirth = by - mBy;
+      if (ageAtBirth < 4 || ageAtBirth > 23) return false;
+    }
+    return true;
+  });
+  if (!hit) return null;
+  return {
+    mare: hit, breedYear, sireRaw: horse.sireRaw || '',
+    label: `🎁自家母馬自產(${breedYear ? `${breedYear}/5 ` : ''}${hit.nameJp}×${horse.sireRaw || '?'})`
+  };
+}
+
+export function isMareAliveAtSireStudYear(mare, sireBirthYear, profile = null, ctx = APP) {
+  if (!mare || mare.sex !== '牝') return false;
+  if (!['在籍中', '現役中', '幼駒'].includes(mare.ranchStatus)) return false;
+  const vis = shouldShowByFillyPolicy(mare, null, profile, ctx);
+  if (!vis.visible) return false;
+  const sBy = Number(sireBirthYear) || 0;
+  if (sBy <= 1800) return true;
+  const mBy = Number(mare.birthYear) || 0;
+  if (mBy <= 1800) return true;
+  const ageAtStud = (sBy + 4) - mBy;
+  return ageAtStud >= 4 && ageAtStud <= 22;
+}
+
+export function preRankOutcrossCandidates(cands = [], opts = {}, ctx = APP) {
+  const g = opts.graph || buildGraphIndex(ctx);
+  const offIdx = opts.offspringIdx || null;
+  const gy = Number(opts.gameYear || ctx.gameYear) || 1972;
+  const ew = opts.editWindow || ctx.editWindow;
+  const preferRareCoat = Boolean(opts.preferRareCoat);
+  const limit = Number(opts.limit || 260);
+  const scored = (cands || []).map((s) => {
+    const kd = Number(s.subOutput || 0);
+    const fit3 = calcFit3Total(s);
+    const st = isFutureStallionCandidate(s, offIdx, gy, ew);
+    const ci = parseCoatInfo(s.coat, ctx, s);
+    const coatBoost = preferRareCoat && ci.isRare ? Math.round(ci.maxBonus * 0.5) : 0;
+    const preScore = kd * 10 + fit3 * 1.2 + Math.min(20, st.offspringCount) * 1.5 + coatBoost;
+    return { sire: s, kd, fit3, offspringCount: st.offspringCount, coatBoost, preScore };
+  });
+  scored.sort((a, b) => (b.preScore - a.preScore) || (b.kd - a.kd) || (b.fit3 - a.fit3) || (b.offspringCount - a.offspringCount));
+  return scored.slice(0, limit).map((x) => x.sire);
 }

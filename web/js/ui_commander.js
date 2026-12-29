@@ -14,9 +14,13 @@ import {
   parseBossRadarEntries, buildMasterHexPayload, predictEstablishTrait
 } from './engine_graph.js';
 import { calcFleetDashboardStats, calcPotBottomStaggeredRetire } from './engine_schedule.js';
-import {
-  classifyPurchaseWindow, calcBroodmareRetireCountdown, calcRelativeAge
-} from './engine_filter_sort.js';
+import { classifyPurchaseWindow, calcBroodmareRetireCountdown, calcRelativeAge } from './engine_filter_sort.js';
+import { BRANCH_GOALS_PARAM_KEY, CHRONICLE_PARAM_KEY, upsertScheduleParam } from './engine_strategy.js';
+import { buildFounderMacroSnapshot, loadBranchGoals, loadSaveChronicle, appendChronicleLine, buildPs5CardMarEdit, buildPs5CardMayBreed, buildPs5CardDecRetire } from './engine_ai_pack.js';
+import { getAssignMap } from './ui_strategy_bar.js';
+import { openAIDecisionImportModal } from './ui_ai_drawer.js';
+const CMD_STATE = { cardTab: 'may' };
+const SYNC_HINT = '他機切換請重整頁面或點 ☁️ 全量重載';
 
 export function renderCommander() {
   const pane = document.getElementById('pane-commander');
@@ -60,6 +64,11 @@ export function renderCommander() {
 
   const rareRanch = ranch.filter((h) => !['舊檔封存', '已退役售出'].includes(h.ranchStatus) && parseCoatInfo(h.coat, APP, h).isRare);
   const outcross = outAll.filter((o) => !o.birthYear || (o.birthYear >= yr - 5 && o.birthYear <= yr + 10));
+  const macro = buildFounderMacroSnapshot(APP, { graph: g });
+  const cMar = buildPs5CardMarEdit(APP);
+  const cMay = buildPs5CardMayBreed(APP, getAssignMap(yr));
+  const cDec = buildPs5CardDecRetire(APP);
+  const curCard = CMD_STATE.cardTab === 'mar' ? cMar : (CMD_STATE.cardTab === 'dec' ? cDec : cMay);
 
   const bar = (lbl, cur, tgt, unit, extraSub = '') => {
     const pct = Math.min(100, Math.round((cur / Math.max(1, tgt)) * 100));
@@ -128,6 +137,48 @@ export function renderCommander() {
     </div>
 
     <div class="grid-2">
+      <div class="card" style="border-color:${macro.dAlerts.length ? 'var(--red)' : 'rgba(99,102,241,0.5)'}">
+        <div class="card-hd">
+          <div class="card-title">👑 始祖 3+1 宏觀健康度＆本家 D 防誤升親</div>
+          <div style="display:flex;gap:4px"><button class="btn sm primary" id="cmdGoMatrix">📊 戰情包</button><button class="btn sm success" id="cmdAiImp">📥 匯入AI JSON</button></div>
+        </div>
+        <div class="prog-box" style="font-size:11.5px;margin-bottom:6px">
+          <div><strong>${escHtml(macro.founderName)} (${escHtml(macro.fStatus)})</strong>｜JP ${macro.pcts.jp}% / US ${macro.pcts.us}% / EU ${macro.pcts.eu}% / 世 ${macro.pcts.world}%</div>
+          <div class="muted">始祖在籍種馬 ${macro.activeSireCount} 匹・種付料合計 ${macro.totalValuationWan} 萬${macro.missingValuationCount ? ` <span style="color:var(--gold)">(尚有 ${macro.missingValuationCount} 匹未填種付料)</span>` : ''}</div>
+          <div style="margin-top:3px;color:${macro.dAlerts.length ? 'var(--red)' : 'var(--green)'}">${escHtml(macro.dStatus)}</div>
+        </div>
+        <div class="grid-4" style="margin-bottom:7px">
+          ${['A', 'B', 'C', 'D'].map((bk) => { const b = macro.branches[bk]; return `<div class="prog-box" style="padding:5px 7px"><div style="font-size:11px;font-weight:700">${bk}:${escHtml(b.label)}</div><div style="font-size:13px;font-weight:800;color:var(--accent)">種${b.sires} <span class="muted" style="font-size:11px">+預${b.prospects}</span></div></div>`; }).join('')}
+        </div>
+        <div style="font-size:12px;font-weight:700;margin-bottom:4px">🎯 分家目標達成看板（打勾自動觸發 12 月清倉・未勾自動入 AI 包）</div>
+        <div style="margin-bottom:6px">${macro.goals.map((gl) => `<div style="display:flex;align-items:center;gap:5px;font-size:11.5px;padding:2px 0"><input type="checkbox" class="cmd-goal-chk w-auto" data-gid="${escHtml(gl.id)}" ${gl.done ? 'checked' : ''}><span class="badge b-sp">${escHtml(gl.branchTag)}</span><span style="${gl.done ? 'text-decoration:line-through;opacity:0.6' : ''}">${escHtml(gl.text)}${gl.linkedHorses.length ? ` <span class="muted">[${escHtml(gl.linkedHorses.join('/'))}]</span>` : ''}</span><button type="button" class="btn sm danger cmd-goal-del" data-gid="${escHtml(gl.id)}" style="margin-left:auto;padding:0 5px">✕</button></div>`).join('') || '<div class="muted" style="font-size:11px">尚無登錄分家目標</div>'}</div>
+        <div class="ctl-row" style="margin-bottom:7px">
+          <select id="cmdGoalBranch" class="w-auto" style="padding:2px 5px;font-size:11px"><option value="ALL">全局</option><option value="A">A(JP)</option><option value="B">B(US)</option><option value="C">C(EU)</option><option value="D">D(本家)</option></select>
+          <input type="text" id="cmdGoalTxt" placeholder="新增目標(如:75末子系確立)" style="flex:1;min-width:110px;padding:3px 6px;font-size:11.5px">
+          <input type="text" id="cmdGoalLink" placeholder="綁定馬(逗號)" style="width:95px;padding:3px 6px;font-size:11.5px">
+          <button type="button" class="btn sm primary" id="cmdGoalAdd">＋目標</button>
+        </div>
+        <div style="font-size:12px;font-weight:700;margin-bottom:3px">📜 存檔編年史 (${macro.chronicle.length}/15 行・跨對話防失憶)</div>
+        <div class="prog-box" style="font-size:11px;max-height:90px;overflow-y:auto;margin-bottom:5px">${macro.chronicle.map((ln, ci) => `<div style="display:flex;justify-content:space-between;gap:4px"><span>• ${escHtml(ln)}</span><button type="button" class="btn sm cmd-chr-del" data-ci="${ci}" style="padding:0 4px;font-size:10px">✕</button></div>`).join('') || '<span class="muted">尚無里程碑紀錄</span>'}</div>
+        <div class="ctl-row" style="margin:0"><input type="text" id="cmdChrInp" placeholder="新增1行大事記(如:75末:トキノ子系確立)" style="flex:1;padding:3px 6px;font-size:11.5px"><button type="button" class="btn sm" id="cmdChrAdd">＋記一行</button></div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd">
+          <div class="card-title">📋 PS5 年度三時點照抄卡</div>
+          <button type="button" class="btn sm primary" id="cmdCopyPs5Card">📋 複製本卡</button>
+        </div>
+        <div class="chip-bar" style="margin-bottom:6px">
+          <button type="button" class="chip sm ${CMD_STATE.cardTab === 'mar' ? 'active' : ''}" data-ctab="mar">📅 3/4週 Edit (${cMar.items.length})</button>
+          <button type="button" class="chip sm ${CMD_STATE.cardTab === 'may' ? 'active' : ''}" data-ctab="may">📅 5/1週 五十音配種 (${cMay.items.filter((x) => x.locked).length}/${cMay.items.length})</button>
+          <button type="button" class="chip sm ${CMD_STATE.cardTab === 'dec' ? 'active' : ''}" data-ctab="dec">📅 12/4週 速退＆跨洲 (${cDec.regionTransfers.length})</button>
+        </div>
+        <pre class="prog-box mono" style="font-size:11px;white-space:pre-wrap;max-height:235px;overflow-y:auto;margin:0">${escHtml(curCard.copyText)}</pre>
+        ${CMD_STATE.cardTab === 'dec' && cDec.regionTransfers.length ? `<div class="ctl-row" style="margin-top:6px;margin-bottom:0"><button type="button" class="btn sm gold" id="cmdExecTransfers">🌍 一鍵執行 ${cDec.regionTransfers.length} 匹跨洲調度 (batchUpdateRegion)</button></div>` : ''}
+      </div>
+    </div>
+
+    <div class="grid-2">
       <div class="card">
         <div class="card-hd"><div class="card-title">🔥 ${yr} 年史實魔王＆3年內重點引退</div></div>
         <div style="margin-bottom:7px">
@@ -155,6 +206,55 @@ export function renderCommander() {
 
   pane.querySelector('#cmdGoMyRanch')?.addEventListener('click', () => switchTab('myranch'));
   pane.querySelector('#cmdGoRanch')?.addEventListener('click', () => switchTab('ranch'));
+  pane.querySelector('#cmdGoMatrix')?.addEventListener('click', () => { APP.pendingBreedMode = 'matrix'; switchTab('ranch'); });
+  pane.querySelector('#cmdAiImp')?.addEventListener('click', () => openAIDecisionImportModal(renderCommander));
+  pane.querySelectorAll('[data-ctab]').forEach((b) => b.addEventListener('click', () => { CMD_STATE.cardTab = b.dataset.ctab; renderCommander(); }));
+  pane.querySelector('#cmdCopyPs5Card')?.addEventListener('click', async () => { await navigator.clipboard.writeText(curCard.copyText).catch(() => {}); toast('📋 已複製 PS5 照抄卡！'); });
+  pane.querySelector('#cmdExecTransfers')?.addEventListener('click', async () => {
+    if (!cDec.regionTransfers.length || !confirm(`確定執行 ${cDec.regionTransfers.length} 匹種馬跨洲調度？`)) return;
+    try {
+      const byReg = new Map();
+      cDec.regionTransfers.forEach((t) => { if (!byReg.has(t.to)) byReg.set(t.to, []); byReg.get(t.to).push({ nameJp: t.nameJp, birthYear: t.birthYear }); });
+      for (const [reg, items] of byReg.entries()) {
+        const r = await gasCall('batchUpdateRegion', { items, region: reg });
+        if (Array.isArray(r.ranch)) APP.ranch = r.ranch;
+        if (Array.isArray(r.activeHorses) && !APP.scheduleDirty) APP.activeHorses = r.activeHorses;
+      }
+      invalidateGraph(); APP.emit('all'); toast('✅ 已完成年底跨洲調度！');
+    } catch (e) { toast('❌ ' + e.message); }
+  });
+  const save08Key = async (key, val, desc) => {
+    const up = upsertScheduleParam(APP.scheduleParams, key, val, '始祖宏觀', desc);
+    if (!up.ok) return toast('⚠️ 防誤洗：請先載入 08 表再寫入');
+    try {
+      const r = await gasCall('saveParams', { scheduleParams: up.params });
+      APP.scheduleParams = Array.isArray(r.scheduleParams) ? r.scheduleParams : up.params;
+      APP.emit('all'); toast(`✅ 已存 08 表；${SYNC_HINT}`);
+    } catch (e) { toast('❌ ' + e.message); }
+  };
+  pane.querySelector('#cmdGoalAdd')?.addEventListener('click', () => {
+    const text = pane.querySelector('#cmdGoalTxt').value.trim(); if (!text) return toast('請輸入目標內容');
+    const branchTag = pane.querySelector('#cmdGoalBranch').value;
+    const linkedHorses = pane.querySelector('#cmdGoalLink').value.split(/[,，、/]+/).map((s) => s.trim()).filter(Boolean);
+    const next = [...loadBranchGoals(APP), { id: `g_${Date.now().toString(36)}`, text, branchTag, linkedHorses, done: false }];
+    save08Key(BRANCH_GOALS_PARAM_KEY, next, '分家目標看板(V5.6)');
+  });
+  pane.querySelectorAll('.cmd-goal-chk').forEach((chk) => chk.addEventListener('change', () => {
+    const next = loadBranchGoals(APP).map((gl) => gl.id === chk.dataset.gid ? Object.assign({}, gl, { done: chk.checked }) : gl);
+    save08Key(BRANCH_GOALS_PARAM_KEY, next, '分家目標看板(V5.6)');
+  }));
+  pane.querySelectorAll('.cmd-goal-del').forEach((b) => b.addEventListener('click', () => {
+    const next = loadBranchGoals(APP).filter((gl) => gl.id !== b.dataset.gid);
+    save08Key(BRANCH_GOALS_PARAM_KEY, next, '分家目標看板(V5.6)');
+  }));
+  pane.querySelector('#cmdChrAdd')?.addEventListener('click', () => {
+    const v = pane.querySelector('#cmdChrInp').value.trim(); if (!v) return toast('請輸入大事記');
+    save08Key(CHRONICLE_PARAM_KEY, appendChronicleLine(loadSaveChronicle(APP), v), '存檔編年史15行(V5.6)');
+  });
+  pane.querySelectorAll('.cmd-chr-del').forEach((b) => b.addEventListener('click', () => {
+    const arr = loadSaveChronicle(APP); arr.splice(Number(b.dataset.ci), 1);
+    save08Key(CHRONICLE_PARAM_KEY, arr, '存檔編年史15行(V5.6)');
+  }));
   pane.querySelector('#cmdGoEncyc')?.addEventListener('click', () => switchTab('encyclopedia'));
   pane.querySelector('#cmdGoSched')?.addEventListener('click', () => switchTab('schedule'));
   pane.querySelector('#cmdOpenWishFull')?.addEventListener('click', () => { APP.pendingMyRanchCat = 'wish'; switchTab('myranch'); });
