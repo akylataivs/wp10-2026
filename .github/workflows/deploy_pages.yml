@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -16,10 +17,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  qa-and-deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -68,9 +66,49 @@ jobs:
           sed -i "s/__BUILD_HASH__/${SHORT_SHA}/g" web/sw.js
           echo "Injected SW cache build hash: ${SHORT_SHA}"
 
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - name: Verify web/ bundle before artifact upload
+        run: |
+          test -f "web/index.html" || { echo "ERROR: web/index.html 不存在！"; exit 1; }
+          test -f "web/sw.js" || { echo "ERROR: web/sw.js 不存在！"; exit 1; }
+          echo "Verified web/ contains $(find web -type f | wc -l) files."
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
         with:
+          name: github-pages
           path: "web"
-      - id: deployment
+          retention-days: 1
+
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for github-pages artifact indexing (anti-race guard)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          API="https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?name=github-pages"
+          for i in $(seq 1 15); do
+            CNT=$(curl -sS -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "$API"               | python3 -c "import sys,json; d=json.load(sys.stdin); arts=[a for a in d.get('artifacts',[]) if not a.get('expired')]; print(len(arts))" 2>/dev/null || echo 0)
+            echo "[Attempt ${i}/15] Indexed github-pages artifacts: ${CNT}"
+            if [ "${CNT}" -ge 1 ]; then
+              echo "Artifact github-pages is ready for deployment."
+              exit 0
+            fi
+            sleep 4
+          done
+          echo "Proceeding to deploy-pages after settle window."
+
+      - name: Deploy to GitHub Pages
+        id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages
+          timeout: 600000
+          error_count: 15
