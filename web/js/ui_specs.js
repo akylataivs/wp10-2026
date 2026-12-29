@@ -9,6 +9,7 @@ import {
   normalizeTemper, normalizeRunningStyle
 } from './engine_params.js';
 import { isRetireRaceYearValid, isRetireBreedYearValid } from './engine_filter_sort.js';
+import { evaluateFictionalHorse, isHistoricalMaxCapsule, getRoleFromNote, ROLE_LABELS } from './engine_strategy.js';
 
 export const OCTAGON_AXES = [
   { key: 'sp', label: 'スピード', short: 'SP', deg: -90 },
@@ -124,10 +125,40 @@ export function renderHorseOctagonHtml(effH) {
   return `<svg class="oct-svg" viewBox="0 0 ${W} ${H}" width="154" height="133" role="img" aria-label="PS5 八角能力雷達圖">${gridRings}${spokes}${dataPoly}${dots}${labels}</svg>`;
 }
 
+export function renderRoleBadgeHtml(horse) {
+  const role = getRoleFromNote(horse && horse.note);
+  if (!role) return '';
+  return `<span class="badge b-role-tag">${escHtml(ROLE_LABELS[role] || ('角:' + role))}</span>`;
+}
+
+export function renderFictionalEvalBadgeHtml(horse, opts = {}) {
+  const ev = opts.evalRes || evaluateFictionalHorse(horse, opts);
+  const cls = ev.tier === 'KEEP' ? 'b-fict-keep' : (ev.tier === 'HOLD' ? 'b-fict-hold' : (ev.tier === 'REJECT' ? 'b-fict-reject' : 'b-muted'));
+  const parts = [`<span class="badge ${cls}" title="${escHtml(ev.reasons.join(' / '))}">${escHtml(ev.label)}</span>`];
+  if (ev.compactSummary && ev.tier !== 'UNKNOWN') parts.push(`<span class="spec-chip">${escHtml(ev.compactSummary)}</span>`);
+  if (ev.isFounderBuildTool) parts.push('<span class="badge b-warn">⚙️建系工具</span>');
+  return parts.join('');
+}
+
+export function renderStrippedShippuHtml(strippedHit) {
+  if (!strippedHit || !strippedHit.label) return '';
+  return `<span class="mirage-strike" title="${escHtml(strippedHit.reason || '魔改失效')}">${escHtml(strippedHit.label)} (${escHtml(strippedHit.reason || '失效')})</span>`;
+}
+
 export function renderHorseSpecsBarHtml(effH, opts = {}) {
   if (!effH) return '';
   const h = effH;
   const pills = [];
+  if (opts.showRoleBadge !== false) {
+    const rb = renderRoleBadgeHtml(h);
+    if (rb) pills.push(rb);
+  }
+  if (opts.isQualityTriple || h.isQualityTriple) pills.push('<span class="badge b-triple">🔥三件套滿貫</span>');
+  const isFictTagged = opts.showFictionalEval === true || h.editLocation === '自家架空' || h.isHistorical === false;
+  if (isFictTagged && opts.showFictionalEval !== false) {
+    pills.push(renderFictionalEvalBadgeHtml(h, opts));
+  }
+  if (opts.strippedShippuHit) pills.push(renderStrippedShippuHtml(opts.strippedShippuHit));
   const spRaw = cleanPlaceholder(h.spGrade || h.speedGrade || (h.speed ? String(h.speed) : ''));
   if (spRaw) {
     const spNum = Number(spRaw);
@@ -176,7 +207,9 @@ export function renderHorseSpecsBarHtml(effH, opts = {}) {
     if (by > 1800 && !isRetireRaceYearValid(by, rr)) pills.push(`<span class="badge b-danger" title="生年${by}與競退${rr}歲差異常">⚠️競退異常:${rr}</span>`);
     else pills.push(`<span class="spec-chip">競退:${rr}</span>`);
   }
-  if (rb > 0) {
+  if (h.ranchStatus === '在籍中' && h.sex === '牝' && by > 1800) {
+    pills.push(`<span class="spec-chip">自家定年:${by + 23} (22歲末配${by + 22})</span>`);
+  } else if (rb > 0) {
     if (by > 1800 && !isRetireBreedYearValid(by, rb, h.sex || '牝', rr)) pills.push(`<span class="badge b-danger" title="生年${by}與繁退${rb}歲差異常">⚠️繁退異常:${rb}</span>`);
     else pills.push(`<span class="spec-chip">繁退:${rb}</span>`);
   }
@@ -192,8 +225,11 @@ export function renderHorseSpecsBarHtml(effH, opts = {}) {
 
 export function renderHorseCapabilityBlockHtml(effH, opts = {}) {
   if (!effH) return '';
-  const octHtml = renderHorseOctagonHtml(effH);
   const specHtml = renderHorseSpecsBarHtml(effH, opts);
+  if (opts.collapseMax79 !== false && isHistoricalMaxCapsule(effH, opts.masterHit || null)) {
+    return `<div class="hc-cap-block hc-cap-collapsed"><span class="badge b-max79-cap">[79/S+ 滿改]</span><div class="hc-spec-col">${specHtml}</div></div>`;
+  }
+  const octHtml = renderHorseOctagonHtml(effH);
   if (!octHtml && !specHtml) return '';
   if (!octHtml) return `<div class="hc-cap-block hc-cap-textonly"><div class="hc-spec-col">${specHtml}</div></div>`;
   return `<div class="hc-cap-block"><div class="hc-oct-wrap">${octHtml}</div><div class="hc-spec-col">${specHtml}</div></div>`;
