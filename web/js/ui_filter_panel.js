@@ -1,6 +1,6 @@
 /**
- * WP10 2026 V5.5.1 — 共用 3 層多重排序列、PS5 風格絞り込み面板（含仔出上下限區間 0~10）、
- * 三合一祖先系統目標選擇器、世代血路分流、🐎入種馬庫雙軌快篩、🔮模擬未來確立、5級印記與 2–3 匹 PK 比較
+ * WP10 2026 V6.0 — 共用 3 層多重排序列、PS5 風格絞り込み面板（含仔出上下限區間 0~10）、
+ * 三合一祖先系統目標選擇器、入種馬庫雙軌快篩、🔮模擬未來確立、4階印記(★◎◯△)與 2–3 匹 PK 比較
  */
 
 import { APP, gasCall, toast, openModalWithHistory, closeTopModal } from './api.js';
@@ -12,11 +12,12 @@ import {
 import { countAbilityFactors, mergeHorseWithMaster } from './engine_params.js';
 import {
   TRACK_COMBOS, DIST_CATEGORIES, SORT_FIELD_DEFS, SORT_PRESETS,
-  getHorseMark, saveLocalMark, setMarkTagInNote, calcFit3Total,
+  saveLocalMark, calcFit3Total,
   classifyTrackCombo, classifyDistCategory, calcHorseRareMetrics,
   calcRigidGeneScore, calcRelativeAge, classifyPurchaseWindow,
   matchAncestorOrSystem, isFutureStallionCandidate, saveSortSpec
 } from './engine_filter_sort.js';
+import { getMarkV6, setMarkV6InNote } from './engine_strategy.js';
 import { renderHorseCapabilityBlockHtml } from './ui_specs.js';
 import { stageMarkChange } from './engine_stage.js';
 
@@ -29,23 +30,21 @@ export function createDefaultPs5Filter() {
     ageChips: new Set(),
     marks: new Set(),
     minKodashi: 0,
-    maxKodashi: null, // null=不限, 0~10=上限（可做反向篩選如 ≤6 或指定 6~6）
+    maxKodashi: null,
     minFit3: 0,
     onlyUnique: false,
-    factorMin: 'ALL', // 'ALL' | '1+' | '2+' (因子 > 1)
+    factorMin: 'ALL',
     factorKeys: new Set(),
     coatQuick: 'ALL',
     exactCoat: 'ALL',
     tracks: new Set(),
     dists: new Set(),
-    sysTraits: new Set(), // 'SP' | 'ST' | 'NONE'
-    popMode: 'ALL', // 'ALL' | 'RARE' | 'DAM_ALL_RARE' | 'POPULAR' | 'NORMAL'
+    sysTraits: new Set(),
+    popMode: 'ALL',
     popRegion: 'AUTO',
-    // 三合一目標選擇器 + 世代血路分流 + 入種馬庫雙軌
     ancTarget: '',
-    ancMode: 'sire', // 'sire' | 'bms' | 'any3' | 'system'
-    studFilter: 'ALL', // 'ALL' | 'HIST_STUD' | 'HIST_OR_EDIT_STUD'
-    // 選配專屬 PS5 列 + 🔮 模擬未來確立
+    ancMode: 'sire',
+    studFilter: 'ALL',
     expBands: new Set(),
     nicksTiers: new Set(),
     inbModes: new Set(),
@@ -120,7 +119,7 @@ export function matchHorsePs5Filter(h, f, ctxObj = {}) {
     if (!hitAge) return false;
   }
 
-  if (f.marks.size > 0 && !f.marks.has(getHorseMark(h, localMarks))) return false;
+  if (f.marks.size > 0 && !f.marks.has(getMarkV6(h, localMarks))) return false;
   const kdVal = Number(h.subOutput || 0);
   if (f.minKodashi > 0 && kdVal < f.minKodashi) return false;
   if (f.maxKodashi !== null && f.maxKodashi !== undefined && kdVal > Number(f.maxKodashi)) return false;
@@ -307,16 +306,16 @@ export function renderPs5PanelHtml(f, opts = {}) {
       <div class="ps5-pills">
         <span class="muted" style="font-size:11px">仔出:</span>
         ${[0, 6, 7, 8].map((k) => pill('active', 'data-pkod', String(k), k === 0 ? '不限' : `≥${k}`, Number(f.minKodashi || 0) === k && noMaxKd)).join('')}
-        <select class="ps5-kdmin" style="width:auto;padding:2px 5px;font-size:11px" title="仔出下限（可與上限搭配指定如 6～6）">${kdMinOpts}</select>
+        <select class="ps5-kdmin" style="width:auto;padding:2px 5px;font-size:11px" title="仔出下限">${kdMinOpts}</select>
         <span class="muted" style="font-size:11px">～</span>
-        <select class="ps5-kdmax" style="width:auto;padding:2px 5px;font-size:11px" title="仔出上限（可反向篩選如 不限～6 或 6～6）">${kdMaxOpts}</select>
+        <select class="ps5-kdmax" style="width:auto;padding:2px 5px;font-size:11px" title="仔出上限">${kdMaxOpts}</select>
         <span class="muted" style="font-size:11px;margin-left:3px">瞬消持:</span>
         ${[0, 18, 22].map((k) => pill('active', 'data-pfit3', String(k), k === 0 ? '不限' : `≥${k}`, f.minFit3 === k)).join('')}
         ${pill('active', 'data-puniq', '1', '⭐含[固]', f.onlyUnique)}
-        ${[['ALL', '因子不限', ''], ['2+', '💎雙因子(≥2)', '能力因子數 > 1（至少 2 個能力因子）'], ['1+', '有因子(≥1)', '能力因子數 ≥ 1（單因子與雙因子皆含）']].map(([k, l, t]) => pill('active-blue', 'data-pfmin', k, l, f.factorMin === k, t)).join('')}
+        ${[['ALL', '因子不限', ''], ['2+', '💎雙因子(≥2)', '能力因子數 > 1'], ['1+', '有因子(≥1)', '能力因子數 ≥ 1']].map(([k, l, t]) => pill('active-blue', 'data-pfmin', k, l, f.factorMin === k, t)).join('')}
         ${CORE_ABILITY_FACTORS.map((fk) => pill('active', 'data-pfkey', fk, fk, f.factorKeys.has(fk))).join('')}
         <span class="muted" style="font-size:11px;margin-left:3px">印:</span>
-        ${['★', '◎', '◯', '▲', '△'].map((m) => pill('active', 'data-pmark', m, m, f.marks.has(m))).join('')}
+        ${['★', '◎', '◯', '△'].map((m) => pill('active', 'data-pmark', m, m, f.marks.has(m))).join('')}
       </div>
     </div>
 
@@ -447,12 +446,13 @@ export function bindPs5Panel(container, f, onChanged) {
 }
 
 export function renderMarkBarHtml(horse, localMarks = null, dataIdx = '') {
-  const cur = getHorseMark(horse, localMarks);
-  return `<span class="mark-bar" title="遊戲同款 5 級印記（★◎◯▲△）">${['★', '◎', '◯', '▲', '△'].map((m) => `<button type="button" class="mark-btn ${cur === m ? 'on' : ''}" data-mk="${m}" data-mki="${escHtml(String(dataIdx))}">${m}</button>`).join('')}</span>`;
+  const cur = getMarkV6(horse, localMarks);
+  const tips = { '★': '★核心主力(W1)', '◎': '◎重要戰力(W2)', '◯': '◯觀察一般(W3)', '△': '△待清倉(W4)' };
+  return `<span class="mark-bar" title="V6.0 四階印記（★主力 ◎戰力 ◯觀察 △清倉・同步決定排程波次）">${['★', '◎', '◯', '△'].map((m) => `<button type="button" class="mark-btn ${cur === m ? 'on' : ''}" data-mk="${m}" data-mki="${escHtml(String(dataIdx))}" title="${tips[m]}">${m}</button>`).join('')}</span>`;
 }
 
 export async function applyHorseMarkChange(horse, clickedMark, isRanchOwned = false, opts = {}) {
-  const cur = getHorseMark(horse), next = cur === clickedMark ? '' : clickedMark;
+  const cur = getMarkV6(horse), next = cur === clickedMark ? '' : clickedMark;
   if (isRanchOwned && !opts.immediate) {
     stageMarkChange([{ nameJp: horse.nameJp, birthYear: horse.birthYear, note: horse.note }], next, { syncToActive: true }, APP);
     toast(next ? `★ 已暫存印記 ${next}：${horse.nameJp}（點下方確認更新寫入）` : `已暫存清除印記：${horse.nameJp}`, 1800);
@@ -469,14 +469,14 @@ export async function applyHorseMarkChange(horse, clickedMark, isRanchOwned = fa
         const hk = normKey(horse.nameJp), hy = Number(horse.birthYear) || 0;
         APP.activeHorses.forEach((a) => {
           if (normKey(a.nameJp) === hk && (!hy || Number(a.birthYear) === hy)) {
-            a.note = setMarkTagInNote(a.note, next);
+            a.note = setMarkV6InNote(a.note, next);
           }
         });
       }
-      invalidateGraph(); APP.emit('ranch');
+      invalidateGraph(); APP.emit('all');
       toast(next ? `★ 已同步印記 ${next}：${horse.nameJp}` : `已清除印記：${horse.nameJp}`);
     } catch (err) {
-      horse.note = setMarkTagInNote(horse.note, next);
+      horse.note = setMarkV6InNote(horse.note, next);
       toast(`⚠️ 離線暫存印記 ${next || '無'}（${err.message}）`);
     }
   } else {
@@ -504,39 +504,39 @@ export function openCompareModal() {
   const g = buildGraphIndex(APP);
   const body = document.getElementById('editModalBody');
   body.innerHTML = `
-    <div class="card-hd">
-      <div class="card-title">⚖️ 並排 PK 比較（${APP.comparePool.length} / 3 匹）</div>
-      <div style="display:flex;gap:5px"><button class="btn sm danger" id="pkClearAll">🧹 清空</button><button class="btn sm" id="pkClose">✕</button></div>
-    </div>
-    <div class="pk-grid">
-      ${APP.comparePool.map((it, idx) => {
-        const h = it.horse, eff = mergeHorseWithMaster(h, g.lookupMasterExact(h));
-        const age = calcRelativeAge(h.birthYear, APP.gameYear), rigid = calcRigidGeneScore(eff, g, APP);
-        const rare = calcHorseRareMetrics(eff, g, 'AUTO'), fit3 = calcFit3Total(eff), res = it.extra && it.extra.res;
-        return `<div class="pk-col">
-          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:4px">
-            <strong>${formatHorseNameHtml(h, { owned: false, withTts: false }, APP)}</strong>
-            <button class="btn sm danger pk-rm" data-pi="${idx}">✕</button>
-          </div>
-          <div class="hc-meta" style="margin:4px 0">
-            <span class="badge b-sp">${h.birthYear || '?'} (${age !== null ? age + '歲' : '?'}) ${h.sex || ''}</span>
-            <span class="badge b-ok">仔:${eff.subOutput || 0}</span>
-            <span class="badge b-purple">瞬消持:${fit3}</span>
-            <span class="badge b-ace">剛性:${rigid}</span>
-            ${rare.label ? `<span class="badge b-rare-sys">${escHtml(rare.label)}</span>` : ''}
-            ${renderCoatBadgesHtml(eff.coat, true, APP, eff)} ${renderUmaBadgeHtml(h)}
-          </div>
-          ${res ? `<div class="prog-box" style="margin-bottom:5px;font-size:11.5px"><strong>💥 爆發 ${res.explosion}</strong>｜綜:${res.compositeScore}｜近親:${res.inbredPct}%｜Nicks:${escHtml(res.nicksLabel || 'なし')}<div class="muted" style="font-size:10.5px;margin-top:2px">${(res.breakdown || []).join('・')}</div></div>` : ''}
-          ${renderHorseCapabilityBlockHtml(eff)}
-        </div>`;
-      }).join('')}
-    </div>`;
+  <div class="card-hd">
+    <div class="card-title">⚖️ 並排 PK 比較（${APP.comparePool.length} / 3 匹）</div>
+    <div style="display:flex;gap:5px"><button class="btn sm danger" id="pkClearAll">🧹 清空</button><button class="btn sm" id="pkClose">✕</button></div>
+  </div>
+  <div class="pk-grid">
+    ${APP.comparePool.map((it, idx) => {
+      const h = it.horse, eff = mergeHorseWithMaster(h, g.lookupMasterExact(h));
+      const age = calcRelativeAge(h.birthYear, APP.gameYear), rigid = calcRigidGeneScore(eff, g, APP);
+      const rare = calcHorseRareMetrics(eff, g, 'AUTO'), fit3 = calcFit3Total(eff), res = it.extra && it.extra.res;
+      return `<div class="pk-col">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:4px">
+          <strong>${formatHorseNameHtml(h, { owned: false, withTts: false }, APP)}</strong>
+          <button class="btn sm danger pk-rm" data-pi="${idx}">✕</button>
+        </div>
+        <div class="hc-meta" style="margin:4px 0">
+          <span class="badge b-sp">${h.birthYear || '?'} (${age !== null ? age + '歲' : '?'}) ${h.sex || ''}</span>
+          <span class="badge b-ok">仔:${eff.subOutput || 0}</span>
+          <span class="badge b-purple">瞬消持:${fit3}</span>
+          <span class="badge b-ace">剛性:${rigid}</span>
+          ${rare.label ? `<span class="badge b-rare-sys">${escHtml(rare.label)}</span>` : ''}
+          ${renderCoatBadgesHtml(eff.coat, true, APP, eff)} ${renderUmaBadgeHtml(h)}
+        </div>
+        ${res ? `<div class="prog-box" style="margin-bottom:5px;font-size:11.5px"><strong>💥 爆發 ${res.explosion}</strong>｜綜:${res.compositeScore}｜近親:${res.inbredPct}%｜Nicks:${escHtml(res.nicksLabel || 'なし')}<div class="muted" style="font-size:10.5px;margin-top:2px">${(res.breakdown || []).join('・')}</div></div>` : ''}
+        ${renderHorseCapabilityBlockHtml(eff)}
+      </div>`;
+    }).join('')}
+  </div>`;
   openModalWithHistory('editModal');
   body.querySelector('#pkClose')?.addEventListener('click', () => closeTopModal(false));
   body.querySelector('#pkClearAll')?.addEventListener('click', () => { APP.comparePool = []; closeTopModal(false); APP.emit('all'); });
   body.querySelectorAll('.pk-rm').forEach((b) => b.addEventListener('click', () => {
     APP.comparePool.splice(Number(b.dataset.pi), 1);
     if (!APP.comparePool.length) { closeTopModal(false); APP.emit('all'); }
-    else openCompareModal();
+    else { openCompareModal(); APP.emit('all'); }
   }));
 }

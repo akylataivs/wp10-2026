@@ -1,16 +1,20 @@
 /**
- * WP10 2026 V5.8 — Zero-DOM Full-Site Staged Commit & Reversible Undo Engine (engine_stage.js)
- * 0 延遲本地暫存（A級：主力/印記/角色/移區/配種鎖定/憲法/封殺 ＋ B級：＋待買/✅購入）
- * 支援同目標自動抵銷、逐步復原、單項取消、全部還原、單次 GAS 交易寫入 (commitStagedChanges) 與舊版 GAS 自動降級相容。
+ * WP10 2026 V6.0 — Zero-DOM Full-Site Staged Commit & Reversible Undo Engine (engine_stage.js)
+ * 新增 stageTasksChange（[任:建系,洗血,珍藏] 複選貼紙暫存）＋ stageMarkChange 採 V6.0 四階清洗寫入。
  */
 import { APP, gasCall, toast } from './api.js';
 import { normKey } from './engine_dict.js';
 import { invalidateGraph, toggleAceTagInNote } from './engine_graph.js';
-import { getMarkFromNote, setMarkTagInNote, saveLocalMark } from './engine_filter_sort.js';
-import { getRoleFromNote, setRoleTagInNote, upsertScheduleParam, ROLE_LIST } from './engine_strategy.js';
+import { saveLocalMark } from './engine_filter_sort.js';
+import {
+  getMarkV6, setMarkV6InNote, normalizeMarkV6,
+  getTasksFromNote, setTasksInNote, normalizeTasksV6,
+  getRoleFromNote, setRoleTagInNote, upsertScheduleParam, ROLE_LIST
+} from './engine_strategy.js';
 
 const KIND_META = {
   mark: { icon: '★', name: '印記' },
+  tasks: { icon: '🏷️', name: '任務' },
   role: { icon: '🏷️', name: '角色' },
   ace: { icon: '👑', name: '主力' },
   region: { icon: '🌍', name: '移區' },
@@ -30,7 +34,7 @@ const STATE = {
 
 const hKey = (nameJp, birthYear) => `${normKey(nameJp)}_${Number(birthYear) || 0}`;
 const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
-const hasAceTag = (note) => String(note || '').includes('[👑主力]');
+const hasAceTag = (note) => String(note || '').includes('[👑主力]') || String(note || '').includes('[印:★]');
 
 function notify_(ctx = APP, emitReason = '') {
   const cnt = STATE.ops.size;
@@ -103,7 +107,7 @@ function snapshotOps_() {
 export function stageMarkChange(items = [], mark = '', opts = {}, ctx = APP) {
   const list = (Array.isArray(items) ? items : []).filter((it) => it && it.nameJp);
   if (!list.length) return { ok: false, count: 0 };
-  const validMark = ['★', '◎', '◯', '▲', '△'].includes(String(mark || '')) ? String(mark) : '';
+  const validMark = normalizeMarkV6(mark);
   const opsSnap = snapshotOps_();
   const prevRecs = [];
 
@@ -111,14 +115,14 @@ export function stageMarkChange(items = [], mark = '', opts = {}, ctx = APP) {
     const nm = it.nameJp, yr = Number(it.birthYear) || 0, hk = hKey(nm, yr);
     const rHits = findMatching_(ctx.ranch, nm, yr);
     const aHits = findMatching_(ctx.activeHorses, nm, yr);
-    const curMark = getMarkFromNote((rHits[0] && rHits[0].note) || (aHits[0] && aHits[0].note) || it.note || '');
+    const curMark = getMarkV6((rHits[0] && rHits[0].note) || (aHits[0] && aHits[0].note) || it.note || '');
     prevRecs.push({
       nm, yr, curMark,
       rNotes: rHits.map((h) => [h, h.note]),
       aNotes: aHits.map((h) => [h, h.note])
     });
-    rHits.forEach((h) => { h.note = setMarkTagInNote(h.note, validMark); });
-    aHits.forEach((h) => { h.note = setMarkTagInNote(h.note, validMark); });
+    rHits.forEach((h) => { h.note = setMarkV6InNote(h.note, validMark); });
+    aHits.forEach((h) => { h.note = setMarkV6InNote(h.note, validMark); });
     saveLocalMark({ nameJp: nm, birthYear: yr }, validMark);
     upsertOp_(
       `mark:${hk}`, 'mark',
@@ -131,7 +135,7 @@ export function stageMarkChange(items = [], mark = '', opts = {}, ctx = APP) {
 
   STATE.undoStack.push({
     label: list.length === 1 ? `印記 ${list[0].nameJp}` : `批次印記 (${list.length}匹)`,
-    emit: 'ranch',
+    emit: 'all',
     undo: () => {
       prevRecs.forEach((pr) => {
         pr.rNotes.forEach(([h, n]) => { h.note = n; });
@@ -141,8 +145,50 @@ export function stageMarkChange(items = [], mark = '', opts = {}, ctx = APP) {
       restoreOpMap_(opsSnap);
     }
   });
-  notify_(ctx, opts.silentEmit ? '' : 'ranch');
+  notify_(ctx, opts.silentEmit ? '' : 'all');
   return { ok: true, count: list.length, mark: validMark, staged: true };
+}
+
+export function stageTasksChange(items = [], tasks = [], opts = {}, ctx = APP) {
+  const list = (Array.isArray(items) ? items : []).filter((it) => it && it.nameJp);
+  if (!list.length) return { ok: false, count: 0 };
+  const vt = normalizeTasksV6(tasks);
+  const opsSnap = snapshotOps_();
+  const prevRecs = [];
+
+  list.forEach((it) => {
+    const nm = it.nameJp, yr = Number(it.birthYear) || 0, hk = hKey(nm, yr);
+    const rHits = findMatching_(ctx.ranch, nm, yr);
+    const aHits = findMatching_(ctx.activeHorses, nm, yr);
+    const curTasks = getTasksFromNote((rHits[0] && rHits[0].note) || (aHits[0] && aHits[0].note) || it.note || '');
+    prevRecs.push({
+      rNotes: rHits.map((h) => [h, h.note]),
+      aNotes: aHits.map((h) => [h, h.note])
+    });
+    rHits.forEach((h) => { h.note = setTasksInNote(h.note, vt); });
+    aHits.forEach((h) => { h.note = setTasksInNote(h.note, vt); });
+    upsertOp_(
+      `tasks:${hk}`, 'tasks',
+      `🏷️ 任務：${nm} → ${vt.length ? `[任:${vt.join(',')}]` : '清除'}`,
+      `${curTasks.join(',') || '無'} → ${vt.join(',') || '無'}`,
+      curTasks, vt,
+      { horseKey: hk, nameJp: nm, birthYear: yr, syncToActive: opts.syncToActive !== false }
+    );
+  });
+
+  STATE.undoStack.push({
+    label: list.length === 1 ? `任務 ${list[0].nameJp}` : `批次任務 (${list.length}匹)`,
+    emit: 'all',
+    undo: () => {
+      prevRecs.forEach((pr) => {
+        pr.rNotes.forEach(([h, n]) => { h.note = n; });
+        pr.aNotes.forEach(([h, n]) => { h.note = n; });
+      });
+      restoreOpMap_(opsSnap);
+    }
+  });
+  notify_(ctx, opts.silentEmit ? '' : 'all');
+  return { ok: true, count: list.length, tasks: vt, staged: true };
 }
 
 export function stageRoleChange(items = [], role = '', opts = {}, ctx = APP) {
@@ -391,9 +437,12 @@ export function cancelStagedByKey(opKey, ctx = APP) {
   if (!op) return { ok: false };
   const m = op.meta || {};
   if (op.kind === 'mark') {
-    findMatching_(ctx.ranch, m.nameJp, m.birthYear).forEach((h) => { h.note = setMarkTagInNote(h.note, op.baseline); });
-    findMatching_(ctx.activeHorses, m.nameJp, m.birthYear).forEach((h) => { h.note = setMarkTagInNote(h.note, op.baseline); });
+    findMatching_(ctx.ranch, m.nameJp, m.birthYear).forEach((h) => { h.note = setMarkV6InNote(h.note, op.baseline); });
+    findMatching_(ctx.activeHorses, m.nameJp, m.birthYear).forEach((h) => { h.note = setMarkV6InNote(h.note, op.baseline); });
     saveLocalMark({ nameJp: m.nameJp, birthYear: m.birthYear }, op.baseline);
+  } else if (op.kind === 'tasks') {
+    findMatching_(ctx.ranch, m.nameJp, m.birthYear).forEach((h) => { h.note = setTasksInNote(h.note, op.baseline); });
+    findMatching_(ctx.activeHorses, m.nameJp, m.birthYear).forEach((h) => { h.note = setTasksInNote(h.note, op.baseline); });
   } else if (op.kind === 'role') {
     findMatching_(ctx.ranch, m.nameJp, m.birthYear).forEach((h) => { h.note = setRoleTagInNote(h.note, op.baseline); });
     findMatching_(ctx.activeHorses, m.nameJp, m.birthYear).forEach((h) => { h.note = setRoleTagInNote(h.note, op.baseline); });
@@ -438,7 +487,7 @@ export function buildCommitPayload(ctx = APP) {
 
   const getNotePatch = (m) => {
     const k = m.horseKey;
-    if (!noteMap.has(k)) noteMap.set(k, { nameJp: m.nameJp, birthYear: m.birthYear, hasMark: false, mark: '', hasRole: false, role: '', hasAce: false, ace: false, syncToActive: true });
+    if (!noteMap.has(k)) noteMap.set(k, { nameJp: m.nameJp, birthYear: m.birthYear, hasMark: false, mark: '', hasTasks: false, tasks: [], hasRole: false, role: '', hasAce: false, ace: false, syncToActive: true });
     return noteMap.get(k);
   };
 
@@ -450,6 +499,10 @@ export function buildCommitPayload(ctx = APP) {
     } else if (op.kind === 'mark') {
       const np = getNotePatch(m);
       np.hasMark = true; np.mark = op.nextVal;
+      if (m.syncToActive === false) np.syncToActive = false;
+    } else if (op.kind === 'tasks') {
+      const np = getNotePatch(m);
+      np.hasTasks = true; np.tasks = Array.isArray(op.nextVal) ? op.nextVal.slice() : [];
       if (m.syncToActive === false) np.syncToActive = false;
     } else if (op.kind === 'role') {
       const np = getNotePatch(m);
@@ -484,9 +537,10 @@ async function commitLegacyFallback_(payload, ctx = APP) {
     if (Array.isArray(r.ranch)) lastRanch = r.ranch;
   }
   for (const np of payload.notePatches) {
-    if (np.hasMark || np.hasRole) {
+    if (np.hasMark || np.hasTasks || np.hasRole) {
       const arg = {};
       if (np.hasMark) arg.mark = np.mark;
+      if (np.hasTasks) arg.tasks = np.tasks;
       if (np.hasRole) arg.role = np.role;
       const r = await gasCall('batchSetHorseMark', { items: [{ nameJp: np.nameJp, birthYear: np.birthYear }], mark: arg, syncToActive: np.syncToActive !== false });
       if (Array.isArray(r.ranch)) lastRanch = r.ranch;

@@ -1,35 +1,41 @@
-// WP10 2026 V5.9.4 — Pure Zero-DOM M×N Matrix Pro Engine
-// 嚴格單年可Edit鎖｜可調雙軌仔出(純繁>=7/競技>=7)＋Ruffian特例放行｜排除清倉血統計數｜移除假早死倒數｜雙語採購複判包｜🏅優X重匯出
+// WP10 2026 V6.0 — Pure Zero-DOM M×N Matrix Pro Engine
+// 兩維度標籤整併（4階印記★◎◯△＋3任務貼紙⚙️建系/🧪洗血/🎀珍藏）｜快選精簡11鈕＋更多下拉｜全量庫雙軌仔出｜排除△清倉血統計數
 import { APP } from './api.js';
 import { cleanPlaceholder, mergeHorseWithMaster, countAbilityFactors, estimateDistRangeFromStamina, normalizeTemper, normalizeRunningStyle } from './engine_params.js';
 import { normKey, compareGojuon, isAceHorse, classifyMasterSource } from './engine_dict.js';
 import { isHorseBanned, normalizeCoatName, inferRegionFromCountry, buildMasterHexPayload, formatHorseName } from './engine_graph.js';
 import {
-  classifyPurchaseWindow, calcBroodmareRetireCountdown, calcFit3Total, getHorseMark,
-  setMarkTagInNote, calcHorseRareMetrics, findFutureHistoricalOffspring, MARK_RANK
+  classifyPurchaseWindow, calcFit3Total, calcHorseRareMetrics, findFutureHistoricalOffspring
 } from './engine_filter_sort.js';
-import { loadStrategyProfile, getRoleFromNote, ROLE_RANK, PROTECTED_ROLES, evaluateFictionalHorse } from './engine_strategy.js';
+import {
+  loadStrategyProfile, evaluateFictionalHorse,
+  MARK_RANK_V6, TASK_SHORT, getMarkV6, setMarkV6InNote, getTasksFromNote, hasTaskInNote, isProtectedHorseV6, isCullHorseV6
+} from './engine_strategy.js';
 import { buildFounderMacroSnapshot, buildMareMeritMap, MEETING_PROMPTS } from './engine_ai_pack.js';
 
 export { buildMareMeritMap };
 export const MAX_MATRIX_SIRES = 15;
 export const MATRIX_POOLS = [
-  ['core_ranch', '👑 自家核心主力(★/◎/保護角色/仔≥7)'], ['all_ranch', '🏠 全體在籍繁殖母馬'],
+  ['core_ranch', '★ 自家核心主力(★/◎/任務保護/仔≥7)'], ['all_ranch', '🏠 全體在籍繁殖母馬'],
   ['all_plus_young', '🌱 在籍＋現役＋幼駒母馬'], ['ranch_wish', '🛒 牧場待買清單(母馬)'],
   ['year_buy_both', '✏️ 本輪單年可改・可買史實母馬(繁殖+競技)'], ['master_ps5', '🌍 全量史實母馬庫(自訂年份+PS5篩選)']
 ];
 export const MATRIX_SORTS = [
   ['max', '🏆 最高爆發(單公專武)'], ['avg', '📊 平均爆發(百搭神母)'], ['cnt26', '🎯 高分達標數(≥26)'],
-  ['buy', '💎 綜合採購分(含稀缺+固有)'], ['blood_rare', '🧬 血統稀缺優先(空缺→偏多)'], ['role_mark', '🏷️ 角色→★細排'],
+  ['buy', '💎 綜合採購分(含稀缺+固有)'], ['blood_rare', '🧬 血統稀缺優先(空缺→偏多)'], ['role_mark', '★ 印記→任務細排'],
   ['kodashi', '💎 仔出'], ['fit3', '⚡ 瞬消持'], ['age', '🎂 年齡']
 ];
+// V6.0 主列精簡 11 鈕（1 排搞定！）
 export const MATRIX_PRESETS = [
-  ['ACE', '👑全主力'], ['OWNED', '🏠全在籍'], ['YOUNG', '🏇現役幼駒'], ['OUTCROSS', '🌟08副系'],
-  ['BRANCH_3P1', '🌿3+1錨點'], ['TIER_KEEP', '🟢必留'], ['TIER_HOLD', '🟡保底'],
-  ['MARK_STAR', '★'], ['MARK_DBL', '◎'], ['MARK_TOP2', '★+◎'], ['MARK_CIR', '◯'], ['MARK_TRI', '▲'],
-  ['ROLE_ACE', '👑王牌'], ['ROLE_BACKUP', '🛡️備援'], ['ROLE_SUBLINE', '🌟副系'], ['ROLE_SOLE', '🧬獨苗'],
-  ['ROLE_LINE', '⚙️建系'], ['ROLE_WASH', '🧪洗血'], ['ROLE_TREASURE', '🎀珍藏'],
-  ['REG_JP', 'JP'], ['REG_US', 'US'], ['REG_EU', 'EU'], ['CLEAR', '🧹全清']
+  ['MARK_STAR', '★主力'], ['MARK_DBL', '◎戰力'], ['BRANCH_3P1', '🌿3+1錨點'],
+  ['OWNED', '🏠全在籍'], ['YOUNG', '🏇現役幼駒'], ['OUTCROSS', '🌟08副系'],
+  ['TASK_LINE', '⚙️建系'], ['REG_JP', 'JP'], ['REG_US', 'US'], ['REG_EU', 'EU'], ['CLEAR', '🧹全清']
+];
+// 低頻快選收納進「更多快選」下拉
+export const MATRIX_PRESETS_MORE = [
+  ['MARK_TOP2', '★+◎ 核心全選'], ['MARK_CIR', '◯ 觀察一般'],
+  ['TIER_KEEP', '🟢 系統必留'], ['TIER_HOLD', '🟡 系統保底'],
+  ['TASK_WASH', '🧪 洗血專用'], ['TASK_TREASURE', '🎀 珍藏稀有']
 ];
 export const MATRIX_YSUBS = [
   ['EDIT_ONLY_1Y', '✏️僅本輪單年可Edit'],
@@ -128,9 +134,6 @@ export function formatBloodStockText(baseCount, addedCount = 0) {
   return `🔴偏多(${numStr})`;
 }
 
-/**
- * 牧場母馬親系統血統盤點（以親系統為主・自動排除 [角:清倉] 待汰換母馬）
- */
 export function buildRanchBloodlineInventory(g, ctx = APP) {
   const counts = new Map();
   let totalMares = 0;
@@ -146,7 +149,7 @@ export function buildRanchBloodlineInventory(g, ctx = APP) {
   };
   (ctx.ranch || []).forEach((m) => {
     if (!m || m.sex !== '牝' || !activeStatuses.has(m.ranchStatus)) return;
-    if (getRoleFromNote(m.note) === '清倉') { excludedCullCount++; return; }
+    if (isCullHorseV6(m)) { excludedCullCount++; return; }
     totalMares++;
     const { parentName, parentKey } = resolveParent(m);
     if (!parentKey) return;
@@ -199,9 +202,10 @@ export function buildRanchStatusMap(ctx = APP) {
 
 function getSirePriorityScore_(s, localMarks = null) {
   let sc = 0;
-  if (isAceHorse(s)) sc += 1000;
-  sc += (MARK_RANK[getHorseMark(s, localMarks)] || 0) * 120;
-  sc += (ROLE_RANK[getRoleFromNote(s.note)] || 0) * 12;
+  const mk = getMarkV6(s, localMarks);
+  if (mk === '★' || isAceHorse(s)) sc += 1000;
+  sc += (MARK_RANK_V6[mk] || 0) * 140;
+  sc += getTasksFromNote(s.note).length * 25;
   if (s.ranchStatus === '在籍中') sc += 60;
   else if (s.ranchStatus === '現役中') sc += 35;
   else if (s.ranchStatus === '幼駒' || s.ranchStatus === '09幼駒') sc += 20;
@@ -224,7 +228,7 @@ export function collectBranchAnchorKeys(profile = null) {
   return set;
 }
 
-export function selectSiresByPreset(allSires = [], presetKey = 'ACE', opts = {}, ctx = APP) {
+export function selectSiresByPreset(allSires = [], presetKey = 'MARK_STAR', opts = {}, ctx = APP) {
   const maxSires = Number(opts.maxSires) || MAX_MATRIX_SIRES;
   const stack = Boolean(opts.stack);
   const curKeys = opts.currentKeys instanceof Set ? new Set(opts.currentKeys) : new Set(Array.isArray(opts.currentKeys) ? opts.currentKeys : []);
@@ -235,28 +239,22 @@ export function selectSiresByPreset(allSires = [], presetKey = 'ACE', opts = {},
   const anchorKeys = presetKey === 'BRANCH_3P1' ? collectBranchAnchorKeys(prof) : null;
   const matched = (allSires || []).filter((s) => {
     if (!s) return false;
-    const mk = getHorseMark(s, localMarks), role = getRoleFromNote(s.note);
+    const mk = getMarkV6(s, localMarks);
     const reg = s.region || s.origin || 'JP', st = String(s.ranchStatus || '');
     switch (presetKey) {
-      case 'ACE': return isAceHorse(s);
+      case 'ACE': case 'MARK_STAR': case 'ROLE_ACE': return mk === '★' || isAceHorse(s);
+      case 'MARK_DBL': case 'ROLE_BACKUP': return mk === '◎';
+      case 'MARK_TOP2': return mk === '★' || mk === '◎' || isAceHorse(s);
+      case 'MARK_CIR': case 'MARK_TRI': return mk === '◯';
       case 'OWNED': return st === '在籍中' && !s._isOutcross;
       case 'YOUNG': return ['現役中', '幼駒', '09幼駒'].includes(st);
       case 'OUTCROSS': return Boolean(s._isOutcross);
       case 'BRANCH_3P1': return anchorKeys.has(normKey(s.nameJp)) || anchorKeys.has(normKey(s.nameEn));
-      case 'ROLE_ACE': return role === '王牌';
-      case 'ROLE_BACKUP': return role === '備援';
-      case 'ROLE_SUBLINE': return role === '副系';
-      case 'ROLE_SOLE': return role === '獨苗';
-      case 'ROLE_LINE': return role === '建系';
-      case 'ROLE_WASH': return role === '洗血';
-      case 'ROLE_TREASURE': return role === '珍藏';
+      case 'TASK_LINE': case 'ROLE_LINE': case 'ROLE_SUBLINE': case 'ROLE_SOLE': return hasTaskInNote(s.note, '建系');
+      case 'TASK_WASH': case 'ROLE_WASH': return hasTaskInNote(s.note, '洗血');
+      case 'TASK_TREASURE': case 'ROLE_TREASURE': return hasTaskInNote(s.note, '珍藏');
       case 'TIER_KEEP': return evaluateFictionalHorse(s, { strategyProfile: prof }, ctx).tier === 'KEEP';
       case 'TIER_HOLD': return evaluateFictionalHorse(s, { strategyProfile: prof }, ctx).tier === 'HOLD';
-      case 'MARK_STAR': return mk === '★';
-      case 'MARK_DBL': return mk === '◎';
-      case 'MARK_TOP2': return mk === '★' || mk === '◎';
-      case 'MARK_CIR': return mk === '◯';
-      case 'MARK_TRI': return mk === '▲';
       case 'REG_JP': return reg === 'JP';
       case 'REG_US': return reg === 'US';
       case 'REG_EU': return reg === 'EU';
@@ -290,19 +288,18 @@ export function selectSiresByPreset(allSires = [], presetKey = 'ACE', opts = {},
 }
 
 export function buildSireBadgeLabel(s, localMarks = null) {
-  if (!s) return { prefix: '', yrTag: '', mark: '', role: '', reg: 'JP' };
+  if (!s) return { prefix: '', yrTag: '', mark: '', tasks: [], reg: 'JP' };
   const bits = [];
-  if (isAceHorse(s)) bits.push('👑');
-  const mk = getHorseMark(s, localMarks);
+  const mk = getMarkV6(s, localMarks);
   if (mk) bits.push(mk);
-  const role = getRoleFromNote(s.note);
-  const rShort = { '王牌': '王', '備援': '備', '副系': '副', '獨苗': '獨', '建系': '建', '洗血': '洗', '珍藏': '珍', '清倉': '清' }[role];
-  if (rShort) bits.push(rShort);
+  else if (isAceHorse(s)) bits.push('★');
+  const tasks = getTasksFromNote(s.note);
+  tasks.forEach((t) => { if (TASK_SHORT[t]) bits.push(TASK_SHORT[t]); });
   const reg = s.region || s.origin || 'JP';
   bits.push(reg);
-  if (s._isOutcross && rShort !== '副') bits.push('副');
+  if (s._isOutcross && !tasks.includes('建系')) bits.push('副');
   const yr = Number(s.birthYear) > 1800 ? String(s.birthYear).slice(-2) : '';
-  return { prefix: bits.join(''), yrTag: yr ? `(${yr})` : '', mark: mk, role, reg };
+  return { prefix: bits.join(''), yrTag: yr ? `(${yr})` : '', mark: mk, tasks, reg };
 }
 
 export function resolveMatrixMarePool(opts = {}, ctx = APP) {
@@ -324,23 +321,30 @@ export function resolveMatrixMarePool(opts = {}, ctx = APP) {
       if (!h || h.sex !== '牝') return false;
       if (pool === 'core_ranch') {
         return h.ranchStatus === '在籍中' && (
-          ['★', '◎'].includes(getHorseMark(h, localMarks))
-          || PROTECTED_ROLES.includes(getRoleFromNote(h.note))
-          || isAceHorse(h) || Number(h.subOutput || 0) >= 7
+          isProtectedHorseV6(h, localMarks) || isAceHorse(h) || Number(h.subOutput || 0) >= 7
         );
       }
       if (pool === 'all_plus_young') return ['在籍中', '現役中', '幼駒'].includes(h.ranchStatus);
       if (pool === 'ranch_wish') return ['待買清單', '🌟未來副系種馬'].includes(h.ranchStatus);
       return h.ranchStatus === '在籍中';
     });
-    if (opts.onlyAceMare) list = list.filter((h) => isAceHorse(h));
+    if (opts.onlyAceMare) list = list.filter((h) => getMarkV6(h, localMarks) === '★' || isAceHorse(h));
     if (opts.ranchMark && opts.ranchMark !== 'ALL') {
-      list = list.filter((h) => opts.ranchMark === 'TOP2'
-        ? ['★', '◎'].includes(getHorseMark(h, localMarks))
-        : getHorseMark(h, localMarks) === opts.ranchMark);
+      list = list.filter((h) => {
+        const mk = getMarkV6(h, localMarks);
+        if (opts.ranchMark === 'TOP2') return mk === '★' || mk === '◎';
+        if (opts.ranchMark === 'UNSET') return !mk;
+        return mk === opts.ranchMark;
+      });
     }
-    if (opts.ranchRole && opts.ranchRole !== 'ALL') {
-      list = list.filter((h) => opts.ranchRole === 'UNSET' ? !getRoleFromNote(h.note) : getRoleFromNote(h.note) === opts.ranchRole);
+    const taskF = opts.ranchTask || opts.ranchRole || 'ALL';
+    if (taskF && taskF !== 'ALL') {
+      list = list.filter((h) => {
+        const ts = getTasksFromNote(h.note);
+        if (taskF === 'UNSET') return ts.length === 0;
+        if (taskF === 'ANY_TASK') return ts.length > 0;
+        return ts.includes(taskF);
+      });
     }
     if (opts.fictTier && opts.fictTier !== 'ALL') {
       const prof = opts.strategyProfile || loadStrategyProfile(ctx);
@@ -374,7 +378,7 @@ export function resolveMatrixMarePool(opts = {}, ctx = APP) {
         else if (subMode === 'BROOD_NEW') inWindow = isBroodNew;
         else if (subMode === 'BROOD_ACTIVE') inWindow = isBroodNew || isBroodActive;
         else if (subMode === 'ALL_WITH_ACTIVE_BROOD') inWindow = isEdit1Y || isBroodNew || isBroodActive;
-        else inWindow = isEdit1Y || isBroodNew; // EDIT_1Y_PLUS_BROOD
+        else inWindow = isEdit1Y || isBroodNew;
         if (!inWindow) return false;
         if (opts.buyThresholds) {
           const elig = evalMareBuyEligibility(h, src, buyTh, ctx);
@@ -383,8 +387,13 @@ export function resolveMatrixMarePool(opts = {}, ctx = APP) {
         }
         return true;
       }
-      if (exactY > 0) return by === exactY;
-      if (!hasAgeChips && by > 1800 && (by < yMin || by > yMax)) return false;
+      if (exactY > 0 && by !== exactY) return false;
+      if (exactY <= 0 && !hasAgeChips && by > 1800 && (by < yMin || by > yMax)) return false;
+      if (opts.applyThresholdsInMaster && opts.buyThresholds) {
+        const elig = evalMareBuyEligibility(h, src, buyTh, ctx);
+        if (!elig.pass) return false;
+        if (elig.isSpecial) specialMap.set(makeMatrixHorseKey(h), elig);
+      }
       return true;
     });
   }
@@ -532,7 +541,11 @@ export function sortMatrixRows(rows = [], sortBy = 'max', sortDir = 'desc') {
       const cnt = r.bloodInfo ? r.bloodInfo.count : 99;
       return (20 - Math.min(20, cnt)) * 100 + (r.worldRare ? 50 : 0) + Number(r.avgExp || 0);
     }
-    if (sortBy === 'role_mark') return (ROLE_RANK[getRoleFromNote(r.mare && r.mare.note)] || 0) * 10 + (MARK_RANK[getHorseMark(r.mare)] || 0);
+    if (sortBy === 'role_mark') {
+      const mRank = MARK_RANK_V6[getMarkV6(r.mare)] || 0;
+      const tCnt = getTasksFromNote(r.mare && r.mare.note).length;
+      return mRank * 10 + tCnt;
+    }
     if (sortBy === 'kodashi') return Number(r.kodashi || 0);
     if (sortBy === 'fit3') return Number(r.fit3 || 0);
     if (sortBy === 'age') return r.retCd && r.retCd.age !== null ? Number(r.retCd.age) : 99;
@@ -599,8 +612,8 @@ export function buildMasterWishPayload(horse, opts = {}, ctx = APP) {
   const src = pw.src || {};
   const applyMax = isDirectBuy && Boolean(ctx.editFlowMode) && !src.isBroodmareOnly && pw.canEdit;
   const estDist = (!Number(horse.minDist) || !Number(horse.maxDist)) ? estimateDistRangeFromStamina(horse.stamina) : null;
-  const baseNote = String(opts.note || (isDirectBuy ? 'V5.9.4矩陣直接買入' : 'V5.9.4矩陣加入待買')).trim();
-  const mark = opts.mark !== undefined ? opts.mark : getHorseMark(horse, opts.localMarks || null);
+  const baseNote = String(opts.note || (isDirectBuy ? 'V6.0矩陣直接買入' : 'V6.0矩陣加入待買')).trim();
+  const mark = opts.mark !== undefined ? opts.mark : getMarkV6(horse, opts.localMarks || null);
   return Object.assign({
     nameJp: horse.nameJp, birthYear: Number(horse.birthYear) || gy, sex: horse.sex || '牝',
     sireRaw: horse.sireRaw || '', damRaw: horse.damRaw || '', subOutput: Number(horse.subOutput) || 0,
@@ -614,7 +627,9 @@ export function buildMasterWishPayload(horse, opts = {}, ctx = APP) {
     maxDist: Number(horse.maxDist) || (estDist ? estDist.maxDist : 0),
     growth: horse.growth || '', temper: normalizeTemper(horse.temper || ''),
     runningStyle: normalizeRunningStyle(horse.runningStyle || ''),
-    uniqueTrait: horse.uniqueTrait || '', coat: normalizeCoatName(horse.coat, horse),
-    note: setMarkTagInNote(baseNote, mark)
+    uniqueTrait: horse.uniqueTrait || '',
+    coat: normalizeCoatName(horse.coat, horse),
+    femaleFamily: horse.femaleFamily || '',
+    note: setMarkV6InNote(baseNote, mark)
   }, buildMasterHexPayload(horse, applyMax));
 }

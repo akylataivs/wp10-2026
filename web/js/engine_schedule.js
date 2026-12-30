@@ -1,17 +1,57 @@
 /**
- * WP10 2026 V5.3 — Pure Zero-DOM Engine 3/3：engine_schedule.js
- * 完整保留 V5.2 全部排程規則 + V5.3 P0-10 修正：
- * - calcFleetDashboardStats() 新增 founderRegSires（嚴格只計入自家始祖血脈直屬種牡馬），
- *   同時保留 regSires（全牧場在籍種馬），絕不把 Halo/Secretariat 副線誤算進始祖條件③！
+ * WP10 2026 V6.0 — Pure Zero-DOM Engine 3/3：engine_schedule.js
+ * 升級：05 表改採「印記★◎◯△＋任務⚙️建系 自動分波」＋ 極簡手動覆寫（自動/W1/W2/W3/W4/🌱養生），
+ * 100% 保留「已退役」判斷與舊 6 種定位向下相容（確保既有回歸測試與未轉檔舊表零斷裂）。
  */
-
 import { APP } from './api.js';
+import { normKey } from './engine_dict.js';
 import { getSchedParam, calcFounderGeneration } from './engine_graph.js';
+import { getMarkV6, getTasksFromNote } from './engine_strategy.js';
+
+export const SCHEDULE_OVERRIDE_LIST = ['自動', 'W1', 'W2', 'W3', 'W4', '🌱養生'];
 
 export const ROLE_WAVE = {
+  'W1': 1, 'W2': 2, 'W3': 3, 'W4': 4, 'W5': 5, '🌱養生': 5,
   '👑主力王牌': 1, '🔥魔改異質種馬': 2, '💎魔改史實母馬': 3,
   '🛡️次等支線': 3, '💰賺錢提款': 4, '🌱育成養生': 5
 };
+
+export function isRetiredActiveHorse(horse) {
+  return Boolean(horse && String(horse.role || '').includes('已退役'));
+}
+
+function findRanchPair_(horse, ctx = APP) {
+  if (!horse || !horse.nameJp || !Array.isArray(ctx && ctx.ranch)) return null;
+  const nk = normKey(horse.nameJp), yr = Number(horse.birthYear) || 0;
+  return ctx.ranch.find((r) => r && normKey(r.nameJp) === nk && (!yr || Number(r.birthYear) === yr)) || null;
+}
+
+export function resolveActiveHorseWave(horse, ranchRecord = null, ctx = APP) {
+  if (!horse) return { wave: 3, manual: false, retired: false, label: 'W3', overrideVal: '自動' };
+  const rawRole = String(horse.role || '').trim();
+  if (rawRole.includes('已退役')) return { wave: 9, manual: true, retired: true, label: '已退役', overrideVal: rawRole };
+  if (rawRole === 'W1') return { wave: 1, manual: true, retired: false, label: 'W1(手動)', overrideVal: 'W1' };
+  if (rawRole === 'W2') return { wave: 2, manual: true, retired: false, label: 'W2(手動)', overrideVal: 'W2' };
+  if (rawRole === 'W3') return { wave: 3, manual: true, retired: false, label: 'W3(手動)', overrideVal: 'W3' };
+  if (rawRole === 'W4') return { wave: 4, manual: true, retired: false, label: 'W4(手動)', overrideVal: 'W4' };
+  if (rawRole === '🌱養生' || rawRole === 'W5' || rawRole === '🌱育成養生') {
+    return { wave: 5, manual: true, retired: false, label: '🌱養生', overrideVal: '🌱養生' };
+  }
+
+  const m01 = ranchRecord || findRanchPair_(horse, ctx);
+  const mk = getMarkV6(m01) || getMarkV6(horse);
+  const tasks = [...new Set([...getTasksFromNote(m01 && m01.note), ...getTasksFromNote(horse.note)])];
+  if (mk === '★') return { wave: 1, manual: false, retired: false, label: '自動:W1(★)', overrideVal: '自動' };
+  if (mk === '◎') return { wave: 2, manual: false, retired: false, label: '自動:W2(◎)', overrideVal: '自動' };
+  if (tasks.includes('建系')) return { wave: 2, manual: false, retired: false, label: '自動:W2(⚙️建系)', overrideVal: '自動' };
+  if (mk === '△') return { wave: 4, manual: false, retired: false, label: '自動:W4(△)', overrideVal: '自動' };
+  if (mk === '◯' || tasks.length) return { wave: 3, manual: false, retired: false, label: '自動:W3', overrideVal: '自動' };
+  if (rawRole && ROLE_WAVE[rawRole]) {
+    const w = ROLE_WAVE[rawRole];
+    return { wave: w, manual: false, retired: false, label: `W${w}(${rawRole.slice(0, 4)})`, overrideVal: '自動' };
+  }
+  return { wave: 3, manual: false, retired: false, label: '自動:W3', overrideVal: '自動' };
+}
 
 export function parseWeekStr(str) {
   const m = String(str || '').match(/(\d+)\s*月\s*(\d+)\s*週/);
@@ -54,7 +94,7 @@ export function isHorseEligibleForRace(horse, race, ctx = APP) {
     if (ageStr === '2' || ageStr.startsWith('2牝') || ageStr.startsWith('2牡')) return false;
     if (ageStr.startsWith('4')) return false;
   } else {
-    if (ageStr === '2' || ageStr.startsWith('2牝') || ageStr.startsWith('2牡') || ageStr === '3' || ageStr === '3牝' || ageStr === '3牡') return false;
+    if (ageStr === '2' || ageStr.startsWith('2牝') || ageStr.startsWith('2牡') || ageStr === '3' || ageStr.startsWith('3牝') || ageStr.startsWith('3牡')) return false;
   }
 
   if (ageStr.includes('牝') && !ageStr.includes('牡牝') && horse.sex !== '牝') return false;
@@ -71,6 +111,8 @@ export function isHorseEligibleForRace(horse, race, ctx = APP) {
 }
 
 export function getHorseMaxRaces(horse, ctx = APP) {
+  const wInfo = resolveActiveHorseWave(horse, null, ctx);
+  if (wInfo.wave === 5) return Number(getSchedParam('MAX_RACES_LOOSE', 6, ctx));
   const overbook = Boolean(getSchedParam('FLEET_OVERBOOK_DELETE_MODE', true, ctx));
   const age = Number(horse.age) || 3;
   if (overbook) {
@@ -130,7 +172,7 @@ function scoreRaceForHorse(horse, race, useTendency, ctx = APP) {
 export function detectScheduleCollisions(activeHorses = []) {
   const byRace = new Map();
   activeHorses.forEach((h, idx) => {
-    if (String(h.role || '').includes('已退役')) return;
+    if (isRetiredActiveHorse(h)) return;
     (h.schedule || []).forEach((s) => {
       const rn = typeof s === 'string' ? s : s.name;
       if (!rn) return;
@@ -153,7 +195,7 @@ export function autoScheduleFourWaves(activeHorses, races, opts = {}, ctx = APP)
   const working = new Map();
 
   activeHorses.forEach((h, idx) => {
-    if (String(h.role || '').includes('已退役') || !h.locked) return;
+    if (isRetiredActiveHorse(h) || !h.locked) return;
     const kept = [];
     (h.schedule || []).forEach((s) => {
       const rn = typeof s === 'string' ? s : s.name;
@@ -164,7 +206,7 @@ export function autoScheduleFourWaves(activeHorses, races, opts = {}, ctx = APP)
   });
 
   activeHorses.forEach((h, idx) => {
-    if (String(h.role || '').includes('已退役') || h.locked) return;
+    if (isRetiredActiveHorse(h) || h.locked) return;
     const kept = [];
     (h.schedule || []).forEach((s) => {
       const rn = typeof s === 'string' ? s : s.name;
@@ -176,8 +218,8 @@ export function autoScheduleFourWaves(activeHorses, races, opts = {}, ctx = APP)
   });
 
   const unlockedIdxs = activeHorses
-    .map((h, i) => ({ h, i, wave: ROLE_WAVE[h.role] || 3 }))
-    .filter(({ h }) => !h.locked && !String(h.role || '').includes('已退役'))
+    .map((h, i) => ({ h, i, wave: resolveActiveHorseWave(h, null, ctx).wave }))
+    .filter(({ h }) => !h.locked && !isRetiredActiveHorse(h))
     .sort((a, b) => a.wave - b.wave || Number(b.h.age) - Number(a.h.age));
 
   const tryAdd = (idx, r) => {
@@ -251,7 +293,7 @@ export function autoSeatZeroCollisionFleet(activeHorses, races, templates, ctx =
   const usedRaces = new Set();
 
   activeHorses.forEach((h) => {
-    if (String(h.role || '').includes('已退役')) return;
+    if (isRetiredActiveHorse(h)) return;
     if (h.locked) {
       if (h.templateId) usedTpls.add(h.templateId);
       (h.schedule || []).forEach((s) => usedRaces.add(typeof s === 'string' ? s : s.name));
@@ -259,12 +301,12 @@ export function autoSeatZeroCollisionFleet(activeHorses, races, templates, ctx =
   });
 
   const unlocked = activeHorses
-    .map((h, i) => ({ h, i, wave: ROLE_WAVE[h.role] || 3 }))
-    .filter(({ h }) => !h.locked && !String(h.role || '').includes('已退役'))
+    .map((h, i) => ({ h, i, wave: resolveActiveHorseWave(h, null, ctx).wave }))
+    .filter(({ h }) => !h.locked && !isRetiredActiveHorse(h))
     .sort((a, b) => a.wave - b.wave || Number(b.h.age) - Number(a.h.age));
 
   let seated = 0;
-  unlocked.forEach(({ h }) => {
+  unlocked.forEach(({ h, wave }) => {
     const isDirtOnly = (h.turf === '×' || h.turf === '△') && (h.dirt === '◎' || h.dirt === '○');
     const cands = templates.filter((t) => {
       if (usedTpls.has(t.id) || t.id === 'B02') return false;
@@ -274,8 +316,10 @@ export function autoSeatZeroCollisionFleet(activeHorses, races, templates, ctx =
       if (isDirtOnly && !String(t.track || '').includes('ダ')) return false;
       return true;
     }).sort((a, b) => {
-      const aScore = (a.role === h.role ? 100 : 0) + (a.region === h.origin ? 25 : 0) + a.races.filter((rn) => { const r = raceMap.get(rn); return r && !usedRaces.has(rn) && isHorseEligibleForRace(h, r, ctx); }).length * 10;
-      const bScore = (b.role === h.role ? 100 : 0) + (b.region === h.origin ? 25 : 0) + b.races.filter((rn) => { const r = raceMap.get(rn); return r && !usedRaces.has(rn) && isHorseEligibleForRace(h, r, ctx); }).length * 10;
+      const aRolePts = a.role === h.role ? 100 : ((ROLE_WAVE[a.role] || 3) === wave ? 80 : 0);
+      const bRolePts = b.role === h.role ? 100 : ((ROLE_WAVE[b.role] || 3) === wave ? 80 : 0);
+      const aScore = aRolePts + (a.region === h.origin ? 25 : 0) + a.races.filter((rn) => { const r = raceMap.get(rn); return r && !usedRaces.has(rn) && isHorseEligibleForRace(h, r, ctx); }).length * 10;
+      const bScore = bRolePts + (b.region === h.origin ? 25 : 0) + b.races.filter((rn) => { const r = raceMap.get(rn); return r && !usedRaces.has(rn) && isHorseEligibleForRace(h, r, ctx); }).length * 10;
       return bScore - aScore;
     });
 
@@ -352,7 +396,7 @@ export function calcHallOfFameProgress(horse, races) {
 
 export function buildTripleCrownTrophyWall(activeHorses = [], races = []) {
   const tcGroups = buildTripleCrownGroups(races).filter((g) => g.eligible3C);
-  const live = activeHorses.filter((h) => !String(h.role || '').includes('已退役'));
+  const live = activeHorses.filter((h) => !isRetiredActiveHorse(h));
   return tcGroups.map((tc) => {
     const runners = [];
     live.forEach((h) => {
@@ -395,7 +439,7 @@ export function buildGantt52Weeks(horse, races, ctx = APP) {
 export function calcPotBottomStaggeredRetire(activeHorses, races, ctx = APP) {
   const minG1 = Number(getSchedParam('RETIRE_3YO_MIN_G1', 6, ctx)) || 6;
   const cands = activeHorses
-    .filter((h) => h.sex === '牝' && !String(h.role || '').includes('已退役') && Number(h.age) >= 3)
+    .filter((h) => h.sex === '牝' && !isRetiredActiveHorse(h) && Number(h.age) >= 3)
     .map((h) => {
       const st = calcHorseScheduleStats(h, races);
       return { horse: h, isPotBottom: String(h.growth || '').includes('鍋底'), prevG1: Number(h.g1Wins || 0), schedEffG1: st.effG1, totalEffG1: Number(h.g1Wins || 0) + st.effG1 };
@@ -408,7 +452,7 @@ export function calcPotBottomStaggeredRetire(activeHorses, races, ctx = APP) {
 export function calcFleetDashboardStats(ctx = APP) {
   const races = ctx.races || [];
   const tpls = ctx.ps5Templates || [];
-  const actives = (ctx.activeHorses || []).filter((h) => !String(h.role || '').includes('已退役'));
+  const actives = (ctx.activeHorses || []).filter((h) => !isRetiredActiveHorse(h));
   const raceMap = new Map(races.map((r) => [r.name, r]));
 
   const g1Total = races.filter((r) => r.grade === 'G1' || r.grade === 'Jpn1').length;
@@ -452,8 +496,9 @@ export function calcFleetDashboardStats(ctx = APP) {
 export function buildPs5RotationCopyText(horse, races, ctx = APP) {
   const { items } = calcHorseScheduleStats(horse, races);
   const grazeGap = Number(getSchedParam('AUTO_GRAZE_EMPTY_GAP_MIN', 4, ctx)) || 4;
+  const wInfo = resolveActiveHorseWave(horse, null, ctx);
   const lines = [
-    `【PS5 ローテーション登錄表】${horse.nameJp} (${horse.age}歲${horse.sex}・${horse.origin}・${horse.role})`,
+    `【PS5 ローテーション登錄表】${horse.nameJp} (${horse.age}歲${horse.sex}・${horse.origin}・${wInfo.label})`,
     `距離帶：${horse.minDist}-${horse.maxDist}m｜場地：芝${horse.turf} ダ${horse.dirt}｜共 ${items.length} 戰`,
     '----------------------------------------'
   ];
@@ -461,7 +506,7 @@ export function buildPs5RotationCopyText(horse, races, ctx = APP) {
   items.forEach(({ race, pinned }, idx) => {
     if (prev && (race.absWeek - prev.absWeek) >= grazeGap) lines.push('  🌿 建議空檔放牧（回復疲勞／調子）');
     const fly = (race.region && race.region !== horse.origin && (!prev || prev.region !== race.region)) ? '✈️海外遠征 ' : '';
-    lines.push(`${String(idx + 1).padStart(2, '0')}. ${race.month}月${race.week}週｜${fly}${race.name} [${race.grade}/${race.region}/${race.distance}m]${race.eligible3C?' 🏆3冠':''}${pinned?' 📌':''}`);
+    lines.push(`${String(idx + 1).padStart(2, '0')}. ${race.month}月${race.week}週｜${fly}${race.name} [${race.grade}/${race.region}/${race.distance}m]${race.eligible3C ? ' 🏆3冠' : ''}${pinned ? ' 📌' : ''}`);
     prev = race;
   });
   return lines.join('\n');

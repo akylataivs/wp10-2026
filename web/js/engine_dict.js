@@ -1,12 +1,6 @@
 /**
- * WP10 2026 V5.3.1 — Pure Zero-DOM Engine 0/3：engine_dict.js
- * 基礎標準化與靜態字典模組（與 engine_graph.js 解耦，確保單檔輕量 <= 38 KB）：
- * - 34 國後綴剝除 normKey & escHtml
- * - 毛色雙層正規化 normalizeCoatName（アホヌラ 2 字簡寫轉全名 ＋ サッカーボーイ→尾花栃栗毛覆寫 ＋ 移除派手な毛色）
- * - 10 大史實毛色 ALL_10_COATS ＋ 真疾風黑毛組 DARK_SHIPPU_COATS
- * - 外國名馬英日雙向補全 (FOREIGN_EN_FALLBACK) & 賽馬娘繁中官譯 (UMA_TW_DICT)
- * - PS5 五十音排序、國別推斷、sources 複數來源分類（含外部祖先排除）
- * - bossRadar 正確拆解、s7 七角與原味/魔改寫入組裝器 buildMasterHexPayload
+ * WP10 2026 V6.0 — Pure Zero-DOM Engine 0/3：engine_dict.js
+ * isAceHorse 正式納入 V6.0 [印:★] 與 W1 手動覆寫（相容舊 [👑主力]/[角:王牌]）
  */
 
 export function normKey(s) {
@@ -35,19 +29,10 @@ const HISTORICAL_COAT_OVERRIDES = {
 };
 
 const COAT_ABBREV_MAP = {
-  '尾栗': '尾花栗毛',
-  '尾花栗': '尾花栗毛',
-  '尾栃': '尾花栃栗毛',
-  '尾栃栗': '尾花栃栗毛',
-  '尾花栃栗': '尾花栃栗毛',
-  '黒鹿': '黒鹿毛',
-  '青鹿': '青鹿毛',
-  '栃栗': '栃栗毛',
-  '白': '白毛',
-  '芦': '芦毛',
-  '青': '青毛',
-  '鹿': '鹿毛',
-  '栗': '栗毛'
+  '尾栗': '尾花栗毛', '尾花栗': '尾花栗毛',
+  '尾栃': '尾花栃栗毛', '尾栃栗': '尾花栃栗毛', '尾花栃栗': '尾花栃栗毛',
+  '黒鹿': '黒鹿毛', '青鹿': '青鹿毛', '栃栗': '栃栗毛',
+  '白': '白毛', '芦': '芦毛', '青': '青毛', '鹿': '鹿毛', '栗': '栗毛'
 };
 
 export function normalizeCoatName(rawCoat, horseOrName = null) {
@@ -206,7 +191,9 @@ export function classifyMasterSource(h) {
 }
 
 export function isAceHorse(horse) {
-  return Boolean(horse && (String(horse.note || '').includes('[👑主力]') || String(horse.role || '').includes('主力王牌')));
+  if (!horse) return false;
+  const n = String(horse.note || ''), r = String(horse.role || '').trim();
+  return /\[印:★\]|\[👑主力\]|\[角:王牌\]/.test(n) || r.includes('主力王牌') || r === 'W1';
 }
 
 export function toggleAceTagInNote(noteStr, enable) {

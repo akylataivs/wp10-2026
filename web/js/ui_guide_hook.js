@@ -1,8 +1,6 @@
 /**
- * WP10 2026 V5.9.1 — 內建操作指南三入口掛載器 (ui_guide_hook.js)
- * 1. 全站頂部列常駐「📖」按鈕（開新分頁 ./guide.html，絕不中斷操作與 V5.8 待存列）
- * 2. 系統管理第 7 子分頁「📖 操作指南」（內嵌 iframe 預覽＋新分頁／矩陣／軍團直達鍵）
- * 3. 選配引擎 模式3（軍團選種馬）與 模式4（M×N 矩陣）標題列旁「❓說明」錨點直連
+ * WP10 2026 V5.9.5 — 內建操作指南三入口掛載器 (ui_guide_hook.js)
+ * 升級：全部 3 組 MutationObserver 改採 disconnect → 執行 → takeRecords → reconnect，杜絕無效同步旗標空轉。
  */
 import { APP } from './api.js';
 import { formatHorseName } from './engine_graph.js';
@@ -24,7 +22,7 @@ function mountTopbarGuideBtn_() {
   btn.type = 'button';
   btn.className = 'btn sm';
   btn.id = 'btnOpenGuideTop';
-  btn.title = '開啟 V5.9.1 完整操作指南（新分頁・不中斷目前操作與待存列）';
+  btn.title = '開啟完整操作指南（新分頁・不中斷目前操作與待存列）';
   btn.textContent = '📖';
   btn.addEventListener('click', () => openGuideWindow(''));
   const toggleTools = document.getElementById('btnToggleTools');
@@ -49,7 +47,7 @@ function showAdminEmbeddedGuide_(pane, hash = '') {
     box.className = 'card';
     box.style.padding = '8px';
     box.innerHTML = `<div class="card-hd" style="margin-bottom:6px">
-      <div class="card-title">📖 WP10 2026 V5.9.1 完整操作指南（內嵌瀏覽）</div>
+      <div class="card-title">📖 WP10 2026 完整操作指南（內嵌瀏覽）</div>
       <div class="ctl-row" style="margin:0;gap:5px">
         <button type="button" class="btn sm primary" id="adGuideJumpMx">📊 矩陣專章</button>
         <button type="button" class="btn sm gold" id="adGuideJumpArm">🔮 軍團選馬專章</button>
@@ -93,7 +91,6 @@ function patchBreedModeHelpBtns_() {
   const hdr = document.querySelector('#pane-ranch #brModeHeader');
   if (!hdr) return;
 
-  // Mode 3: 軍團選種馬 / 未來高仔出異種接班雷達
   const armCopy = hdr.querySelector('#armCopyTop20');
   if (armCopy && !hdr.querySelector('#armGuideBtn')) {
     const b = document.createElement('button');
@@ -106,7 +103,6 @@ function patchBreedModeHelpBtns_() {
     armCopy.insertAdjacentElement('afterend', b);
   }
 
-  // Mode 4: M×N 全能矩陣＆AI包
   const mxSolver = hdr.querySelector('#mxOpenSolver');
   if (mxSolver && !hdr.querySelector('#mxGuideBtn')) {
     const b = document.createElement('button');
@@ -120,12 +116,10 @@ function patchBreedModeHelpBtns_() {
   }
 }
 
-
 function patchCommanderBilingual_() {
   if (typeof document === 'undefined' || APP.langMode === 'jp') return;
   const pane = document.getElementById('pane-commander');
   if (!pane) return;
-  // Rare coat badges: <strong>nameJp</strong> inside badge spans
   pane.querySelectorAll('.card span.badge > strong').forEach((el) => {
     if (el.dataset.v594Bi) return;
     const raw = (el.textContent || '').trim();
@@ -136,7 +130,6 @@ function patchCommanderBilingual_() {
       el.dataset.v594Bi = '1';
     }
   });
-  // Pot-bottom soleRetire badge: "👑 推薦今年唯一退役：NAME (X勝)"
   pane.querySelectorAll('.card span.badge.b-ok').forEach((el) => {
     if (el.dataset.v594Bi) return;
     const txt = el.textContent || '';
@@ -150,6 +143,26 @@ function patchCommanderBilingual_() {
   });
 }
 
+export function observeSafe_(el, fn) {
+  if (!el || typeof MutationObserver === 'undefined') return null;
+  const opts = { childList: true, subtree: true };
+  let busy = false;
+  const obs = new MutationObserver(() => {
+    if (busy) return;
+    busy = true;
+    obs.disconnect();
+    try {
+      fn();
+    } finally {
+      if (typeof obs.takeRecords === 'function') obs.takeRecords();
+      obs.observe(el, opts);
+      busy = false;
+    }
+  });
+  obs.observe(el, opts);
+  return obs;
+}
+
 export function initGuideHook() {
   if (_guideInited || typeof document === 'undefined') return;
   _guideInited = true;
@@ -159,42 +172,17 @@ export function initGuideHook() {
   initMyRanchExt();
   patchCommanderBilingual_();
 
-  if (typeof MutationObserver !== 'undefined') {
-    const obsOpts = { childList: true, subtree: true };
-    const adminPane = document.getElementById('pane-admin');
-    if (adminPane) {
-      let aGuard = false;
-      new MutationObserver(() => {
-        if (aGuard) return;
-        aGuard = true;
-        try { patchAdminGuideTab_(); } finally { aGuard = false; }
-      }).observe(adminPane, obsOpts);
-    }
-    const ranchPane = document.getElementById('pane-ranch');
-    if (ranchPane) {
-      let rGuard = false;
-      new MutationObserver(() => {
-        if (rGuard) return;
-        rGuard = true;
-        try { patchBreedModeHelpBtns_(); } finally { rGuard = false; }
-      }).observe(ranchPane, obsOpts);
-    }
-    const cmdPane = document.getElementById('pane-commander');
-    if (cmdPane) {
-      let cGuard = false;
-      new MutationObserver(() => {
-        if (cGuard) return;
-        cGuard = true;
-        try { patchCommanderBilingual_(); } finally { cGuard = false; }
-      }).observe(cmdPane, obsOpts);
-    }
-  }
+  observeSafe_(document.getElementById('pane-admin'), patchAdminGuideTab_);
+  observeSafe_(document.getElementById('pane-ranch'), patchBreedModeHelpBtns_);
+  observeSafe_(document.getElementById('pane-commander'), patchCommanderBilingual_);
 
   if (APP && typeof APP.onChange === 'function') {
     APP.onChange((reason) => {
       if (reason === 'tab:admin' || reason === 'all') setTimeout(patchAdminGuideTab_, 0);
       if (reason === 'tab:ranch' || reason === 'all') setTimeout(patchBreedModeHelpBtns_, 0);
-      if (['tab:commander', 'lang', 'all', 'bootstrap', 'master', 'time', 'ranch', 'editMode'].includes(reason)) setTimeout(patchCommanderBilingual_, 0);
+      if (['tab:commander', 'lang', 'all', 'bootstrap', 'master', 'time', 'ranch', 'editMode'].includes(reason)) {
+        setTimeout(patchCommanderBilingual_, 0);
+      }
     });
   }
 }

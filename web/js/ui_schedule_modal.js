@@ -1,16 +1,19 @@
 /**
- * WP10 2026 V5.4.2 — 排程雙 Modal：
+ * WP10 2026 V6.0 — 排程雙 Modal：
  * 1. openBrickScheduleModal(idx)：積木排程與同週換場 + 一鍵確認鎖定
- * 2. openActiveHorseModal(horse, idx)：現役馬完整 8 格六角與下拉參數化 + 既有馬名/生年唯讀防斷鍊 + 精準保留 0 值
+ * 2. openActiveHorseModal(horse, idx)：改採 V6.0 極簡排程波次覆寫（自動/W1/W2/W3/W4/🌱養生），保留「已退役」判斷
  */
 
 import { APP, gasCall, toast, openModalWithHistory, closeTopModal } from './api.js';
 import {
   GRADES, SP_LIST, FIT_LIST, GROWTHS, SHUN_JI_SHO_LIST, DIST_LIST,
-  ACTIVE_ROLE_LIST, ACTIVE_DENSITY_LIST, REGION_LIST
+  ACTIVE_DENSITY_LIST, REGION_LIST
 } from './engine_params.js';
 import { escHtml, normKey, invalidateGraph } from './engine_graph.js';
-import { buildTripleCrownGroups, isHorseEligibleForRace, hasWeekConflict, calcHorseScheduleStats } from './engine_schedule.js';
+import {
+  SCHEDULE_OVERRIDE_LIST, isRetiredActiveHorse,
+  buildTripleCrownGroups, isHorseEligibleForRace, hasWeekConflict, calcHorseScheduleStats
+} from './engine_schedule.js';
 
 function keepZeroInt(v, defVal) {
   if (v === '' || v === null || v === undefined) return defVal;
@@ -47,7 +50,7 @@ export function openBrickScheduleModal(idx, onUpdated) {
   const getOtherUsedSet = () => {
     const set = new Set();
     (APP.activeHorses || []).forEach((h, i) => {
-      if (i === idx || String(h.role || '').includes('已退役')) return;
+      if (i === idx || isRetiredActiveHorse(h)) return;
       (h.schedule || []).forEach((s) => set.add(typeof s === 'string' ? s : s.name));
     });
     return set;
@@ -68,82 +71,82 @@ export function openBrickScheduleModal(idx, onUpdated) {
     }).slice(0, 35);
 
     body.innerHTML = `
-      <div class="card-hd">
-        <div class="card-title">🧱 積木排程與同週換場：${escHtml(horse.nameJp)} <span class="badge b-sp">${horse.age}歲${horse.sex}・${horse.origin}・${horse.minDist}-${horse.maxDist}m・芝${horse.turf} ダ${horse.dirt}</span></div>
-        <button class="btn sm" id="bkClose">✕</button>
-      </div>
+    <div class="card-hd">
+      <div class="card-title">🧱 積木排程與同週換場：${escHtml(horse.nameJp)} <span class="badge b-sp">${horse.age}歲${horse.sex}・${horse.origin}・${horse.minDist}-${horse.maxDist}m・芝${horse.turf} ダ${horse.dirt}</span></div>
+      <button class="btn sm" id="bkClose">✕</button>
+    </div>
 
-      <div class="card" style="padding:8px 10px">
-        <div class="ctl-row" style="margin-bottom:5px">
-          <strong style="font-size:12px">套用 07 表範本：</strong>
-          <select id="bkTplSel" style="max-width:270px">
-            <option value="">-- 選擇 07 範本疊加 (${APP.ps5Templates.length}套) --</option>
-            ${APP.ps5Templates.map((t) => `<option value="${escHtml(t.id)}" ${horse.templateId===t.id?'selected':''}>${escHtml(t.id)}｜${escHtml(t.name)} (${t.age}歲/${t.sex}/${t.track})</option>`).join('')}
-          </select>
-          <button class="btn sm primary" id="bkApplyTpl">📥 套用範本</button>
-          <button class="btn sm danger" id="bkClearUnpin">🧹 清空未釘選</button>
-          <label style="font-size:12px;display:inline-flex;gap:4px;align-items:center;color:${horse.locked?'var(--green)':'var(--muted)'}">
-            <input type="checkbox" id="bkLockHorse" ${horse.locked?'checked':''} style="width:auto">🔒確認鎖定本馬排程
-          </label>
-        </div>
-        <div style="font-size:11.5px;color:var(--muted);margin-bottom:4px">🏆 官方三冠一鍵原子疊加（金字=+4三冠資格）：</div>
-        <div class="chip-bar">
-          ${tcGroups.map((g, gi) => {
-            const elig = g.races.filter((r) => isHorseEligibleForRace(horse, r, APP)).length;
-            if (elig < Math.min(2, g.needCount)) return '';
-            const hits = g.races.filter((r) => curNames.has(r.name)).length;
-            return `<button class="chip ${hits>=g.needCount?'active':''} bk-add-tc" data-gi="${gi}" style="${g.eligible3C?'border-color:var(--gold)':''}">
-              ${g.eligible3C?'🏆':'🎖️'} ${escHtml(g.name)} (${hits}/${g.needCount})
-            </button>`;
-          }).join('') || '<span class="muted">目前年齡/場地無可組官方三冠</span>'}
-        </div>
+    <div class="card" style="padding:8px 10px">
+      <div class="ctl-row" style="margin-bottom:5px">
+        <strong style="font-size:12px">套用 07 表範本：</strong>
+        <select id="bkTplSel" style="max-width:270px">
+          <option value="">-- 選擇 07 範本疊加 (${APP.ps5Templates.length}套) --</option>
+          ${APP.ps5Templates.map((t) => `<option value="${escHtml(t.id)}" ${horse.templateId === t.id ? 'selected' : ''}>${escHtml(t.id)}｜${escHtml(t.name)} (${t.age}歲/${t.sex}/${t.track})</option>`).join('')}
+        </select>
+        <button class="btn sm primary" id="bkApplyTpl">📥 套用範本</button>
+        <button class="btn sm danger" id="bkClearUnpin">🧹 清空未釘選</button>
+        <label style="font-size:12px;display:inline-flex;gap:4px;align-items:center;color:${horse.locked ? 'var(--green)' : 'var(--muted)'}">
+          <input type="checkbox" id="bkLockHorse" ${horse.locked ? 'checked' : ''} style="width:auto">🔒確認鎖定本馬排程
+        </label>
       </div>
+      <div style="font-size:11.5px;color:var(--muted);margin-bottom:4px">🏆 官方三冠一鍵原子疊加（金字=+4三冠資格）：</div>
+      <div class="chip-bar">
+        ${tcGroups.map((g, gi) => {
+          const elig = g.races.filter((r) => isHorseEligibleForRace(horse, r, APP)).length;
+          if (elig < Math.min(2, g.needCount)) return '';
+          const hits = g.races.filter((r) => curNames.has(r.name)).length;
+          return `<button class="chip ${hits >= g.needCount ? 'active' : ''} bk-add-tc" data-gi="${gi}" style="${g.eligible3C ? 'border-color:var(--gold)' : ''}">
+            ${g.eligible3C ? '🏆' : '🎖️'} ${escHtml(g.name)} (${hits}/${g.needCount})
+          </button>`;
+        }).join('') || '<span class="muted">目前年齡/場地無可組官方三冠</span>'}
+      </div>
+    </div>
 
-      <div class="card" style="padding:8px 10px">
-        <div class="card-hd" style="margin-bottom:5px">
-          <strong style="font-size:12.5px">📅 已排賽事清單（共 ${st.count} 場｜實質G1: ${st.effG1}｜${st.totalPrizeYi} 億）</strong>
-        </div>
-        <div class="tbl-wrap"><table>
-          <thead><tr><th>月週</th><th>賽事</th><th>格/區/距</th><th>同週換場</th><th>釘 / 刪</th></tr></thead>
-          <tbody>
-            ${st.items.map(({ race, pinned }) => {
-              const sameWk = races.filter((r) => r.absWeek === race.absWeek && r.name !== race.name && !curNames.has(r.name) && isHorseEligibleForRace(horse, r, APP));
-              return `<tr>
-                <td class="mono">${race.month}月${race.week}週</td>
-                <td><strong>${escHtml(race.name)}</strong> ${race.eligible3C?'<span class="badge b-warn">3冠</span>':''} ${usedOther.has(race.name)?'<span class="badge b-danger">⚠️撞隊友</span>':''}</td>
-                <td>${race.grade}/${race.region}/${race.distance}m</td>
-                <td>${sameWk.length ? `<select class="bk-swap" data-old="${escHtml(race.name)}" style="font-size:11.5px;padding:3px 5px"><option value="">-- 換場(${sameWk.length}) --</option>${sameWk.map((sw)=>`<option value="${escHtml(sw.name)}">${escHtml(sw.name)} [${sw.grade}/${sw.region}/${sw.distance}m${usedOther.has(sw.name)?'⚠️撞':''}]</option>`).join('')}</select>` : '<span class="muted" style="font-size:11px">-</span>'}</td>
-                <td style="white-space:nowrap">
-                  <button class="btn sm ${pinned?'warn':''} bk-pin" data-nm="${escHtml(race.name)}">${pinned?'📌':'📍'}</button>
-                  <button class="btn sm danger bk-del" data-nm="${escHtml(race.name)}">✕</button>
-                </td>
-              </tr>`;
-            }).join('') || '<tr><td colspan="5" class="muted">目前尚未排定賽事。</td></tr>'}
-          </tbody>
-        </table></div>
+    <div class="card" style="padding:8px 10px">
+      <div class="card-hd" style="margin-bottom:5px">
+        <strong style="font-size:12.5px">📅 已排賽事清單（共 ${st.count} 場｜實質G1: ${st.effG1}｜${st.totalPrizeYi} 億）</strong>
       </div>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>月週</th><th>賽事</th><th>格/區/距</th><th>同週換場</th><th>釘 / 刪</th></tr></thead>
+        <tbody>
+          ${st.items.map(({ race, pinned }) => {
+            const sameWk = races.filter((r) => r.absWeek === race.absWeek && r.name !== race.name && !curNames.has(r.name) && isHorseEligibleForRace(horse, r, APP));
+            return `<tr>
+              <td class="mono">${race.month}月${race.week}週</td>
+              <td><strong>${escHtml(race.name)}</strong> ${race.eligible3C ? '<span class="badge b-warn">3冠</span>' : ''} ${usedOther.has(race.name) ? '<span class="badge b-danger">⚠️撞隊友</span>' : ''}</td>
+              <td>${race.grade}/${race.region}/${race.distance}m</td>
+              <td>${sameWk.length ? `<select class="bk-swap" data-old="${escHtml(race.name)}" style="font-size:11.5px;padding:3px 5px"><option value="">-- 換場(${sameWk.length}) --</option>${sameWk.map((sw) => `<option value="${escHtml(sw.name)}">${escHtml(sw.name)} [${sw.grade}/${sw.region}/${sw.distance}m${usedOther.has(sw.name) ? '⚠️撞' : ''}]</option>`).join('')}</select>` : '<span class="muted" style="font-size:11px">-</span>'}</td>
+              <td style="white-space:nowrap">
+                <button class="btn sm ${pinned ? 'warn' : ''} bk-pin" data-nm="${escHtml(race.name)}">${pinned ? '📌' : '📍'}</button>
+                <button class="btn sm danger bk-del" data-nm="${escHtml(race.name)}">✕</button>
+              </td>
+            </tr>`;
+          }).join('') || '<tr><td colspan="5" class="muted">目前尚未排定賽事。</td></tr>'}
+        </tbody>
+      </table></div>
+    </div>
 
-      <div class="card" style="padding:8px 10px">
-        <div class="ctl-row">
-          <strong style="font-size:12px">🔍 06 賽事總庫手動加賽：</strong>
-          <select id="bkReg" style="width:auto">${['ALL','JP','EU','US','HK','UAE','OS'].map((x)=>`<option value="${x}" ${addReg===x?'selected':''}>${x==='ALL'?'全6區':x}</option>`).join('')}</select>
-          <select id="bkGrd" style="width:auto"><option value="G1" ${addGrade==='G1'?'selected':''}>G1/Jpn1</option><option value="G23" ${addGrade==='G23'?'selected':''}>G2/G3</option><option value="ALL" ${addGrade==='ALL'?'selected':''}>全部</option></select>
-          <input type="text" id="bkQ" value="${escHtml(addQ)}" placeholder="搜尋賽名..." style="max-width:160px">
-        </div>
-        <div style="display:flex;flex-wrap:wrap;gap:5px;max-height:140px;overflow-y:auto">
-          ${addPool.map((r) => {
-            const conf = hasWeekConflict(st.items.map((x) => x.race), r, horse, APP);
-            const collide = usedOther.has(r.name);
-            return `<button class="btn sm bk-add-one" data-nm="${escHtml(r.name)}" style="${collide?'border-color:var(--red)':conf?'border-color:var(--gold)':''}">
-              ＋ ${r.month}月${r.week}週 ${escHtml(r.name)} (${r.grade}/${r.region}${collide?'⚠️撞':conf?'⏱️近':''})
-            </button>`;
-          }).join('') || '<span class="muted" style="font-size:11.5px">無符合條件之可加賽事。</span>'}
-        </div>
+    <div class="card" style="padding:8px 10px">
+      <div class="ctl-row">
+        <strong style="font-size:12px">🔍 06 賽事總庫手動加賽：</strong>
+        <select id="bkReg" style="width:auto">${['ALL', 'JP', 'EU', 'US', 'HK', 'UAE', 'OS'].map((x) => `<option value="${x}" ${addReg === x ? 'selected' : ''}>${x === 'ALL' ? '全6區' : x}</option>`).join('')}</select>
+        <select id="bkGrd" style="width:auto"><option value="G1" ${addGrade === 'G1' ? 'selected' : ''}>G1/Jpn1</option><option value="G23" ${addGrade === 'G23' ? 'selected' : ''}>G2/G3</option><option value="ALL" ${addGrade === 'ALL' ? 'selected' : ''}>全部</option></select>
+        <input type="text" id="bkQ" value="${escHtml(addQ)}" placeholder="搜尋賽名..." style="max-width:160px">
       </div>
+      <div style="display:flex;flex-wrap:wrap;gap:5px;max-height:140px;overflow-y:auto">
+        ${addPool.map((r) => {
+          const conf = hasWeekConflict(st.items.map((x) => x.race), r, horse, APP);
+          const collide = usedOther.has(r.name);
+          return `<button class="btn sm bk-add-one" data-nm="${escHtml(r.name)}" style="${collide ? 'border-color:var(--red)' : conf ? 'border-color:var(--gold)' : ''}">
+            ＋ ${r.month}月${r.week}週 ${escHtml(r.name)} (${r.grade}/${r.region}${collide ? '⚠️撞' : conf ? '⏱️近' : ''})
+          </button>`;
+        }).join('') || '<span class="muted" style="font-size:11.5px">無符合條件之可加賽事。</span>'}
+      </div>
+    </div>
 
-      <div class="ctl-row" style="justify-content:flex-end;margin:0">
-        <button class="btn primary" id="bkSaveNow">💾 單列儲存排程回 05 表</button>
-      </div>
+    <div class="ctl-row" style="justify-content:flex-end;margin:0">
+      <button class="btn primary" id="bkSaveNow">💾 單列儲存排程回 05 表</button>
+    </div>
     `;
 
     body.querySelector('#bkClose').addEventListener('click', () => { closeTopModal(false); onUpdated?.(); });
@@ -230,67 +233,69 @@ export function openActiveHorseModal(horseObj = null, idx = -1) {
     nameJp: '', birthYear: APP.gameYear - 3, age: 3, sex: '牡', sireRaw: 'トキノミノル', origin: 'JP',
     speedGrade: 'A', shunpatsu: 'A', konjo: 'A', power: 'A', junan: 'A', seishin: 'A', kashikosa: 'A', kenko: 'A',
     turf: '◎', dirt: '△', shun: 5, ji: 5, sho: 4, minDist: 1600, maxDist: 2400, growth: '早め',
-    role: '👑主力王牌', density: '一般', debut2yoApproved: false, debut2yoWeek: '6月3週',
+    role: '自動', density: '一般', debut2yoApproved: false, debut2yoWeek: '6月3週',
     locked: false, templateId: '', uniqueTrait: '', g1Wins: 0, schedule: [], note: ''
   };
   const opt = (arr, v) => {
     const sv = (v === null || v === undefined) ? '' : String(v);
     const full = (sv !== '' && !arr.includes(sv)) ? [sv, ...arr] : arr;
-    return full.map((x) => `<option value="${escHtml(x)}" ${sv===x?'selected':''}>${escHtml(x)}</option>`).join('');
+    return full.map((x) => `<option value="${escHtml(x)}" ${sv === x ? 'selected' : ''}>${escHtml(x)}</option>`).join('');
   };
+  const roleChoices = isRetiredActiveHorse(h) ? [h.role, ...SCHEDULE_OVERRIDE_LIST] : SCHEDULE_OVERRIDE_LIST;
+  const roleVal = isRetiredActiveHorse(h) ? h.role : (SCHEDULE_OVERRIDE_LIST.includes(h.role) ? h.role : '自動');
   const body = document.getElementById('editModalBody');
   const roAttr = !isNew ? 'readonly style="opacity:0.75;cursor:not-allowed"' : '';
 
   body.innerHTML = `
-    <div class="card-hd">
-      <div class="card-title">${isNew ? '➕ 手動新增現役賽馬 (05表)' : '✏️ 編輯現役馬全六角與區域：' + escHtml(h.nameJp)}</div>
-      <div class="ctl-row" style="margin:0">
-        <button class="btn sm gold" id="amMax79">⚡ 魔改79全S+</button>
-        <button class="btn sm" id="amClose">✕</button>
-      </div>
+  <div class="card-hd">
+    <div class="card-title">${isNew ? '➕ 手動新增現役賽馬 (05表)' : '✏️ 編輯現役馬全六角與波次：' + escHtml(h.nameJp)}</div>
+    <div class="ctl-row" style="margin:0">
+      <button class="btn sm gold" id="amMax79">⚡ 魔改79全S+</button>
+      <button class="btn sm" id="amClose">✕</button>
     </div>
-    ${!isNew ? '<div class="muted" style="font-size:11px;margin-bottom:6px">🔒 改名或修正生年請由 01 牧場編輯或命名助手執行，自動聯動三表與後代（此處鎖定防 01/05 斷鍊）。</div>' : ''}
-    <div class="grid-4">
-      <div class="field"><label>馬名 *</label><input type="text" id="amName" value="${escHtml(h.nameJp)}" ${roAttr}></div>
-      <div class="field"><label>生年</label><input type="number" id="amYr" value="${h.birthYear}" ${roAttr}></div>
-      <div class="field"><label>年齡</label><input type="number" id="amAge" value="${h.age}"></div>
-      <div class="field"><label>性別</label><select id="amSex">${opt(['牡','牝'], h.sex)}</select></div>
-      <div class="field"><label>父馬名</label><input type="text" id="amSire" value="${escHtml(h.sireRaw||'')}"></div>
-      <div class="field"><label>定位</label><select id="amRole">${opt(ACTIVE_ROLE_LIST, h.role)}</select></div>
-      <div class="field"><label>廄舍國別 (JP/US/EU)</label><select id="amOrig">${opt(REGION_LIST, h.origin)}</select></div>
-      <div class="field"><label>出賽密度</label><select id="amDens">${opt(ACTIVE_DENSITY_LIST, h.density)}</select></div>
-      <div class="field"><label>SP速度</label><select id="amSP">${opt(SP_LIST, h.speedGrade)}</select></div>
-      <div class="field"><label>瞬発</label><select id="amShunp">${opt(GRADES, h.shunpatsu)}</select></div>
-      <div class="field"><label>根性</label><select id="amKonjo">${opt(GRADES, h.konjo)}</select></div>
-      <div class="field"><label>パワー</label><select id="amPower">${opt(GRADES, h.power)}</select></div>
-      <div class="field"><label>柔軟</label><select id="amJunan">${opt(GRADES, h.junan)}</select></div>
-      <div class="field"><label>精神</label><select id="amSeish">${opt(GRADES, h.seishin)}</select></div>
-      <div class="field"><label>賢さ</label><select id="amKashi">${opt(GRADES, h.kashikosa)}</select></div>
-      <div class="field"><label>健康</label><select id="amKenko">${opt(GRADES, h.kenko)}</select></div>
-      <div class="field"><label>芝 / ダ</label><div style="display:flex;gap:4px"><select id="amTurf">${opt(FIT_LIST, h.turf)}</select><select id="amDirt">${opt(FIT_LIST, h.dirt)}</select></div></div>
-      <div class="field"><label>瞬 / 持 / 消</label><div style="display:flex;gap:3px"><select id="amShun">${opt(SHUN_JI_SHO_LIST, h.shun ?? 5)}</select><select id="amJi">${opt(SHUN_JI_SHO_LIST, h.ji ?? 5)}</select><select id="amSho">${opt(SHUN_JI_SHO_LIST, h.sho ?? 4)}</select></div></div>
-      <div class="field"><label>最短 / 最長距離</label><div style="display:flex;gap:3px"><select id="amMinD">${opt(DIST_LIST, h.minDist || 1600)}</select><select id="amMaxD">${opt(DIST_LIST, h.maxDist || 2400)}</select></div></div>
-      <div class="field"><label>成長型（含鍋底）</label><select id="amGrow">${opt(GROWTHS, h.growth)}</select></div>
-      <div class="field"><label>已贏 G1 數</label><input type="number" step="0.5" id="amG1" value="${h.g1Wins||0}"></div>
-      <div class="field"><label>套用 07 範本</label><select id="amTpl"><option value="">自動</option>${APP.ps5Templates.map((t)=>`<option value="${escHtml(t.id)}" ${h.templateId===t.id?'selected':''}>${escHtml(t.id)}-${escHtml(t.name)}</option>`).join('')}</select></div>
-      <div class="field"><label>2歲核准 / 出道週</label><div style="display:flex;gap:5px;align-items:center"><input type="checkbox" id="am2yo" ${h.debut2yoApproved?'checked':''} style="width:auto"><input type="text" id="am2wk" value="${escHtml(h.debut2yoWeek||'6月3週')}"></div></div>
-      <div class="field"><label>固有特性</label><input type="text" id="amTrait" value="${escHtml(h.uniqueTrait||'')}"></div>
-    </div>
-    <div class="ctl-row" style="margin-top:8px">
-      <input type="text" id="amNote" value="${escHtml(h.note||'')}" placeholder="備註..." style="flex:1">
-      <label style="font-size:12px;display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="amLock" ${h.locked?'checked':''} style="width:auto">🔒鎖定排程</label>
-      <label style="font-size:12px;display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="amSync01" checked style="width:auto">🔄同步更新 01 表能力與區域</label>
-    </div>
-    <div class="ctl-row" style="justify-content:space-between;margin-top:10px">
-      ${!isNew ? '<button class="btn danger" id="amDel">🗑️ 刪除現役馬 (05表)</button>' : '<span></span>'}
-      <button class="btn primary" id="amSave">💾 單列 Upsert 儲存</button>
-    </div>
+  </div>
+  ${!isNew ? '<div class="muted" style="font-size:11px;margin-bottom:6px">🔒 改名或修正生年請由 01 牧場編輯或命名助手執行，自動聯動三表與後代（此處鎖定防 01/05 斷鍊）。</div>' : ''}
+  <div class="grid-4">
+    <div class="field"><label>馬名 *</label><input type="text" id="amName" value="${escHtml(h.nameJp)}" ${roAttr}></div>
+    <div class="field"><label>生年</label><input type="number" id="amYr" value="${h.birthYear}" ${roAttr}></div>
+    <div class="field"><label>年齡</label><input type="number" id="amAge" value="${h.age}"></div>
+    <div class="field"><label>性別</label><select id="amSex">${opt(['牡', '牝'], h.sex)}</select></div>
+    <div class="field"><label>父馬名</label><input type="text" id="amSire" value="${escHtml(h.sireRaw || '')}"></div>
+    <div class="field"><label>排程波次覆寫</label><select id="amRole">${opt(roleChoices, roleVal)}</select></div>
+    <div class="field"><label>廄舍國別 (JP/US/EU)</label><select id="amOrig">${opt(REGION_LIST, h.origin)}</select></div>
+    <div class="field"><label>出賽密度</label><select id="amDens">${opt(ACTIVE_DENSITY_LIST, h.density)}</select></div>
+    <div class="field"><label>SP速度</label><select id="amSP">${opt(SP_LIST, h.speedGrade)}</select></div>
+    <div class="field"><label>瞬発</label><select id="amShunp">${opt(GRADES, h.shunpatsu)}</select></div>
+    <div class="field"><label>根性</label><select id="amKonjo">${opt(GRADES, h.konjo)}</select></div>
+    <div class="field"><label>パワー</label><select id="amPower">${opt(GRADES, h.power)}</select></div>
+    <div class="field"><label>柔軟</label><select id="amJunan">${opt(GRADES, h.junan)}</select></div>
+    <div class="field"><label>精神</label><select id="amSeish">${opt(GRADES, h.seishin)}</select></div>
+    <div class="field"><label>賢さ</label><select id="amKashi">${opt(GRADES, h.kashikosa)}</select></div>
+    <div class="field"><label>健康</label><select id="amKenko">${opt(GRADES, h.kenko)}</select></div>
+    <div class="field"><label>芝 / ダ</label><div style="display:flex;gap:4px"><select id="amTurf">${opt(FIT_LIST, h.turf)}</select><select id="amDirt">${opt(FIT_LIST, h.dirt)}</select></div></div>
+    <div class="field"><label>瞬 / 持 / 消</label><div style="display:flex;gap:3px"><select id="amShun">${opt(SHUN_JI_SHO_LIST, h.shun ?? 5)}</select><select id="amJi">${opt(SHUN_JI_SHO_LIST, h.ji ?? 5)}</select><select id="amSho">${opt(SHUN_JI_SHO_LIST, h.sho ?? 4)}</select></div></div>
+    <div class="field"><label>最短 / 最長距離</label><div style="display:flex;gap:3px"><select id="amMinD">${opt(DIST_LIST, h.minDist || 1600)}</select><select id="amMaxD">${opt(DIST_LIST, h.maxDist || 2400)}</select></div></div>
+    <div class="field"><label>成長型（含鍋底）</label><select id="amGrow">${opt(GROWTHS, h.growth)}</select></div>
+    <div class="field"><label>已贏 G1 數</label><input type="number" step="0.5" id="amG1" value="${h.g1Wins || 0}"></div>
+    <div class="field"><label>套用 07 範本</label><select id="amTpl"><option value="">自動</option>${APP.ps5Templates.map((t) => `<option value="${escHtml(t.id)}" ${h.templateId === t.id ? 'selected' : ''}>${escHtml(t.id)}-${escHtml(t.name)}</option>`).join('')}</select></div>
+    <div class="field"><label>2歲核准 / 出道週</label><div style="display:flex;gap:5px;align-items:center"><input type="checkbox" id="am2yo" ${h.debut2yoApproved ? 'checked' : ''} style="width:auto"><input type="text" id="am2wk" value="${escHtml(h.debut2yoWeek || '6月3週')}"></div></div>
+    <div class="field"><label>固有特性</label><input type="text" id="amTrait" value="${escHtml(h.uniqueTrait || '')}"></div>
+  </div>
+  <div class="ctl-row" style="margin-top:8px">
+    <input type="text" id="amNote" value="${escHtml(h.note || '')}" placeholder="備註..." style="flex:1">
+    <label style="font-size:12px;display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="amLock" ${h.locked ? 'checked' : ''} style="width:auto">🔒鎖定排程</label>
+    <label style="font-size:12px;display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="amSync01" checked style="width:auto">🔄同步更新 01 表能力與區域</label>
+  </div>
+  <div class="ctl-row" style="justify-content:space-between;margin-top:10px">
+    ${!isNew ? '<button class="btn danger" id="amDel">🗑️ 刪除現役馬 (05表)</button>' : '<span></span>'}
+    <button class="btn primary" id="amSave">💾 單列 Upsert 儲存</button>
+  </div>
   `;
   openModalWithHistory('editModal');
 
   body.querySelector('#amMax79').addEventListener('click', () => {
     body.querySelector('#amSP').value = '79';
-    ['#amShunp','#amKonjo','#amPower','#amJunan','#amSeish','#amKashi','#amKenko'].forEach((id) => { body.querySelector(id).value = 'S+'; });
+    ['#amShunp', '#amKonjo', '#amPower', '#amJunan', '#amSeish', '#amKashi', '#amKenko'].forEach((id) => { body.querySelector(id).value = 'S+'; });
     const gSel = body.querySelector('#amGrow');
     if (!String(gSel.value).includes('鍋底')) gSel.value = gSel.value ? (gSel.value + '鍋底') : '早め鍋底';
     toast('⚡ 已套用魔改滿配：SP 79・7 項全 S+・鍋底！');
