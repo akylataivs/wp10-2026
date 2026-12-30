@@ -1,13 +1,13 @@
-// WP10 2026 V5.6-P1B — 憲法UI條、[角:...]多型讀寫(方案A零動01_API)與BREED_ASSIGN_V1近2季同步
+// WP10 2026 V5.9.2 — 憲法UI條、8角色[角:...]讀寫＋方案A(設王牌自動同步👑主力)與BREED_ASSIGN_V1近2季同步
 import { APP, gasCall, toast } from './api.js';
-import { stageRoleChange, stageParamChange } from './engine_stage.js';
+import { stageRoleChange, stageAceChange, stageParamChange } from './engine_stage.js';
 import { normKey, escHtml, invalidateGraph, getBannedRootList } from './engine_graph.js';
 import {
   STRATEGY_PARAM_KEY, BREED_ASSIGN_PARAM_KEY, FACILITY_MODES, FILLY_POLICIES,
-  ROLE_LIST, ROLE_LABELS, loadStrategyProfile, upsertScheduleParam, pruneAssignYears,
-  setRoleTagInNote, getRoleFromNote, shouldShowByFillyPolicy, evaluateFictionalHorse
+  ROLE_LIST, ROLE_LABELS, ROLE_RANK, PROTECTED_ROLES, loadStrategyProfile, upsertScheduleParam, pruneAssignYears,
+  setRoleTagInNote, getRoleFromNote, shouldShowByFillyPolicy, evaluateFictionalHorse, suggestRoleFromFictionalEval
 } from './engine_strategy.js';
-export { ROLE_LIST, ROLE_LABELS, loadStrategyProfile, getRoleFromNote, setRoleTagInNote };
+export { ROLE_LIST, ROLE_LABELS, ROLE_RANK, PROTECTED_ROLES, loadStrategyProfile, getRoleFromNote, setRoleTagInNote, suggestRoleFromFictionalEval };
 
 const ASSIGN_LS_PREFIX = 'wp10_v55_breed_assign_';
 const SYNC_HINT = '他機切換請重整頁面或點 ☁️ 全量重載';
@@ -78,13 +78,31 @@ function patchLocalRole_(items, role) {
   const ks = new Set(items.map((it) => `${normKey(it.nameJp)}_${Number(it.birthYear) || 0}`));
   [APP.ranch, APP.activeHorses].forEach((arr) => { if (Array.isArray(arr)) arr.forEach((h) => { if (ks.has(`${normKey(h.nameJp)}_${Number(h.birthYear) || 0}`)) h.note = setRoleTagInNote(h.note, role); }); });
 }
+function syncAceForKingRole_(items, ctx = APP) {
+  let synced = 0;
+  (items || []).forEach((it) => {
+    if (!it || !it.nameJp) return;
+    const nk = normKey(it.nameJp), yr = Number(it.birthYear) || 0;
+    const h01 = (ctx.ranch || []).find((x) => normKey(x.nameJp) === nk && (!yr || Number(x.birthYear) === yr));
+    const h05 = !h01 ? (ctx.activeHorses || []).find((x) => normKey(x.nameJp) === nk && (!yr || Number(x.birthYear) === yr)) : null;
+    const target = h01 || h05;
+    if (target && !String(target.note || '').includes('[👑主力]')) {
+      stageAceChange(target, true, h01 ? 'ranch' : 'active', ctx);
+      synced++;
+    }
+  });
+  return synced;
+}
 export async function applyBatchRoleChange(items = [], role = '', opts = {}) {
   if (!items.length) return { ok: false };
   const cr = ROLE_LIST.includes(String(role || '')) ? String(role || '') : '';
   if (!opts.immediate) {
     stageRoleChange(items, cr, { syncToActive: true }, APP);
-    toast(cr ? `🏷️ 已暫存角色 [角:${cr}]（${items.length}筆・點下方確認更新寫入）` : `已暫存清除角色（${items.length}筆）`, 1800);
-    return { ok: true, staged: true };
+    const aceSynced = (cr === '王牌' && opts.autoSyncAce !== false) ? syncAceForKingRole_(items, APP) : 0;
+    toast(cr
+      ? `🏷️ 已暫存角色 [角:${cr}]${aceSynced ? `（同步點亮👑主力×${aceSynced}）` : ''}（${items.length}筆・點下方確認更新寫入）`
+      : `已暫存清除角色（${items.length}筆）`, 2000);
+    return { ok: true, staged: true, aceSynced };
   }
   try {
     const r = await gasCall('batchSetHorseMark', { items, mark: { role: cr }, syncToActive: true });
@@ -100,7 +118,7 @@ export const applyHorseRoleChange = (h, role) => (!h || !h.nameJp) ? Promise.res
 
 export function renderRoleSelectHtml(h, key) {
   const cur = getRoleFromNote(h && h.note);
-  return `<select class="reg-sel role-tag-sel" data-rkey="${escHtml(String(key))}" title="[角:...]角色(雙寫01/05・不影響印記)">${ROLE_LIST.map((r) => `<option value="${escHtml(r)}" ${cur === r ? 'selected' : ''}>${r ? escHtml(ROLE_LABELS[r] || r) : '角:無'}</option>`).join('')}</select>`;
+  return `<select class="reg-sel role-tag-sel" data-rkey="${escHtml(String(key))}" title="[角:...]8大角色(雙寫01/05・設👑王牌自動同步👑主力)">${ROLE_LIST.map((r) => `<option value="${escHtml(r)}" ${cur === r ? 'selected' : ''}>${r ? escHtml(ROLE_LABELS[r] || r) : '角:無'}</option>`).join('')}</select>`;
 }
 export function evaluateMyRanchFillyView(list, prof = null, ctx = APP) {
   const p = prof || loadStrategyProfile(ctx), visible = [], folded = [];

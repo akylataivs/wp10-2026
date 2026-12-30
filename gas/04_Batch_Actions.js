@@ -1,6 +1,6 @@
-// WP10 2026 V5.6-P1B — 04_Batch_Actions.js (pure BMP, polymorphic payload.mark for 0-line 01_API)
+// WP10 2026 V5.9.2 — 04_Batch_Actions.js (pure BMP, 8 strategic roles + staged commit)
 const VALID_MARKS_GAS_ = ['\u2605','\u25CE','\u25EF','\u25B2','\u25B3'];
-const VALID_ROLES_GAS_ = ['\u738B\u724C','\u7368\u82D7','\u5EFA\u7CFB','\u6D17\u8840','\u6E05\u5009'];
+const VALID_ROLES_GAS_ = ['\u738B\u724C','\u5099\u63F4','\u526F\u7CFB','\u7368\u82D7','\u5EFA\u7CFB','\u6D17\u8840','\u73CD\u85CF','\u6E05\u5009'];
 function parseMarkRoleArgGas_(arg) {
 if (arg && typeof arg === 'object' && !Array.isArray(arg)) {
 const hasMark = Object.prototype.hasOwnProperty.call(arg,'mark');
