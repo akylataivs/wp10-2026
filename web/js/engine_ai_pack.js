@@ -1,7 +1,7 @@
-// WP10 2026 V5.6-P2A — Zero-DOM Founder 3+1 Macro Snapshot, M×N Matrix, AI War Room Packet, Diff/History, Safe JSON Validator & PS5 3-Timepoint Cards
+// WP10 2026 V5.9 — Zero-DOM Founder 3+1 Macro Snapshot, M×N Matrix, AI War Room Packet, Diff/History, Safe JSON Validator (incl. wishAdd) & PS5 3-Timepoint Cards
 import { APP } from './api.js';
 import { cleanPlaceholder, mergeHorseWithMaster } from './engine_params.js';
-import { normKey, compareGojuon, getHistoricalAlertsForYear, isAceHorse } from './engine_dict.js';
+import { normKey, compareGojuon, getHistoricalAlertsForYear, isAceHorse, classifyMasterSource } from './engine_dict.js';
 import { buildGraphIndex, getSchedParam, getBannedRootList, getOutcrossSiresList, calcFounderGeneration, formatHorseName } from './engine_graph.js';
 import { calcBreedingV51 } from './engine_breeding.js';
 import {
@@ -32,6 +32,10 @@ export const MEETING_PROMPTS = {
   DEC_RETIRE: {
     id: 'DEC_RETIRE', label: '📅 12/2週 退役、轉洲與建系會議',
     prompt: '12/2週 退役轉洲與建系會議 — 請裁定唯一雙因子退役母馬、3歲速退工具馬、留4歲王牌與JP⇄US⇄EU跨洲移籍JSON'
+  },
+  BUY_MARES: {
+    id: 'BUY_MARES', label: '🛒 年度最佳母馬決選（繁殖庫＋競技庫）',
+    prompt: '年度最佳母馬決選（繁殖庫＋競技庫）— 請從候選矩陣挑出最值得投資的母馬，兼顧純繁即戰力 vs 競技庫79/S+長壽潛力、百搭神母(AVG) vs 核彈專武(MAX)、三洲配置與防ロスト，結尾附 wishAdd JSON 以便一鍵回匯待買清單'
   }
 };
 
@@ -141,7 +145,6 @@ export function buildFounderMacroSnapshot(ctx = APP, opts = {}) {
   ranch.filter((h) => ['現役中', '幼駒'].includes(h.ranchStatus)).forEach(addProspect);
   (ctx.activeHorses || []).filter((h) => !String(h.role || '').includes('已退役')).forEach(addProspect);
 
-  // Branch D anti-accidental-promotion hard thresholds: region>=9.5% | world>=7.5% | sublines>=1
   const branchDSublines = sysList.filter((s) => s && s.kind === '子' && normKey(s.parentJp) === founderKey && normKey(s.jp) !== founderKey && String(s.status || '').includes('確立')).length;
   const maxRegPct = Math.max(pcts.jp, pcts.us, pcts.eu);
   const dAlerts = [];
@@ -318,22 +321,16 @@ export function buildAICompactPacket(matrix, opts = {}, ctx = APP) {
     const agePart = r.retCd && r.retCd.age !== null
       ? `${r.retCd.age}/${r.retCd.isOwnRanch ? `${r.retCd.seasonsLeft}季` : (r.retCd.yearsLeft !== null ? `${r.retCd.yearsLeft}年` : '-')}`
       : (r.isHist ? '-' : '架空');
-    const scoreCells = r.cells.map((c) => {
-      if (c.res.forbidden) return '-';
-      const base = String(c.res.explosion);
-      return `${base}${c.isSp2 ? '★' : ''}${c.res.hasBlockedST || c.res.hasFutureSTShift ? '🔴' : ''}`;
-    });
+    const scoreCells = r.cells.map((c) => c.res.forbidden ? '-' : `${c.res.explosion}${c.isSp2 ? '★' : ''}${c.res.hasBlockedST || c.res.hasFutureSTShift ? '🔴' : ''}`);
     const facState = [r.facShort, r.stateStr].filter(Boolean).join(' ');
     return `|${r.mare.nameJp}|${agePart}|${r.kodashi}|${r.sysLabel}|${r.fit3}|${facState || '-'}|${scoreCells.join('|')}|${r.topCode}|${r.tags.join(',') || '-'}|`;
   });
 
   const body = mdRows.length ? [mdHdr, mdSep, ...mdRows] : ['(無異動列 — 與上次快照 100% 相同)'];
   const text = [...hdr, ...body].join('\n');
-  const estTokens = Math.ceil(text.length * 0.55);
-  return { text, rowCount: targetRows.length, omittedCount, estTokens, rowHashes, macro, meetingType: mt.id, mode };
+  return { text, rowCount: targetRows.length, omittedCount, estTokens: Math.ceil(text.length * 0.55), rowHashes, macro, meetingType: mt.id, mode };
 }
 
-// Mandatory Preview-before-Write AI Decision JSON Validator (NEVER mutates state!)
 export function parseAndValidateAIDecisionJson(rawText, ctx = APP) {
   const txt = String(rawText || '').trim();
   if (!txt) return { ok: false, error: '請貼上 AI 回覆的決策 JSON' };
@@ -348,16 +345,29 @@ export function parseAndValidateAIDecisionJson(rawText, ctx = APP) {
   try { parsed = JSON.parse(jsonStr); } catch (e) { return { ok: false, error: `JSON 解析失敗：${e.message}` }; }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ok: false, error: '根節點必須為 JSON 物件' };
 
-  const ranch = ctx.ranch || [], actives = ctx.activeHorses || [];
+  const ranch = ctx.ranch || [], actives = ctx.activeHorses || [], master = ctx.master || [];
   const findHorse = (nm) => {
     const nk = normKey(nm);
     if (!nk) return null;
     return ranch.find((h) => normKey(h.nameJp) === nk || normKey(h.nameEn) === nk)
       || actives.find((h) => normKey(h.nameJp) === nk) || null;
   };
+  const findMasterHorse = (nm, by) => {
+    const nk = normKey(nm);
+    if (!nk) return null;
+    const yr = Number(by) || 0;
+    const hits = master.filter((h) => {
+      if (!h) return false;
+      const src = classifyMasterSource(h);
+      return !src.isExternalAncestor && !src.isRetireStub && (normKey(h.nameJp) === nk || normKey(h.nameEn) === nk);
+    });
+    if (!hits.length) return null;
+    if (yr > 1800) { const ex = hits.find((h) => Number(h.birthYear) === yr); if (ex) return ex; }
+    return hits.find((h) => h.sex === '牝') || hits[0];
+  };
   const validMarks = new Set(['', '★', '◎', '◯', '▲', '△']);
   const validRegs = new Set(['JP', 'US', 'EU']);
-  const assignments = [], roles = [], marks = [], regionMoves = [], unresolved = [];
+  const assignments = [], roles = [], marks = [], regionMoves = [], wishAdd = [], unresolved = [];
 
   (Array.isArray(parsed.assignments) ? parsed.assignments : []).forEach((it) => {
     if (!it || !it.dam || !it.sire) return;
@@ -366,8 +376,7 @@ export function parseAndValidateAIDecisionJson(rawText, ctx = APP) {
     assignments.push({
       damKey: `${normKey(damObj.nameJp)}_${Number(damObj.birthYear) || 0}`,
       damName: damObj.nameJp, sireName: String(it.sire).trim(),
-      backupSire: String(it.backup || it.backupSire || '').trim(),
-      exp: Number(it.exp) || 0
+      backupSire: String(it.backup || it.backupSire || '').trim(), exp: Number(it.exp) || 0
     });
   });
   (Array.isArray(parsed.roles) ? parsed.roles : []).forEach((it) => {
@@ -391,28 +400,46 @@ export function parseAndValidateAIDecisionJson(rawText, ctx = APP) {
     if (!validRegs.has(reg)) { unresolved.push({ type: 'regionMove', name: String(it.horse), reason: `無效洲別:${reg}` }); return; }
     regionMoves.push({ nameJp: h.nameJp, birthYear: Number(h.birthYear) || 0, from: h.region || h.origin || 'JP', region: reg });
   });
+  const seenWishKeys = new Set();
+  (Array.isArray(parsed.wishAdd) ? parsed.wishAdd : []).forEach((it) => {
+    const rawNm = typeof it === 'string' ? it : (it && (it.horse || it.name || it.nameJp));
+    if (!rawNm) return;
+    const by = typeof it === 'object' && it ? Number(it.birthYear || 0) : 0;
+    const mk = typeof it === 'object' && it && it.mark ? String(it.mark).trim() : '';
+    const reg = typeof it === 'object' && it && it.region ? String(it.region).trim().toUpperCase() : '';
+    const note = typeof it === 'object' && it && it.note ? String(it.note).trim() : 'AI複判推薦待買';
+    if (mk && !validMarks.has(mk)) { unresolved.push({ type: 'wishAdd', name: String(rawNm), reason: `無效印記:${mk}` }); return; }
+    if (reg && !validRegs.has(reg)) { unresolved.push({ type: 'wishAdd', name: String(rawNm), reason: `無效洲別:${reg}` }); return; }
+    const existing = findHorse(rawNm);
+    if (existing && !['舊檔封存', '已退役售出'].includes(existing.ranchStatus)) {
+      unresolved.push({ type: 'wishAdd', name: String(rawNm), reason: `牧場已有(${existing.ranchStatus || '現役中'})` }); return;
+    }
+    const mHit = findMasterHorse(rawNm, by);
+    if (!mHit) { unresolved.push({ type: 'wishAdd', name: String(rawNm), reason: '史實主庫查無此馬(請核對片假名/英文名)' }); return; }
+    const wk = `${normKey(mHit.nameJp)}_${Number(mHit.birthYear) || 0}`;
+    if (seenWishKeys.has(wk)) return;
+    seenWishKeys.add(wk);
+    wishAdd.push({ horse: mHit, nameJp: mHit.nameJp, birthYear: Number(mHit.birthYear) || 0, sex: mHit.sex || '牝', mark: mk, region: reg, note });
+  });
 
   const goalsDone = Array.isArray(parsed.goalsDone) ? parsed.goalsDone.map(String).filter(Boolean) : [];
   const chronicleAdd = String(parsed.chronicleAdd || '').trim();
-  const totalValidOps = assignments.length + roles.length + marks.length + regionMoves.length + goalsDone.length + (chronicleAdd ? 1 : 0);
+  const totalValidOps = assignments.length + roles.length + marks.length + regionMoves.length + wishAdd.length + goalsDone.length + (chronicleAdd ? 1 : 0);
   return {
     ok: true, year: Number(parsed.year) || Number(ctx.gameYear) || 1972,
-    assignments, roles, marks, regionMoves, goalsDone, chronicleAdd, unresolved, totalValidOps
+    assignments, roles, marks, regionMoves, wishAdd, goalsDone, chronicleAdd, unresolved, totalValidOps
   };
 }
 
-// ==================== PS5 3-Timepoint Copy Cards ====================
 export function buildPs5CardMarEdit(ctx = APP) {
   const gy = Number(ctx.gameYear) || 1972, g = buildGraphIndex(ctx);
   const items = (ctx.ranch || [])
     .filter((h) => ['待買清單', '🌟未來副系種馬', '幼駒'].includes(h.ranchStatus))
     .map((h) => {
-      const mHit = g.lookupMasterExact(h);
-      const isHist = isHorseHistorical(h, mHit);
-      const pw = classifyPurchaseWindow(mHit || h, gy, ctx.editWindow || 'BEFORE_APR');
-      return { horse: h, isHist, pw };
+      const mHit = g.lookupMasterExact(h), isHist = isHorseHistorical(h, mHit);
+      return { horse: h, isHist, pw: classifyPurchaseWindow(mHit || h, gy, ctx.editWindow || 'BEFORE_APR') };
     })
-    .filter((x) => x.isHist && x.pw.canEdit) // Strictly exclude PS5 non-editable fictional horses!
+    .filter((x) => x.isHist && x.pw.canEdit)
     .sort((a, b) => ((Number(a.horse.birthYear) || 0) - (Number(b.horse.birthYear) || 0)) || ((a.horse.sex === '牡' ? 1 : 2) - (b.horse.sex === '牡' ? 1 : 2)) || compareGojuon(a.horse.nameJp, b.horse.nameJp));
   const lines = [`【PS5 3/4週 Edit＆採購照抄卡｜${gy}年・共${items.length}匹（已自動排除PS5不可改架空馬）】`];
   items.forEach((x, i) => {
@@ -424,18 +451,14 @@ export function buildPs5CardMarEdit(ctx = APP) {
 
 export function buildPs5CardMayBreed(ctx = APP, assignMap = {}) {
   const gy = Number(ctx.gameYear) || 1972;
-  const mares = (ctx.ranch || [])
-    .filter((h) => h.sex === '牝' && h.ranchStatus === '在籍中')
-    .sort((a, b) => compareGojuon(a.nameJp, b.nameJp));
+  const mares = (ctx.ranch || []).filter((h) => h.sex === '牝' && h.ranchStatus === '在籍中').sort((a, b) => compareGojuon(a.nameJp, b.nameJp));
   const items = mares.map((m) => {
-    const k = `${normKey(m.nameJp)}_${Number(m.birthYear) || 0}`;
-    const asg = assignMap[k] || null;
+    const asg = assignMap[`${normKey(m.nameJp)}_${Number(m.birthYear) || 0}`] || null;
     return { mare: m, sireName: asg ? asg.sireName : '(未鎖定)', backupSire: asg ? (asg.backupSire || '') : '', exp: asg ? (asg.exp || 0) : 0, locked: Boolean(asg) };
   });
   const lines = [`【PS5 5/1週 五十音順配種照抄卡｜${gy}年・共${items.length}匹（已鎖定${items.filter((x) => x.locked).length}對）】`];
   items.forEach((x, i) => {
-    const bk = x.backupSire ? `（備:${x.backupSire}）` : '';
-    lines.push(`${String(i + 1).padStart(2, '0')}. [${x.mare.region || 'JP'}] ${x.mare.nameJp} → ${x.sireName}${x.exp ? ` (爆${x.exp})` : ''}${bk}`);
+    lines.push(`${String(i + 1).padStart(2, '0')}. [${x.mare.region || 'JP'}] ${x.mare.nameJp} → ${x.sireName}${x.exp ? ` (爆${x.exp})` : ''}${x.backupSire ? `（備:${x.backupSire}）` : ''}`);
   });
   return { items, copyText: lines.join('\n') };
 }
@@ -458,8 +481,7 @@ export function buildPs5CardDecRetire(ctx = APP) {
   (ctx.ranch || []).forEach((h) => {
     if (['舊檔封存', '已退役售出'].includes(h.ranchStatus)) return;
     const role = getRoleFromNote(h.note), mark = getHorseMark(h);
-    const isFict = String(h.editLocation || '') === '自家架空';
-    const fictEv = isFict ? evaluateFictionalHorse(h, { strategyProfile: prof }, ctx) : null;
+    const fictEv = String(h.editLocation || '') === '自家架空' ? evaluateFictionalHorse(h, { strategyProfile: prof }, ctx) : null;
     const retCd = (h.sex === '牝' && h.ranchStatus === '在籍中') ? calcBroodmareRetireCountdown(h, gy) : null;
     if (role === '清倉' || mark === '△' || doneLinked.has(normKey(h.nameJp)) || (fictEv && fictEv.tier === 'REJECT') || (retCd && retCd.seasonsLeft === 0)) {
       cullCandidates.push({
@@ -477,7 +499,8 @@ export function buildPs5CardDecRetire(ctx = APP) {
     (ctx.ranch || []).filter((h) => h.sex === '牡' && h.ranchStatus === '在籍中' && surplusRegs.includes(h.region || 'JP') && calcFounderGeneration(h, ctx) >= 0 && !isAceHorse(h))
       .slice(0, deficitRegs.length * 2)
       .forEach((h, idx) => {
-        regionTransfers.push({ nameJp: h.nameJp, birthYear: Number(h.birthYear) || 0, from: h.region || 'JP', to: deficitRegs[idx % deficitRegs.length], reason: `補齊${deficitRegs[idx % deficitRegs.length]}始祖種馬(${macro.regSires[deficitRegs[idx % deficitRegs.length]]}/${target})` });
+        const toReg = deficitRegs[idx % deficitRegs.length];
+        regionTransfers.push({ nameJp: h.nameJp, birthYear: Number(h.birthYear) || 0, from: h.region || 'JP', to: toReg, reason: `補齊${toReg}始祖種馬(${macro.regSires[toReg]}/${target})` });
       });
   }
 
