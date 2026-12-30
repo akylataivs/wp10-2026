@@ -1,5 +1,6 @@
 /**
- * WP10 2026 V5.8 — 全站浮動待存確認條＆變更明細彈窗 (ui_stage_bar.js)
+ * WP10 2026 V5.8 / V5.9.1 — 全站浮動待存確認條＆變更明細彈窗 (ui_stage_bar.js)
+ * V5.9.1 順掛 initGuideHook() 啟用全站操作指南三入口（零改 index.html）
  */
 import { APP, toast, openModalWithHistory, closeTopModal } from './api.js';
 import { escHtml } from './engine_dict.js';
@@ -8,6 +9,7 @@ import {
   onStageChange, undoLastStaged, revertAllStaged, cancelStagedByKey,
   commitAllStaged, clearStagedSilent
 } from './engine_stage.js';
+import { initGuideHook } from './ui_guide_hook.js';
 
 let _barEl = null;
 
@@ -111,6 +113,7 @@ function initStageBar() {
   APP.clearStagedOnReload = () => clearStagedSilent(APP);
   onStageChange(() => renderStageBar());
   renderStageBar();
+  initGuideHook();
   if (typeof window !== 'undefined') {
     window.addEventListener('beforeunload', (e) => {
       if (getStagedCount() > 0 || APP.scheduleDirty) {
@@ -121,4 +124,7 @@ function initStageBar() {
   }
 }
 
-if (typeof window !== 'undefined') window.addEventListener('DOMContentLoaded', initStageBar);
+if (typeof window !== 'undefined') {
+  if (typeof document !== 'undefined' && document.readyState !== 'loading') initStageBar();
+  else window.addEventListener('DOMContentLoaded', initStageBar);
+}

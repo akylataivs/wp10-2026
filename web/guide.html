@@ -1,0 +1,1150 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WP10 2026 戰情與選配指揮官（V5.9.1 內建版）全盤解析與超詳細操作指南</title>
+<style>
+  :root {
+    --bg: #0b101b;
+    --bg2: #111827;
+    --card: #162033;
+    --card-hi: #1c2942;
+    --border: #26344f;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent2: #818cf8;
+    --gold: #f59e0b;
+    --ok: #22c55e;
+    --danger: #ef4444;
+    --warn: #eab308;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.65;
+  }
+  body.embed-mode .hide-in-embed { display: none !important; }
+  body.embed-mode .topbar { padding: 7px 12px; }
+  body.embed-mode .container { padding: 14px 12px 54px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code {
+    background: rgba(56, 189, 248, 0.12);
+    color: #7dd3fc;
+    padding: 2px 6px;
+    border-radius: 5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.88em;
+  }
+  .topbar {
+    position: sticky; top: 0; z-index: 100;
+    background: rgba(11, 16, 27, 0.94);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 18px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .brand { font-weight: 800; font-size: 1.02rem; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 9px; border-radius: 999px; font-size: 0.76rem; font-weight: 700;
+    background: rgba(56,189,248,0.16); color: var(--accent); border: 1px solid rgba(56,189,248,0.35);
+  }
+  .pill.gold { background: rgba(245,158,11,0.16); color: #fcd34d; border-color: rgba(245,158,11,0.4); }
+  .pill.ok { background: rgba(34,197,94,0.16); color: #86efac; border-color: rgba(34,197,94,0.4); }
+  .pill.danger { background: rgba(239,68,68,0.16); color: #fca5a5; border-color: rgba(239,68,68,0.4); }
+  .pill.purple { background: rgba(129,140,248,0.16); color: #c7d2fe; border-color: rgba(129,140,248,0.4); }
+  .nav-links { display: flex; flex-wrap: wrap; gap: 5px; }
+  .nav-links a {
+    padding: 4px 10px; border-radius: 8px; font-size: 0.82rem; color: var(--muted);
+    border: 1px solid transparent; transition: all .15s;
+  }
+  .nav-links a:hover, .nav-links a.active {
+    color: #fff; background: var(--card); border-color: var(--border); text-decoration: none;
+  }
+  .nav-links a.hi { color: #fcd34d; border-color: rgba(245,158,11,0.35); background: rgba(245,158,11,0.08); font-weight: 700; }
+  .search-wrap { position: relative; min-width: 195px; }
+  .search-wrap input {
+    width: 100%; padding: 6px 12px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--bg2); color: var(--text);
+    font-size: 0.85rem; outline: none;
+  }
+  .search-wrap input:focus { border-color: var(--accent); }
+
+  .container { max-width: 1200px; margin: 0 auto; padding: 20px 18px 80px; }
+  .hero {
+    background: linear-gradient(135deg, #13223d 0%, #171f36 55%, #1d1838 100%);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px 24px 20px;
+    margin-bottom: 22px;
+  }
+  .hero h1 { margin: 0 0 8px; font-size: 1.68rem; line-height: 1.3; }
+  .hero p { margin: 0 0 14px; color: #cbd5e1; max-width: 920px; font-size: 0.94rem; }
+  .quick-jump { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .quick-jump a {
+    padding: 7px 13px; border-radius: 9px; font-weight: 700; font-size: 0.86rem;
+    background: rgba(56,189,248,0.16); border: 1px solid rgba(56,189,248,0.45); color: #e0f2fe;
+  }
+  .quick-jump a.gold { background: rgba(245,158,11,0.16); border-color: rgba(245,158,11,0.45); color: #fef3c7; }
+  .quick-jump a.ok { background: rgba(34,197,94,0.15); border-color: rgba(34,197,94,0.45); color: #dcfce7; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 11px; margin-top: 12px; }
+  .kpi {
+    background: rgba(11, 16, 27, 0.55); border: 1px solid var(--border); border-radius: 10px; padding: 11px 13px;
+  }
+  .kpi .num { font-size: 1.28rem; font-weight: 800; color: var(--accent); }
+  .kpi .lbl { font-size: 0.78rem; color: var(--muted); }
+
+  section.chapter { margin-top: 34px; scroll-margin-top: 72px; }
+  .sec-hd {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+    border-bottom: 2px solid var(--border); padding-bottom: 8px; margin-bottom: 16px;
+  }
+  .sec-hd h2 { margin: 0; font-size: 1.36rem; display: flex; align-items: center; gap: 8px; }
+  .sec-sub { color: var(--muted); font-size: 0.87rem; }
+
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 16px 18px;
+  }
+  .card.hi-gold { border-color: rgba(245,158,11,0.55); box-shadow: 0 0 0 1px rgba(245,158,11,0.18); }
+  .card.hi-accent { border-color: rgba(56,189,248,0.55); box-shadow: 0 0 0 1px rgba(56,189,248,0.18); }
+  .card h3 { margin: 0 0 8px; font-size: 1.05rem; color: #f8fafc; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .card h4 { margin: 12px 0 6px; font-size: 0.95rem; color: var(--accent); }
+  .card p { margin: 6px 0; color: #cbd5e1; font-size: 0.92rem; }
+  .card ul, .card ol { margin: 6px 0 6px 20px; padding: 0; color: #cbd5e1; font-size: 0.91rem; }
+  .card li { margin: 5px 0; }
+
+  .arch-flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin: 14px 0; }
+  .arch-box {
+    background: var(--bg2); border: 1px solid var(--border); border-top: 3px solid var(--accent);
+    border-radius: 10px; padding: 14px;
+  }
+  .arch-box.gas { border-top-color: var(--gold); }
+  .arch-box.sheet { border-top-color: var(--ok); }
+  .arch-box.ci { border-top-color: var(--accent2); }
+  .arch-box h4 { margin: 0 0 6px; font-size: 0.95rem; }
+  .arch-box ul { margin: 0 0 0 16px; padding: 0; font-size: 0.84rem; color: var(--muted); }
+  .arch-box li { margin: 3px 0; }
+
+  .callout {
+    border-left: 4px solid var(--accent); background: rgba(56,189,248,0.08);
+    padding: 12px 15px; border-radius: 0 10px 10px 0; margin: 12px 0; font-size: 0.91rem;
+  }
+  .callout.warn { border-left-color: var(--gold); background: rgba(245,158,11,0.09); }
+  .callout.ok { border-left-color: var(--ok); background: rgba(34,197,94,0.09); }
+  .callout.danger { border-left-color: var(--danger); background: rgba(239,68,68,0.09); }
+
+  .steps { counter-reset: st; display: flex; flex-direction: column; gap: 11px; }
+  .step {
+    position: relative; background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 14px 17px 14px 54px;
+  }
+  .step::before {
+    counter-increment: st; content: counter(st);
+    position: absolute; left: 14px; top: 14px;
+    width: 28px; height: 28px; border-radius: 50%;
+    background: var(--accent); color: #0b101b; font-weight: 800;
+    display: flex; align-items: center; justify-content: center; font-size: 0.9rem;
+  }
+  .step h4 { margin: 0 0 4px; font-size: 1rem; color: #fff; }
+  .step p, .step ul { margin: 4px 0; font-size: 0.9rem; color: #cbd5e1; }
+
+  .tab-bar { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 14px; }
+  .tab-btn {
+    background: var(--bg2); color: var(--muted); border: 1px solid var(--border);
+    padding: 8px 13px; border-radius: 9px; cursor: pointer; font-weight: 600; font-size: 0.86rem;
+    transition: all .15s;
+  }
+  .tab-btn:hover { color: #fff; border-color: var(--accent); }
+  .tab-btn.active {
+    background: rgba(56,189,248,0.18); color: #fff; border-color: var(--accent);
+    box-shadow: 0 0 0 1px rgba(56,189,248,0.25);
+  }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; animation: fadeIn .18s ease; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+
+  .tbl-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; margin-top: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+  th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { background: var(--bg2); color: #f1f5f9; font-weight: 700; white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: rgba(56,189,248,0.04); }
+
+  .season-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 14px 16px; margin-bottom: 10px;
+  }
+  .season-hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; flex-wrap: wrap; }
+  .season-hd h3 { margin: 0; font-size: 1.02rem; }
+  .chk-item {
+    display: flex; align-items: flex-start; gap: 10px; padding: 6px 8px; border-radius: 8px;
+    cursor: pointer; transition: background .12s;
+  }
+  .chk-item:hover { background: rgba(255,255,255,0.03); }
+  .chk-item input { margin-top: 4px; width: 16px; height: 16px; accent-color: var(--ok); cursor: pointer; }
+  .chk-item.done span.txt { text-decoration: line-through; color: var(--muted); }
+  .btn-sm {
+    background: var(--bg2); color: var(--text); border: 1px solid var(--border);
+    padding: 5px 11px; border-radius: 7px; cursor: pointer; font-size: 0.82rem; font-weight: 600;
+  }
+  .btn-sm:hover, .btn-sm.active { border-color: var(--accent); color: #fff; background: rgba(56,189,248,0.16); }
+
+  details {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 11px 15px; margin-bottom: 9px;
+  }
+  summary { cursor: pointer; font-weight: 700; color: #f8fafc; font-size: 0.94rem; list-style: none; display: flex; justify-content: space-between; align-items: center; }
+  summary::after { content: "＋"; color: var(--accent); font-weight: 800; }
+  details[open] summary::after { content: "－"; }
+  details .acc-body { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); color: #cbd5e1; font-size: 0.89rem; }
+
+  .ui-btn {
+    display: inline-block; padding: 1px 7px; border-radius: 5px;
+    background: #1e293b; border: 1px solid #475569; color: #f8fafc;
+    font-size: 0.8rem; font-weight: 600; white-space: nowrap;
+  }
+  .ui-btn.pri { background: #0284c7; border-color: #38bdf8; }
+  .ui-btn.gold { background: #78350f; border-color: #f59e0b; color: #fef3c7; }
+  .ui-btn.ok { background: #14532d; border-color: #22c55e; color: #dcfce7; }
+  .ui-btn.danger { background: #7f1d1d; border-color: #ef4444; color: #fee2e2; }
+
+  .formula-box {
+    background: #0d1526; border: 1px dashed var(--accent); border-radius: 9px;
+    padding: 10px 14px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.83rem; color: #bae6fd; margin: 8px 0; overflow-x: auto;
+  }
+  .recipe-card {
+    background: var(--bg2); border: 1px solid var(--border); border-left: 4px solid var(--gold);
+    border-radius: 10px; padding: 13px 15px;
+  }
+  .recipe-card h4 { margin: 0 0 6px; color: #fcd34d; font-size: 0.96rem; }
+  .hidden-by-search { display: none !important; }
+  .footer {
+    margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border);
+    text-align: center; color: var(--muted); font-size: 0.83rem;
+  }
+  @media (max-width: 640px) {
+    .hero h1 { font-size: 1.32rem; }
+    .step { padding-left: 46px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <a href="./" class="btn-sm hide-in-embed" style="margin-right:4px">← 返回戰情室</a>
+    <span>🏇 WP10 2026 戰情與選配指揮官</span>
+    <span class="pill">實碼 V5.9.1</span>
+    <span class="pill gold">內建完整指南</span>
+  </div>
+  <nav class="nav-links" id="topNav">
+    <a href="#arch">1.架構</a>
+    <a href="#modes">2.SOP</a>
+    <a href="#pages">3.六大分頁</a>
+    <a href="#sec-matrix" class="hi">📊 4.M×N矩陣Pro</a>
+    <a href="#sec-army" class="hi">🔮 5.軍團選種馬</a>
+    <a href="#season">6.四季循環</a>
+    <a href="#sec-scenarios">7.情境速查＆模組</a>
+    <a href="#faq">8.排錯FAQ</a>
+  </nav>
+  <div class="search-wrap">
+    <input type="search" id="globalSearch" placeholder="🔎 搜尋按鈕、矩陣、軍團、洗血...">
+  </div>
+</header>
+
+<main class="container">
+
+  <!-- HERO -->
+  <div class="hero">
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">
+      <span class="pill">純 ESM PWA 前端（28 檔）</span>
+      <span class="pill gold">V5.9.0-R2 M×N全能矩陣Pro</span>
+      <span class="pill ok">V5.8 全站零延遲批存</span>
+      <span class="pill purple">V5.9.1 系統內建離線指南</span>
+    </div>
+    <h1>WP10 2026 系統全盤解析與超詳細操作指南（V5.9.1）</h1>
+    <p>
+      本指南直接內建於系統中（支援離線瀏覽與三入口直達：頂部 <span class="ui-btn">📖</span> 鈕、系統管理「📖 操作指南」子分頁、以及選配模式 3／4 標題列旁 <span class="ui-btn">❓說明</span>）。
+      完整對齊現行 <strong>V5.9.1</strong> 全棧實碼，特別強化<strong>第四章「M×N 全能矩陣 Pro（免記馬名 15 匹＋6 軌母馬池＋採購複判＋V5.7 洗血／SPFA 雙沙盤）」</strong>與<strong>第五章「軍團選種馬／未來高仔出異種接班雷達」</strong>的逐鈕精解與實戰配方。
+    </p>
+    <div class="quick-jump">
+      <a href="#sec-matrix" class="gold">📊 直達第四章：M×N 全能矩陣 Pro ＋ 洗血／排程雙沙盤</a>
+      <a href="#sec-army">🔮 直達第五章：軍團選種馬／異種接班雷達全解析</a>
+      <a href="#sec-scenarios" class="ok">🧭 直達第七章：8 大實戰情境 3 步速查表</a>
+    </div>
+    <div class="kpi-grid">
+      <div class="kpi"><div class="num">15 匹 × 6 軌</div><div class="lbl">M×N 矩陣上限 15 種馬＋免記馬名 18 組快選</div></div>
+      <div class="kpi"><div class="num">14 顆純引擎</div><div class="lbl">零 DOM 計算・含 <code>engine_matrix.js</code></div></div>
+      <div class="kpi"><div class="num">&lt; 0.8 秒</div><div class="lbl">極速熱同步（只拉有變動的分頁）</div></div>
+      <div class="kpi"><div class="num">0 延遲批存</div><div class="lbl">V5.8 本地暫存・復原・單次交易寫入</div></div>
+    </div>
+  </div>
+
+  <!-- CHAPTER 1: ARCHITECTURE -->
+  <section class="chapter" id="arch">
+    <div class="sec-hd">
+      <h2>🧩 一、系統全盤架構與 9 分頁資料庫速查</h2>
+      <span class="sec-sub">先懂資料怎麼流，就完全不怕寫錯或誤覆蓋</span>
+    </div>
+
+    <div class="arch-flow">
+      <div class="arch-box">
+        <h4>① 純 ESM 前端 PWA（<code>web/</code>）</h4>
+        <ul>
+          <li><strong>零框架、零打包</strong>：託管於 GitHub Pages，支援手機「加入主畫面」與離線開啟本指南。</li>
+          <li><strong>雙層快取</strong>：試算表＋全量 <code>.gz</code> 血統主庫存於瀏覽器 IndexedDB，離線照常算配種。</li>
+          <li><strong>14 顆純引擎 + 14 支 UI</strong>：計算與畫面嚴格解耦，保證體積守住 38 KB 紅線。</li>
+        </ul>
+      </div>
+      <div class="arch-box gas">
+        <h4>② GAS 微後端（<code>gas/</code> 4 檔）</h4>
+        <ul>
+          <li><strong>全 POST text/plain</strong>：免 CORS、金鑰 <code>wp10_...</code> 不曝光於網址列。</li>
+          <li><strong>33 支 API 指令</strong>：含樂觀鎖版本號防覆蓋、跨表原子改名、單次交易批存 <code>commitStagedChanges</code>。</li>
+          <li><strong>雲端一鍵修補</strong>：自動修亂碼、毛色、七角、耐力推估距離與 Edit 79/S+。</li>
+        </ul>
+      </div>
+      <div class="arch-box sheet">
+        <h4>③ Google Sheets 9 分頁資料庫</h4>
+        <ul>
+          <li><code>01</code> 牧場繁殖與幼駒（41 欄 A:AO 契約）</li>
+          <li><code>02</code> 動態系統（JP/US/EU%）・<code>03</code> 古典始祖</li>
+          <li><code>04</code> 配種權重 A/B/C・<code>05</code> 現役 19 槽</li>
+          <li><code>06</code> 賽事總庫・<code>07</code> PS5 範本・<code>08</code> 總控參數（憲法/配種鎖/史記）・<code>09</code> 幼駒 S/L</li>
+        </ul>
+      </div>
+      <div class="arch-box ci">
+        <h4>④ 自動化 CI/CD 與回歸測試</h4>
+        <ul>
+          <li><strong>deploy_pages.yml</strong>：檢查體積紅線、零個資外洩、跑完黃金測試後部署網站。</li>
+          <li><strong>deploy_gas_clasp.yml</strong>：驗證 GAS 純 BMP 無 4-byte 符號、≤35KB 後自動部署。</li>
+          <li><strong>keepalive_mirror.yml</strong>：每月續命 OAuth 並鏡像備份到 Drive <code>WP10_LIVE_CURRENT</code>。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="callout ok">
+      <strong>💡 版本演進一眼看懂（為何標題寫 V5.5.0 但功能已達 V5.9.1）：</strong>
+      外殼 <code>index.html</code> 維持穩定未動，核心能力則以純 ESM 模組持續疊代：
+      <code>V5.6</code>（憲法條＋三燈架空馬＋始祖 3+1 快照＋AI 戰情包＋未來異種接班雷達）→
+      <code>V5.7</code>（F1 一代洗血沙盤＋SPFA 5 月衝突排程）→
+      <code>V5.8</code>（全站零延遲浮動待存確認條）→
+      <code>V5.9.0-R2</code>（M×N 全能矩陣 Pro：移除 18 匹截斷、上限 15 匹、免記馬名 18 鍵、6 軌母馬池、MAX/AVG/單公排序、軍團體檢列、採購複判包＋<code>wishAdd</code> 回匯）→
+      <code>V5.9.1</code>（本操作指南內建於系統三入口）。
+    </div>
+
+    <div class="card" style="margin-top:14px">
+      <h3>🗂️ Google Sheets 9 分頁職責速查表</h3>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>分頁代號與名稱</th><th>核心內容</th><th>主要操作來源</th><th>關鍵防呆機制</th></tr></thead>
+          <tbody>
+            <tr><td><code>01_我的牧場_繁殖母馬</code></td><td>在籍種馬、繁殖母馬、自家幼駒、待買清單、舊封存（41 欄 A:AO）</td><td>我的牧場 / 百科 / 選配 / 矩陣</td><td>備註欄承載 <code>[印:★]</code> <code>[角:王牌]</code> <code>[👑主力]</code>，零破壞 41 欄契約</td></tr>
+            <tr><td><code>02_動態系統確立控制表</code></td><td>各子系統／親系統、JP/US/EU 支配率%、確立年、特性（SP/ST/無）</td><td>系統管理 → 02系統表</td><td>自動亮標零細(&lt;2%)與流行(≥10%)，直接影響爆發力</td></tr>
+            <tr><td><code>03_古典始祖修正字典</code></td><td>解決老馬親系錯置與 1930 古典假年血統斷鍊</td><td>系統管理 → 03始祖字典</td><td>與 <code>engine_pedigree.js</code> 歲差優先查找聯動</td></tr>
+            <tr><td><code>04_配合理論與選妃權重表</code></td><td>劇本 A（建系衝刺）/ B（造神爆發）/ C（泥地特化）權重</td><td>系統管理 → 04權重 / 頂部劇本切換</td><td>切換劇本全站選配即時重算排名</td></tr>
+            <tr><td><code>05_現役賽馬檔案庫</code></td><td>現役賽馬六角/八角能力、波次角色、52 週排程與釘選場次</td><td>19槽排程 / 我的牧場現役</td><td>點 <code>🎓退役</code> 自動轉回 01 表且保留 <code>[角:...]</code> 不重複</td></tr>
+            <tr><td><code>06_賽事總庫_G1G2G3</code></td><td>全賽事週次、距離、場地、級別與三冠分組定義</td><td>排程引擎唯讀參照</td><td>自動檢查馬匹距離/年齡/性別/場地適性</td></tr>
+            <tr><td><code>07_PS5套裝範本庫</code></td><td>常用 G1 輪轉範本（經典三冠、古馬王道、泥地、歐美遠征）</td><td>排程積木彈窗一鍵套用</td><td>套用後仍可手動微調與釘選</td></tr>
+            <tr><td><code>08_排程與經營總控參數</code></td><td>策略憲法、<code>BREED_ASSIGN_V1</code>(近2季配種鎖)、分家目標、存檔史記、封殺名單</td><td>憲法條 / 指揮中心 / 系統管理</td><td>自動清理舊季配種鎖，防表單膨脹</td></tr>
+            <tr><td><code>09_幼駒觀察庫</code></td><td>4 月出生幼駒 S/L 探查評語、牧場長/秘書印記與潛力記錄</td><td>我的牧場 → 09幼駒觀察 / <code>ww</code> 速錄</td><td>篩出神駒按 <code>➕轉入01</code>，廢駒按 <code>🧹清除SL捨棄列</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- CHAPTER 2: BASIC MODES & ONBOARDING SOP -->
+  <section class="chapter" id="modes">
+    <div class="sec-hd">
+      <h2>🎮 二、操作基本模式與首次啟動 SOP</h2>
+      <span class="sec-sub">先建立正確節奏，日常與換年操作效率翻倍</span>
+    </div>
+
+    <div class="grid-3">
+      <div class="card">
+        <h3>⚡ 基本模式 1：V5.8 零延遲「暫存批存」</h3>
+        <p>全站改動都不再逐筆卡頓等 GAS，改進<strong>本地暫存佇列</strong>：</p>
+        <ul>
+          <li><strong>A 級即時暫存</strong>：改印記（★◎◯▲△）、設角色（王牌/獨苗/建系/洗血/清倉）、設👑主力、移區（JP/US/EU）、🔒配種鎖、改憲法、⛔封殺。</li>
+          <li><strong>B 級購馬暫存</strong>：<code>＋待買</code>、<code>✅購入</code>、以及 V5.9 矩陣 AI 回匯 <code>wishAdd</code>。</li>
+          <li>畫面即刻生效，底部亮起<strong>浮動待存確認條</strong>，可點 <span class="ui-btn">🔍 明細</span>、<span class="ui-btn">↩️ 復原</span>、<span class="ui-btn">🗑️ 還原</span>，確定無誤按<strong>一次交易寫入雲端</strong>！</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>🕹️ 基本模式 2：日常單機快打（PS5 旁實時操）</h3>
+        <ol>
+          <li>頂部列切好目前<strong>遊戲年份</strong>與 <strong>3月前／4月後 Edit 鎖</strong>。</li>
+          <li>先看<strong>🧭 指揮中心</strong> 4 張紅字待辦卡，清空今年該 Edit／該買／該入廄的馬。</li>
+          <li>進<strong>🧬 模式 4 M×N 矩陣</strong>一鍵選主力種馬，看熱力圖挑配種與買母馬。</li>
+          <li>4 月生小馬拍 PS5 丟 <code>ww</code> 速錄進 09 表，回網頁點 <span class="ui-btn">⚡</span> 0.8 秒熱同步。</li>
+        </ol>
+      </div>
+      <div class="card">
+        <h3>🧠 基本模式 3：AI 戰情室閉環協作</h3>
+        <ol>
+          <li><strong>買母馬決選</strong>：在 M×N 矩陣點 <span class="ui-btn gold">🛒 複製採購複判包</span> 給 AI → 拿回含 <code>wishAdd</code> 的 JSON。</li>
+          <li><strong>配種／退役大會議</strong>：點 <span class="ui-btn pri">📋 複製AI戰情包</span>（同季微調改用 <span class="ui-btn">🔄 差異</span> 省 Token）。</li>
+          <li><strong>未來副系接班</strong>：在軍團雷達點 <span class="ui-btn pri">📋 複製Top20給AI</span>。</li>
+          <li>回網頁點 <span class="ui-btn ok">📥 匯入AI決策JSON</span> → 必先預覽差異校驗，絕不盲寫！</li>
+        </ol>
+      </div>
+    </div>
+
+    <h3 style="margin:20px 0 11px">🚀 首次啟用：5 步驟完成連線與個人化設定</h3>
+    <div class="steps">
+      <div class="step">
+        <h4>在 Google 試算表產生 API 金鑰（只需做一次）</h4>
+        <p>開啟 <code>WP10_2026_我的牧場與動態系統控制表</code> → 上方選單點 <strong>🏇 WP10 工具選單 → 🔑 產生／檢視 API 存取金鑰</strong>，複製 <code>wp10_...</code> 金鑰與 <code>/exec</code> 網址。</p>
+      </div>
+      <div class="step">
+        <h4>在 PWA 頂部列建立本機加密連線</h4>
+        <p>點右上角 <span class="ui-btn">未連線</span> → 貼上 <strong>GAS 網址（/exec）</strong> 與 <strong>API 金鑰</strong> → 按 <span class="ui-btn">🧪 測試連線</span> 綠燈 → 按 <span class="ui-btn pri">💾 儲存並連線同步</span>，自動下載 9 分頁並快取全量 <code>.gz</code> 主庫至 IndexedDB。</p>
+      </div>
+      <div class="step">
+        <h4>手機端 10 秒同步（免手打長網址）</h4>
+        <p>電腦端按 <span class="ui-btn gold">📋 複製手機快速匯入碼</span> 傳到手機 → 手機開同網址點狀態膠囊 → 按 <span class="ui-btn">📥 貼上快速匯入碼</span> 秒連，並用瀏覽器「加入主畫面」。</p>
+      </div>
+      <div class="step">
+        <h4>校準頂部控制列常駐開關</h4>
+        <ul>
+          <li><strong>年份步進 <code>◀ 1972 ▶</code></strong>：連動全站相對年齡、高齡倒數與 <code>-1 歲可 Edit</code> 視窗。</li>
+          <li><strong>Edit 窗口鎖</strong>：1–3 月選 <code>3月前(今年可Edit)</code>；過 4 月 1 週務必切 <code>4月後(明年起Edit)</code>。</li>
+          <li><strong>語言 <span class="ui-btn">🌐 實機</span></strong>：輪切「實機同步／雙語並列／純日文」。</li>
+          <li><strong>指南入口 <span class="ui-btn">📖</span></strong>：隨時開新分頁查閱本指南，完全不干擾當前畫面與待存變更。</li>
+          <li><strong>右上 <span class="ui-btn">⚙️</span> 抽屜</strong>：設定 <code>劇本 A/B/C</code> 與 <code>✏️ Edit流(79/S+)</code>；平常點 <span class="ui-btn">⚡</span> 熱同步，大修補後點 <span class="ui-btn">☁️ 全量重載</span>。</li>
+        </ul>
+      </div>
+      <div class="step">
+        <h4>設定「牧場策略憲法條」（V5.6 核心）</h4>
+        <p>在我的牧場或選配引擎頂部憲法條設定：<strong>設施口徑</strong>（<code>CURRENT</code> 現況／<code>NORM_3</code> 齊平+3／<code>NORM_6</code> 齊平+6，建議選 <code>NORM_6</code> 或 <code>NORM_3</code> 方便跨年公平比爆發）與 <strong>架空牝政策</strong>（預設 <code>ELITE_ONLY</code> 自動收折 🔴 淘汰母馬）。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- CHAPTER 3: 6 PAGES OVERVIEW -->
+  <section class="chapter" id="pages">
+    <div class="sec-hd">
+      <h2>🧭 三、六大分頁快速導覽</h2>
+      <span class="sec-sub">選配模式 3（軍團）與模式 4（矩陣）另有超詳細獨立專章在第四、五章</span>
+    </div>
+
+    <div class="tab-bar" id="pageTabs">
+      <button class="tab-btn active" data-pane="p-cmd">1. 🧭 指揮中心</button>
+      <button class="tab-btn" data-pane="p-mr">2. 🏡 我的牧場</button>
+      <button class="tab-btn" data-pane="p-br">3. 🧬 選配引擎（總覽）</button>
+      <button class="tab-btn" data-pane="p-enc">4. 🔍 查馬百科</button>
+      <button class="tab-btn" data-pane="p-sch">5. 🏆 19槽排程</button>
+      <button class="tab-btn" data-pane="p-adm">6. ⚙️ 系統管理（含內嵌指南）</button>
+    </div>
+
+    <div class="tab-panel active" id="p-cmd">
+      <div class="card">
+        <h3>🧭 分頁 1：指揮中心（<code>ui_commander.js</code> + <code>engine_ai_pack.js</code>）</h3>
+        <p><strong>定位：每年換年第一個打開的戰情總控台。</strong></p>
+        <div class="grid-2">
+          <div>
+            <h4>📌 五大區塊用法</h4>
+            <ol>
+              <li><strong>年度紅字行動卡</strong>：<code>🔥本輪最後Edit</code>、<code>🛒今年到期購馬</code>、<code>🔔滿2歲待入廄</code>、<code>⏳≥20歲高齡母馬</code>，點卡片直跳我的牧場處理。</li>
+              <li><strong>🚨 歷史防線雷達</strong>：提醒轉 ST 年份（如 1976 Sir Gaylord）、封殺名單（Sunday Silence）與名駒出生年。</li>
+              <li><strong>👑 始祖 3+1 宏觀快照＆本家 D 警戒線</strong>：監控單洲 9.5% / 世界 7.5% / 旗下子系數，防本家誤升親；附 <span class="ui-btn">＋目標</span> 與 <span class="ui-btn">＋記一行</span>。</li>
+              <li><strong>📋 PS5 年度三時點照抄卡</strong>：3/4 週 Edit 卡（自動排架空）、5/1 週五十音配種卡、12/4 週退役清倉轉洲卡。</li>
+              <li><strong>🔥 史實魔王＆異質副系＆稀有毛色</strong>：掌握強敵與三洲副系進度。</li>
+            </ol>
+          </div>
+          <div>
+            <h4>⚡ 不離頁快速購馬與 AI 決策回匯</h4>
+            <p>到期購馬列直接按 <span class="ui-btn ok">✅購入</span> 進 V5.8 暫存列；點 <span class="ui-btn gold">📥 匯入AI JSON</span> 可一次套用配種鎖、<code>wishAdd</code> 待買、角色、印記、跨洲移籍、分家目標與編年史。</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-panel" id="p-mr">
+      <div class="card">
+        <h3>🏡 分頁 2：我的牧場（<code>ui_my_ranch.js</code> + <code>_sub.js</code> + <code>ui_ranch_modal.js</code>）</h3>
+        <p><strong>定位：全牧場資產管理與批次貼標中心。</strong>你在此幫公母馬貼上的 <code>👑主力</code>、<code>★◎◯▲</code>、<code>[角:王牌/獨苗/建系/洗血]</code>，會直接成為 V5.9 矩陣「免記馬名一鍵選組」與軍團雷達分母的燃料！</p>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>子分頁</th><th>用途</th><th>關鍵功能</th></tr></thead>
+            <tbody>
+              <tr><td><code>🐎 種牡馬</code></td><td>在籍種公馬</td><td>貼 <code>👑主力</code> / 印記 / 角色、移區、一鍵 <span class="ui-btn">🧬 選配預演</span>。</td></tr>
+              <tr><td><code>🐴 繁殖母馬</code></td><td>三洲繁殖母馬</td><td>高齡倒數、<strong>三燈架空馬自動評分</strong>（🟢必留 / 🟡保底 / 🔴硬否決摺疊）、批次移區/印記/角色。</td></tr>
+              <tr><td><code>🏇 現役馬</code></td><td>現役賽馬總覽</td><td>PS5 八角雷達圖、快捷跳 <span class="ui-btn">🏆 甘特</span> / <span class="ui-btn">🧱 積木</span> / <span class="ui-btn">✏️ 六角</span> / <span class="ui-btn">🎓 退役</span>。</td></tr>
+              <tr><td><code>🍼 01自家幼駒</code></td><td>0–1 歲自家產駒</td><td>支援 <span class="ui-btn">🏷️ 入廄命名</span>（自動產出 <code>アキラ...</code> 五十音建議與 PS5 9 字檢查）。</td></tr>
+              <tr><td><code>🔮 09幼駒觀察(S/L)</code></td><td>4 月出生 S/L 探查</td><td>檢視 <code>ww</code> 速錄幼駒，神駒點 <span class="ui-btn ok">➕ 轉入01</span>，廢駒一鍵 <span class="ui-btn">🧹 清除SL捨棄列</span>。</td></tr>
+              <tr><td><code>🛒 待買清單</code></td><td>跨年度採購池</td><td>急迫度 4 分群 ＋ <strong>📋 PS5 Edit 照抄模式</strong> ＋ 批次印記與刪除。</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="callout warn">
+          <strong>⚠️ 改名鐵律：</strong>任何自家馬定名或改名，一律點 <span class="ui-btn">🏷️ 改名</span> / <span class="ui-btn">🏷️ 入廄命名</span>，由 GAS 原子聯動 01/05/09 表與後代父母欄，切勿去試算表手改。
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-panel" id="p-br">
+      <div class="card">
+        <h3>🧬 分頁 3：選配引擎 — 4 大模式分工總覽</h3>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>模式</th><th>核心場景</th><th>什麼時候用？</th><th>快速傳送</th></tr></thead>
+            <tbody>
+              <tr><td><strong>模式 1：🐎 1公選母</strong></td><td>單一公馬深度選妃</td><td>只想專心看 1 匹公馬（或查主庫未買史實公馬預演）的完整卡片細節、3層多重排序與血統樹。</td><td>內建於此頁</td></tr>
+              <tr><td><strong>模式 2：👑 1母選公</strong></td><td>珍貴王牌母馬反向挑夫</td><td>幫 1 匹絕世神母馬（或獨苗母馬）找遍全年代最配種牡馬，並用 ⚖️ PK 並排 3 匹比對。</td><td>內建於此頁</td></tr>
+              <tr><td><strong>模式 3：🌟 軍團選種馬</strong></td><td><strong>未來 3–10 年異種公馬接班雷達</strong></td><td>幫整批主力／始祖／洗血母馬，從全史實庫找出未來最百搭、不撞 3+1 分家父脈的異質副系公馬。</td><td><a href="#sec-army" class="ui-btn pri">🔮 看第五章全解</a></td></tr>
+              <tr><td><strong>模式 4：📊 M×N矩陣＆AI包</strong></td><td><strong>當季全局配種 ＋ 年度買母馬決選 ＋ 雙沙盤</strong></td><td>一次拿最多 15 匹種馬橫掃整個牧場或當年史實繁殖+競技庫，用 MAX/AVG 排序＋採購包給 AI 複判，並跑 F1 洗血＆5月 SPFA 排程！</td><td><a href="#sec-matrix" class="ui-btn gold">📊 看第四章全解</a></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-panel" id="p-enc">
+      <div class="card">
+        <h3>🔍 分頁 4：全量查馬百科（<code>ui_encyclopedia.js</code> + <code>ui_filter_panel.js</code>）</h3>
+        <p><strong>定位：全年代 2.1 萬筆史實馬圖鑑（已隔離外部補完祖先、防跨年代同名誤標已在籍）。</strong></p>
+        <ul>
+          <li>支援日文、英文、賽馬娘中文名、父／母系模糊搜尋；點開 <strong>🎛️ PS5 絞り込み</strong> 可篩仔出上下限（0–10）、瞬消持計、雙因子、三合一祖先目標、全 10 色與稀有毛、距離與場地適性。</li>
+          <li>查到好馬可直接 <span class="ui-btn">🔊</span> 聽日語發音（帶卡拉OK音節高亮與淡灰中文諧音）、<span class="ui-btn">⚖️ PK</span> 並排比較、<span class="ui-btn">⚡ 選配預演</span>、<span class="ui-btn">＋待買</span> 或 <span class="ui-btn ok">✅ 買入(79/S+)</span>。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="tab-panel" id="p-sch">
+      <div class="card">
+        <h3>🏆 分頁 5：19 槽零撞場現役排程（<code>ui_schedule.js</code> + <code>engine_schedule.js</code>）</h3>
+        <ol>
+          <li>年初點 <span class="ui-btn">🔄 立即同步現役</span>（絕不誤抓在籍繁殖母馬）→ 點 <span class="ui-btn pri">🚀 零撞場自動入座</span>。</li>
+          <li>若有撞場紅字警報，按 <span class="ui-btn gold">🔧 保留鎖定・自動重排歸零衝突</span>；核對 <strong>17 組 +4 三冠獎盃牆</strong>補空缺。</li>
+          <li>單馬點 <span class="ui-btn">🧱 積木</span> 套 07 範本與同週換場 → 按 <span class="ui-btn ok">💾 回寫 05 表</span> → 點 <span class="ui-btn">📋 ローテ</span> 彈窗一鍵複製照抄進 PS5。</li>
+          <li>年底點 <span class="ui-btn">🎓 退役轉01</span> 自動轉在籍並保留 <code>[角:...]</code>。</li>
+        </ol>
+      </div>
+    </div>
+
+    <div class="tab-panel" id="p-adm">
+      <div class="card">
+        <h3>⚙️ 分頁 6：系統管理（7 大子分頁・含 V5.9.1 內嵌操作指南）</h3>
+        <div class="grid-3">
+          <div class="card" style="background:var(--bg2)"><h4>🧬 02 系統表（預設）</h4><p>熱編世界/JP/EU/US%、即時搜尋、自動亮標零細(&lt;2%)/流行(≥10%)、新增已確立系統。</p></div>
+          <div class="card" style="background:var(--bg2)"><h4>📜 03 始祖字典 ＆ ⚖️ 04 權重</h4><p>補登古典老馬親系修正；熱編 A/B/C 三劇本配合理論與毛色權重。</p></div>
+          <div class="card" style="background:var(--bg2)"><h4>🎛️ 08 總控 ＆ 🗣️ 日語五十音</h4><p>維護三洲容量與封殺名單；調全站語速、開關中文諧音，練片假名連唸。</p></div>
+          <div class="card" style="background:var(--bg2)"><h4>🛠️ 修補＆診斷</h4><p>一鍵掃描同名／歲差異常、雲端一鍵修補、匯出 9 分頁快照、管理舊封存紀錄。</p></div>
+          <div class="card hi-accent" style="background:var(--bg2);grid-column:span 2"><h4>📖 操作指南（V5.9.1 新增第 7 子分頁）</h4><p>直接於系統管理頁內嵌瀏覽本指南，上方提供「📊 矩陣專章」「🔮 軍團選馬專章」「🧭 情境速查」「↗ 新分頁開啟」四顆捷徑鈕，手機 PWA 模式也能秒查不跳出！</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================================= -->
+  <!-- CHAPTER 4: DEEP DIVE - M x N MATRIX PRO (V5.9) + V5.7 DUAL SANDBOX     -->
+  <!-- ======================================================================= -->
+  <section class="chapter" id="sec-matrix">
+    <div class="sec-hd">
+      <h2>📊 四、深度專章：M×N 全能矩陣 Pro（V5.9）＋ V5.7 洗血／排程雙沙盤</h2>
+      <span class="sec-sub">選配引擎 → 模式 4｜一套畫面同時搞定「5 月全局配種」＋「3 月年度買母馬」＋「一代洗血」</span>
+    </div>
+
+    <div class="callout ok">
+      <strong>🎯 核心定位：</strong>以前要挑「今年該買哪幾匹史實母馬」，得在模式 1 裡一匹一匹換種馬看 10 幾遍；升級 <strong>V5.9 M×N 全能矩陣 Pro</strong> 後，一次勾好最多 <strong>15 匹種馬</strong>，把母馬池切到「自家在籍」或「當年可買史實母馬（繁殖庫＋競技庫）」，整張熱力矩陣直接幫你算出 <strong>MAX（最優專武）</strong>、<strong>AVG（平均百搭）</strong>、<strong>≥26 達標數</strong>、<strong>底部孤兒種馬警報</strong>，還能一鍵複製「採購複判包」給 AI 終審再把 <code>wishAdd</code> JSON 回匯待買清單！
+    </div>
+
+    <!-- 4.1 No-memorize-names sire selector -->
+    <div class="card hi-gold" style="margin-bottom:14px">
+      <h3>① ⚡ 免記馬名一鍵選種馬（上限 15 匹・徹底告別臉盲）</h3>
+      <p>自家架空公馬全是 <code>アキラ...</code> 片假名根本記不住？V5.9 徹底拔除舊版 18 匹截斷（像 <code>アキラスティール</code> 等全部種馬完整列出），並直接串接你在牧場標好的標籤，點兩下就能組好最多 <strong>15 匹</strong>對戰陣容：</p>
+
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>快選群組</th><th>按鈕清單</th><th>作用與實戰用法</th></tr></thead>
+          <tbody>
+            <tr><td><strong>狀態／主線組</strong></td><td><span class="ui-btn pri">👑全主力</span> <span class="ui-btn">🏠全在籍</span> <span class="ui-btn">🏇現役幼駒</span> <span class="ui-btn">🌟08副系</span> <span class="ui-btn">🌿3+1錨點</span></td><td><code>👑全主力</code> 一鍵抓全部帶 <code>[👑主力]</code> 公馬；<code>🌿3+1錨點</code> 只抓始祖＋A/B/C 三分家錨點公馬；<code>🌟08副系</code> 抓 Halo/Secretariat 等外部副系。</td></tr>
+            <tr><td><strong>印記組</strong></td><td><span class="ui-btn">★</span> <span class="ui-btn">◎</span> <span class="ui-btn">★+◎</span> <span class="ui-btn">◯</span> <span class="ui-btn">▲</span></td><td>依你在牧場或百科打的遊戲同款 5 級印記批次帶入。</td></tr>
+            <tr><td><strong>角色組</strong></td><td><span class="ui-btn">👑王牌</span> <span class="ui-btn">🧬獨苗</span> <span class="ui-btn">⚙️建系</span> <span class="ui-btn">🧪洗血</span></td><td>依 <code>[角:...]</code> 角色挑選，例如想找能幫「獨苗」或「王牌」開花的母馬時秒選！</td></tr>
+            <tr><td><strong>區域與清空</strong></td><td><span class="ui-btn">JP</span> <span class="ui-btn">US</span> <span class="ui-btn">EU</span> <span class="ui-btn danger">🧹全清</span></td><td>專看單一洲別（避免跨區配種）；點 <span class="ui-btn danger">🧹全清</span> 會真正歸零為 0 匹（V5.9-R2 已修掉重繪強制回填 Bug），方便從零自由混搭。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="grid-2" style="margin-top:10px">
+        <div class="callout">
+          <strong>🔄 「覆蓋模式」vs「➕疊加模式」怎麼配？</strong>
+          <ul>
+            <li><strong>預設（未勾 ➕疊加）</strong>：點任一按鈕＝直接取代目前勾選（例如先點 <code>👑全主力</code>，再點 <code>JP</code> 會變成只看 JP 種馬）。</li>
+            <li><strong>勾選 <code>➕疊加</code></strong>：每點一顆按鈕就把命中種馬「聯集加進來」！<br><em>黃金招式：</em>先點 <code>🧹全清</code> → 勾 <code>➕疊加</code> → 點 <code>👑全主力</code> ＋ <code>🌟08副系</code>，1 秒完成「自家主力＋外系副線」混合對打！</li>
+          </ul>
+        </div>
+        <div class="callout warn">
+          <strong>🛡️ 超過 15 匹優先裁切 ＆ 去臉盲徽章</strong>
+          <ul>
+            <li>若一鍵命中超過 15 匹，系統自動按 <strong><code>👑主力 ＞ ★~△印記 ＞ 王牌/獨苗/建系角色 ＞ 在籍種馬 ＞ 現役 ＞ 幼駒 ＞ 08副系</code></strong> 智慧保留前 15 匹，並用提示告知還有幾匹超額未列。</li>
+            <li>每顆種馬鈕自帶縮寫身分徽章（如 <code>👑★王JP アキラ...(69)</code>）＋淡灰中文諧音；亦可透過小搜尋框打馬名或備註即時濾出（輸入過程保持游標焦點不斷字），或按 <span class="ui-btn">▲ 收合</span> 把種馬區折疊讓表格視野最大化。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4.2 6-track mare pool & PS5 filters -->
+    <div class="card" style="margin-bottom:14px">
+      <h3>② 🐴 6 軌母馬池整合 ＋ 🎛️ PS5 絞り込み（打通自家配種與年度採購）</h3>
+      <p>點上方 <code>🐴母馬池</code> 下拉選單，直接在同一套矩陣裡切換 6 種候選母馬來源（切換母馬池時，系統會自動清空上一池的 <code>☑</code> 勾選防誤混）：</p>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>母馬池選項</th><th>涵蓋馬匹</th><th>專屬子控制列</th><th>最佳使用時機</th></tr></thead>
+          <tbody>
+            <tr><td><strong>1. 👑 核心主力</strong></td><td>在籍繁殖母馬中具 <code>★/◎</code>、<code>👑主力</code>、<code>王牌/獨苗/洗血</code> 或 <code>仔出≥7</code></td><td>自家母馬快篩（👑僅主力 / 印記 / 角色 / 三洲）</td><td>日常配種首選，畫面精簡零雜訊</td></tr>
+            <tr><td><strong>2. 🏠 全體在籍繁殖母馬</strong></td><td>01 表所有「在籍中」繁殖母馬</td><td>同上</td><td>4/4 週 5 月配種全盤大點名</td></tr>
+            <tr><td><strong>3. 🌱 在籍＋現役＋幼駒</strong></td><td>含尚未進繁殖的現役牝馬與自家幼駒牝馬</td><td>同上</td><td>提前預演未來 1–3 年自家母馬群的爆發走向</td></tr>
+            <tr><td><strong>4. 🛒 牧場待買清單(母馬)</strong></td><td>已放進 01 表「待買清單」的母馬</td><td>同上</td><td>3 月前決選「待買清單裡誰優先買、誰砍單」</td></tr>
+            <tr><td><strong>5. 🎯 當年可買/Edit史實母馬(繁殖+競技)</strong></td><td>自動對齊存檔年，同表抓出<strong>純繁殖庫＋競技庫</strong>可操作史實母馬</td><td>5 顆範圍切鈕（見下方精解）＋區域＋隱藏已在籍/待買</td><td><strong>3 月前年度買母馬最強主戰場！</strong>（會自動把會議模板切為 <code>🛒 年度最佳母馬決選</code>）</td></tr>
+            <tr><td><strong>6. 🌍 全量史實母馬庫</strong></td><td>2.1 萬筆全年代史實母馬（自動排除封殺後代與外部祖先）</td><td>年齡快篩（<code>-1/0/-2/1/2+</code>/全年代）＋生年區間＋單年＋區域</td><td>跨年代普查神母馬、提早排 3–5 年後待買清單（切回他池自動隔離 <code>ageChips</code>，絕不誤濾空）</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4>🎯 模式 5「當年可買/Edit史實母馬」5 顆範圍切鈕精解</h4>
+      <ul>
+        <li><span class="ui-btn pri">🔥今年純繁＋當年競技(-1/0歲)</span>（預設）：今年剛入繁殖庫的純繁殖母馬 ＋ 今年可 Edit（-1 歲）與可買（0 歲）的競技牝馬。</li>
+        <li><span class="ui-btn">🏠含在役純繁(剩≥4季)＋競技</span>：再把「前幾年已入庫、但目前還剩 ≥4 季繁殖壽命」的在役純繁殖母馬一併納入評比。</li>
+        <li><span class="ui-btn">🔒僅今年純繁</span> / <span class="ui-btn">🏠今年+在役純繁</span>：只想找「買來今年 5 月立刻就能配」的即戰力母馬時點這兩顆。</li>
+        <li><span class="ui-btn">🏇僅當年競技</span>：只想找「可以開局前 Edit 改滿 79/S+、跑三冠拿雙因子再配 18 季」的長壽神胚！</li>
+      </ul>
+
+      <div class="callout">
+        <strong>🎛️ 搭配 <code>PS5絞り込み</code> 與系統過濾：</strong>
+        點 <span class="ui-btn pri">🎛️ PS5絞り込み</span> 可直接複用全套高階篩選（仔出上下限、瞬消持計、雙因子、全 10 色毛色、系統零細、三合一祖先目標，以及<strong>🔮 模擬確立副系</strong>如先假設 Halo / Secretariat 確立後的分數）；篩選列再提供 <code>🧬排除ST黑名單</code>、<code>⚡僅純SP母系</code>、<code>父3冠</code>、<code>基準+2</code> 與 <code>前40/80/120/240列</code> 顯示上限（全量史實池命中超過 240 匹時會自動依「仔出 → 瞬消持」預篩前 240 匹保持毫秒級流暢）。
+      </div>
+    </div>
+
+    <!-- 4.3 Reading the heatmap, sorting, cell modal, bottom army stats -->
+    <div class="card" style="margin-bottom:14px">
+      <h3>③ 📈 排序心法、熱力矩陣判讀、分數明細與底部軍團體檢</h3>
+      <div class="grid-2">
+        <div>
+          <h4>📊 7 種排序 ＋ 點擊表頭排序（怎麼挑對排序？）</h4>
+          <div class="tbl-wrap">
+            <table>
+              <thead><tr><th>排序方式</th><th>底層邏輯</th><th>最適合抓什麼母馬？</th></tr></thead>
+              <tbody>
+                <tr><td><strong>🏆 最優選 (MAX)</strong></td><td>該母馬對所有勾選種馬的最高有效爆發（排除 ST 紅燈／禁配）</td><td>抓<strong>單點核彈專武</strong>（配特定一匹公馬直接爆 33–35！）</td></tr>
+                <tr><td><strong>📊 平均 (AVG)</strong></td><td>對所有有效種馬的平均爆發力</td><td>抓<strong>百搭萬用神母</strong>（配哪匹都 28+，投資 Edit 報酬率最高！）</td></tr>
+                <tr><td><strong>🎯 高分達標 (≥26)</strong></td><td>先比 ≥26 的種馬數 → 再比 ≥29 數 → 再比均爆</td><td>抓<strong>跨支線共用母馬</strong>（未來輪配不同分家公馬都不卡）</td></tr>
+                <tr><td><strong>💎 綜合採購分</strong></td><td><code>MAX×1.05 + AVG×0.85 + (≥26數)×1.1 + 仔×1.5 + 計×0.35 + SP昇華/SP系/名牝/零細/史實駒加分</code></td><td><strong>買母馬懶人首選！</strong>把六邊形神母直接推上第一頁</td></tr>
+                <tr><td><strong>💎 仔出 / ⚡ 瞬消持 / 🎂 年齡</strong></td><td>依單項剛性基因或年齡排序</td><td>專攻高仔出、高瞬消持或清查高齡老母馬</td></tr>
+                <tr><td><strong>👆 點擊任一種馬欄頭</strong></td><td>直接依「該匹種馬的分數」排序（再點一次切換高→低／低→高）</td><td>完全取代模式 1！發現某匹公馬缺母馬時，點牠欄頭 1 秒變專屬選妃榜</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <h4>🎨 色碼、符號與徽章完全對照</h4>
+          <ul>
+            <li><span style="color:#22c55e;font-weight:800">綠字（≥29）</span>：核彈主力級配對，優先鎖定！</li>
+            <li><span style="color:#38bdf8;font-weight:800">藍字（26–28）</span>：穩定高分合格配對。</li>
+            <li><span style="color:#ef4444;font-weight:800">紅字 ＋ 🔴</span>：命中 1968 封殺 ST 或未來轉 ST 預警，嚴格避開。</li>
+            <li><code>★</code>：觸發 <strong>SP 昇華配合 Lv2 / Lv3</strong>。</li>
+            <li><code>🔥</code>：三件套高質感配合（兼顧爆發與頂尖素質）。</li>
+            <li><code>-</code>：<strong>⛔ 種付不可</strong>（父＝母父 或 父父＝母父）。</li>
+            <li><span style="color:#f59e0b;font-weight:800">自/外 TOP 亮金字 ＋ ⚡</span>：代表你勾的「外系副線公馬」爆發力<strong>反超自家公馬</strong>！</li>
+            <li><strong>來源時窗徽章</strong>：<span class="pill gold">🏠純繁(剩X季)</span>（不可 Edit 練高但即買即配）vs <span class="pill purple">🏇日競(-1歲Edit)</span> / <span class="pill purple">🌍海競</span>（可 79/S+ 魔改拿三冠＋長壽配 18 季）。</li>
+          </ul>
+          <div class="callout ok">
+            <strong>🔬 點擊任意分數格 → 彈出「配種明細」：</strong><br>
+            手機不用辛苦長按看提示！點任何一個數字即彈出完整配合理論明細、已自動扣除的疾風/稻妻假水分、模擬副系確立 <code>+Δ</code>、未來史實產駒提醒，並可直接按 <span class="ui-btn ok">✅ 鎖定今年配這對</span>、<span class="ui-btn ok">＋待買</span> 或 <span class="ui-btn gold">✅直買</span>！
+          </div>
+        </div>
+      </div>
+
+      <div class="callout danger" style="margin-top:10px">
+        <strong>📊 必看黑科技：表格最底部的「軍團體檢列（最優 / 均爆 / ≥28 匹數）」</strong><br>
+        捲到矩陣最下方，系統會幫你勾選的每一匹種馬做總體檢：<code>最高爆 / 平均爆</code> 與 <code>≥28 匹數</code>。如果某匹主力公馬底下亮起紅字 <strong><code>⚠️缺母</code></strong>（代表本池中連 1 匹 ≥26 的母馬都沒有——也就是<strong>孤兒種馬</strong>），馬上把母馬池切到「🎯 當年可買/Edit史實母馬」，再<strong>直接點擊那匹孤兒公馬的表頭欄</strong>，3 秒揪出最適合牠的專武神母補貨！
+      </div>
+    </div>
+
+    <!-- 4.4 Procurement AI Loop -->
+    <div class="card hi-accent" style="margin-bottom:14px">
+      <h3>④ 🤖 年度採購複判 AI 閉環（從矩陣選妃 → AI 決選 → 一鍵寫入待買）</h3>
+      <div class="steps">
+        <div class="step">
+          <h4>選好種馬陣容並切到目標母馬池</h4>
+          <p>用免記馬名鍵點好你要配的公馬（例如 <code>👑全主力</code>），母馬池切到 <strong><code>🎯 當年可買/Edit史實母馬(繁殖+競技)</code></strong>（建議勾選 <code>隱藏已在籍/待買</code> 與 <code>🧬排除ST黑名單</code>）。</p>
+        </div>
+        <div class="step">
+          <h4>用排序挑出入圍名單並打勾（或直接交 Top 20 / Top 30）</h4>
+          <p>先用 <strong><code>💎 綜合採購分</code></strong> 或 <strong><code>📊 平均(AVG)</code></strong> 排序掃一遍，順手把心儀母馬最左側的 <code>☑</code> 打勾（或直接按 <span class="ui-btn">☑勾前20</span> 一次勾入前 20 名）；看到必買神母也能直接點該列最右邊的 <span class="ui-btn ok">＋待買</span> 立刻進 V5.8 暫存列。</p>
+        </div>
+        <div class="step">
+          <h4>按 <span class="ui-btn gold">🛒 複製採購複判包</span> 貼給 AI 終審</h4>
+          <p>先在旁邊下拉選輸出範圍（<code>Top 20</code> / <code>Top 30</code> / <code>僅勾選(N)</code>，精準壓控 Token），按下複製。封包會自動帶齊：<strong>始祖 3+1 宏觀快照</strong>、每匹母馬的<strong>來源/時窗（純繁 vs 競技）</strong>、<strong>仔出/系統/瞬消持/因子</strong>、對你勾選全部種馬的分數、<strong>MAX / AVG / ≥26</strong>、<strong>未來防ロスト史實駒</strong>、<strong>底部軍團統計</strong>，以及標準 <code>wishAdd</code> JSON 格式指令。</p>
+        </div>
+        <div class="step">
+          <h4>把 AI 回傳的 JSON 貼回 <span class="ui-btn ok">📥 匯入AI決策JSON</span> 一鍵入庫</h4>
+          <p>貼上 AI 回覆 → 按 <span class="ui-btn pri">🔍 解析並預覽差異</span>。系統會自動去查 2.1 萬筆主庫核對馬名、<strong>同批自動去重</strong>、<strong>攔截已在籍／現役馬或拼錯片假名</strong>，且若 AI 未指定印記會保留你原本的 <code>localMarks</code>。確認預覽清單 100% 正確後按 <span class="ui-btn ok">✅ 確認寫入／暫存</span>，再點底部 V5.8 浮動待存條的「確認更新」即一次寫入雲端待買清單！</p>
+        </div>
+      </div>
+
+      <h4 style="margin-top:12px">📋 三顆複製按鈕怎麼選？（別按錯！）</h4>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>按鈕</th><th>適用場合</th><th>輸出內容特色</th></tr></thead>
+          <tbody>
+            <tr><td><span class="ui-btn pri">📋 複製AI戰情包</span></td><td><strong>3/4 週、4/4 週、12/2 週完整戰略會議</strong></td><td>依上方「會議模板」輸出完整 3+1 宏觀快照＋目前矩陣全部母馬＋<code>自/外TOP</code>＋防ロスト。</td></tr>
+            <tr><td><span class="ui-btn gold">🔄 差異(N列)</span></td><td><strong>同一季微調配種後開第二次會</strong></td><td>用 Row Hash 比對上次匯出，只送有變動或新增的列，大幅節省 60–80% Token。</td></tr>
+            <tr><td><span class="ui-btn gold">🛒 複製採購複判包</span></td><td><strong>年度最佳母馬決選（繁殖庫＋競技庫）</strong></td><td>專屬欄位（來源/時窗、MAX、AVG、≥26、軍團統計），附 <code>wishAdd</code> JSON 提示，支援 Top20 / Top30 / 僅勾選。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 4.5 V5.7 Dual Sandbox -->
+    <div class="card" id="sec-washout" style="scroll-margin-top:72px">
+      <h3>⑤ 🧪 V5.7 高階雙沙盤細步教學（從矩陣右上角按鈕進入）</h3>
+      <div class="grid-2">
+        <div class="card" style="background:var(--bg2)">
+          <h4>🧪 F1 一代洗血模擬器（<span class="ui-btn gold">🧪 F1洗血</span>）</h4>
+          <p><strong>解決痛點：</strong>自家始祖傳到第 2–3 代容易血統撞車，想先找一匹「外系神種（如 Nijinsky / Halo / Secretariat）」配牧場母馬洗出 F1 女兒，再把 F1 女兒「回嫁」給你家 A/B/C/D 分家公馬——這顆沙盤用<strong>&lt;2ms 零誤差真實配種引擎</strong>幫你預判兩代後的結果！</p>
+          <ol>
+            <li><strong>選外系公馬</strong>：支援快速挑選系統內建名種、08 表異質副系或牧場在籍/待買公馬。</li>
+            <li><strong>選牧場母馬</strong>：預設「🔍 批次掃描全在籍母馬」，自動依回配均爆排序前 25 匹。</li>
+            <li><strong>3 顆關鍵開關</strong>：
+              <ul>
+                <li><code>👑 假設外父具大種／雙因子(母父◎+4)</code>：預估外公未來進大種牡馬後的母父加成。</li>
+                <li><code>⚡ 模擬外父獨立立系(現況➜立系後)</code>：同時算出外公立系前後的爆發差值，顯示如 <code>✅31(+2)</code>。</li>
+                <li><code>🏆 虛擬女兒三冠(+4)</code>：預估若洗出的 F1 女兒去刷三冠後帶來的 +4 加成。</li>
+                <li><em>（疾風/稻妻鎖死不計，杜絕假水分灌水！）</em></li>
+              </ul>
+            </li>
+            <li><strong>讀懂結果表</strong>：看 <code>F1爆</code>（第一代洗血本身的爆發）、<code>回嫁通分家</code>（如 <code>4/4</code> 代表回嫁你家 4 條主幹全數 0% 異系不撞祖！）、各分家回配爆發力（紅字 <code>❌撞...</code> 滑鼠移上去可看撞到哪位祖先），最後按 <span class="ui-btn pri">📋 複製洗血試算給AI</span> 討論！</li>
+          </ol>
+        </div>
+
+        <div class="card" style="background:var(--bg2)">
+          <h4>🎯 單年度 5 月衝突排程初稿（<span class="ui-btn">🎯 5月排程</span>）</h4>
+          <p><strong>解決痛點：</strong>全牧場 25 匹母馬搶同一匹王牌種馬怎麼辦？系統內建 <strong>SPFA 最小費用最大流演算法</strong>，一秒幫你算出「全局總爆發最高＋不超配額＋零撞夫」的數學最佳解！</p>
+          <ol>
+            <li><strong>先手動鎖定本命對</strong>：若有幾匹必配（例如衝白毛或防ロスト），先在模式 1 或矩陣分數彈窗按 <code>✅ 鎖定今年配這對</code>；求解器會<strong>100% 尊重並保留你已鎖定的配對</strong>。</li>
+            <li><strong>設定規則與每匹公馬配額</strong>：可勾選 <code>排除ST紅燈</code>、<code>允許近親(含奇跡)</code>，並在上方公馬膠囊調整每匹種馬本年配種上限（預設每匹最多 8 匹，不想讓某公馬今年配就直接改 <code>0</code>）。</li>
+            <li><strong>檢視最佳解與第 2 備胎</strong>：表格依 PS5 <strong>五十音順</strong>列出每匹母馬的「首選種牡馬」「爆發力」「第 2 備胎公馬」與狀態（<code>🔒原手動鎖定</code> vs <code>✨自動初稿</code>），頂部同步顯示總爆發與均爆。</li>
+            <li><strong>一鍵套用</strong>：滿意就按 <span class="ui-btn ok">💾 套用初稿至今年鎖定</span>，整年配種鎖立刻寫入 <code>BREED_ASSIGN_V1</code>（走 V5.8 暫存列），回指揮中心即可複製「5/1 週五十音配種照抄卡」開配！</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================================= -->
+  <!-- CHAPTER 5: DEEP DIVE - ARMY SIRE RADAR (MODE 3)                         -->
+  <!-- ======================================================================= -->
+  <section class="chapter" id="sec-army">
+    <div class="sec-hd">
+      <h2>🔮 五、深度專章：軍團選種馬／未來高仔出異種接班雷達（V5.6-P2B）</h2>
+      <span class="sec-sub">選配引擎 → 模式 3｜專打未來 3–10 年中長期建系佈局，提前鎖定零衝突異質副系公馬</span>
+    </div>
+
+    <div class="callout ok">
+      <strong>🧭 模式 3（軍團選種馬）vs 模式 4（M×N 矩陣）怎麼分工？</strong><br>
+      • <strong>模式 4 M×N 矩陣</strong>看的是「<strong>當下／今年</strong>」：手頭種馬怎麼配自家母馬、今年 3 月要買哪些史實母馬。<br>
+      • <strong>模式 3 軍團雷達</strong>看的是「<strong>未來 3–10 年</strong>」：為了避免未來 3+1 分家血統撞車，現在就要從全年代史實公馬庫裡，提前挑出最百搭你家母馬群、能靠 COM 確立或靠 PS5 Edit 扶正的「異質接班種馬」加進待買清單！<br>
+      <em>（底層已徹底修復舊版直接切前 260 筆的截斷盲區：系統會先用 <code>preRankOutcrossCandidates</code> 依「仔出 → 瞬消持 → 直仔數 → 稀有毛」預排取最強 260 匹，再拿你的母馬群逐一實算軍團均爆！）</em>
+    </div>
+
+    <!-- 5.1 Four control rows -->
+    <div class="card hi-accent" style="margin-bottom:14px">
+      <h3>① 🎛️ 四大核心控制列逐項拆解</h3>
+
+      <h4>第 1 列：👑 母馬群（分母）＋ 三洲 ＋ 🔮 雷達池（候選公馬範圍）</h4>
+      <div class="grid-2">
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>母馬群選項（評分分母）</th><th>適用目的</th></tr></thead>
+            <tbody>
+              <tr><td><code>👑 核心主力(★/◎/王牌)</code></td><td>幫你最精銳的主力母馬找黃金副系公馬（最常用）</td></tr>
+              <tr><td><code>🧪 洗血專區([角:洗血])</code></td><td>專挑已標記 <code>[角:洗血]</code> 的母馬，精準掃出最佳一代洗血外公！</td></tr>
+              <tr><td><code>自家始祖直系全部母馬</code> / <code>1代直女</code> / <code>2代+後代</code></td><td>專幫 <code>トキノミノル</code> 始祖直系後代母馬找外系異血搭檔</td></tr>
+              <tr><td><code>全體在籍繁殖母馬</code> / <code>在籍＋現役＋幼駒</code></td><td>全牧場大普查；開「時空對齊」時自動納入現役與幼駒</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>雷達池選項（候選公馬）</th><th>掃描範圍與特色</th></tr></thead>
+            <tbody>
+              <tr><td><code>🔭 未來異種接班窗(自訂生年)</code></td><td><strong>中長期佈局主力！</strong>可自訂生年或一鍵點 <code>🔭今年+3~+10</code>；當窗中點 <code>≥今年+6</code> 時自動啟用<strong>遠窗權重</strong>（見下方公式）。</td></tr>
+              <tr><td><code>⚡ 近期推薦(-1~+3歲＋在役＋08副系)</code></td><td>找這 1–3 年馬上能 Edit 或現役中即將進種的即戰力。</td></tr>
+              <tr><td><code>🏠 自家種馬＋待買＋08副系</code></td><td>純盤點自己手頭與待買的公馬，看誰對母馬群達標率最高。</td></tr>
+              <tr><td><code>🌍 全年代史實高仔出</code></td><td>跨 1968–2026 全年代大普查（先預排防截斷）。</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <h4 style="margin-top:14px">第 2 列：🛣️ 培養路線 ＋ 🧬 排除飽和親系 ＋ 👑 黃金異質包 ＋ ⏱️ 時空對齊</h4>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>開關／按鈕</th><th>底層篩選條件</th><th>實戰意義與建議</th></tr></thead>
+          <tbody>
+            <tr><td><strong>🛣️ 培養路線</strong></td><td><code>不限</code> ／ <span class="ui-btn pri">🐎COM順風車(直仔≥6)</span> ／ <span class="ui-btn gold">🔥PS5魔改隱藏神種(可Edit+仔≥8+計≥18)</span></td><td><strong>COM 順風車</strong>：史實直仔多，移籍美歐就算少配也能靠電腦順勢確立 SP 系（省自家額度）。<br><strong>PS5 隱藏神種</strong>：史實名氣小、但出生前可 Edit 改滿 79/S+ 且剛性基因逆天（仔≥8、瞬消持≥18），專挖冷門零細核彈！</td></tr>
+            <tr><td><span class="ui-btn">🧬排除我家飽和親系(N)</span></td><td>自動掃描你家主力公馬與 3+1 分家錨點所屬親系統並全部踢除</td><td><strong>強烈建議常開！</strong>避免又買回 Nasrullah / Northern Dancer 等你家已經氾濫的親系。</td></tr>
+            <tr><td><span class="ui-btn gold">👑啟用黃金異質親系包</span></td><td>展開 6 條稀缺異質脈（預設開前 5 條，可個別複選）</td><td>見下方「6 脈黃金異質血脈表」，確保血脈活性化 8 脈與 0% 完全異系輕鬆滿貫！</td></tr>
+            <tr><td><strong>⏱️ 時空對齊 (4–22歲)</strong></td><td>依目標公馬進種年（約生年+4），僅保留屆時仍處 4–22 歲可配年齡的母馬（含現役與自家幼駒）</td><td><strong>必勾！</strong>如果沒勾，拿現在 20 歲的老母馬去算 8 年後的公馬完全失真；勾了才會拿現在 0–3 歲的幼駒／現役母馬來對齊真實配種年代。</td></tr>
+            <tr><td><strong>✨ 希少毛加權</strong></td><td>預排與最終排序對稀有毛色（白毛/尾花栗/尾花栃栗/芦毛）額外加權</td><td>想順便收集稀有毛支援加成（+8%～+30%）時開啟。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4 style="margin-top:12px">👑 內建 6 脈「黃金異質親系包」對照表</h4>
+      <div class="grid-3">
+        <div class="card" style="background:var(--bg2);padding:10px 12px"><strong>1. マッチェム (Matchem)</strong><div style="font-size:0.84rem;color:var(--muted)">含 Man o' War / Relic / In Reality（預設開・三大始祖獨立支線，最百搭異血）</div></div>
+        <div class="card" style="background:var(--bg2);padding:10px 12px"><strong>2. トムフール (Tom Fool)</strong><div style="font-size:0.84rem;color:var(--muted)">含 Buckpasser（預設開・Phalaris 系內極稀缺的非主流分支，配種極神）</div></div>
+        <div class="card" style="background:var(--bg2);padding:10px 12px"><strong>3. テディ (Teddy)</strong><div style="font-size:0.84rem;color:var(--muted)">含 Damascus / Bull Lea（預設開・原生 SP 親系，好拉 SP 昇華）</div></div>
+        <div class="card" style="background:var(--bg2);padding:10px 12px"><strong>4. ヒムヤー (Himyar)</strong><div style="font-size:0.84rem;color:var(--muted)">含 Intent / Holy Bull（預設開・美系超稀缺零細親系統）</div></div>
+        <div class="card" style="background:var(--bg2);padding:10px 12px"><strong>5. ダンテ/ファイントップ (非ST)</strong><div style="font-size:0.84rem;color:var(--muted)">含 Sanctus（預設開・自動排除 ST，保護純 SP/無路線）</div></div>
+        <div class="card" style="background:var(--bg2);padding:10px 12px"><strong>6. フェアウェイ非ST (擴充)</strong><div style="font-size:0.84rem;color:var(--muted)">含 Fair Trial（預設關・需要更多歐系選擇時手動點開）</div></div>
+      </div>
+
+      <h4 style="margin-top:14px">第 3 列：硬門檻微調列 ＆ 🔭 遠窗智慧權重說明</h4>
+      <p>可自由調整 <code>高爆≥</code>（預設 18，進階想篩神馬可設 26–28）、<code>仔出≥</code>（預設 7）、<code>排除ST</code>、<code>⚡確立SP系</code>（只留現況或確立後為 SP 的公馬）、<code>🧬僅零細</code>、<code>💎雙因子(≥2)</code>、<code>🐎史實必入種馬庫</code>、<code>嚴格0%異系</code>、<code>基準+2</code>。</p>
+      <div class="formula-box">
+        🔭 遠窗（目標時間窗中點 ≥ 今年 + 6 年）自動切換「長遠接班評分公式」：<br>
+        farScore = (父脈通分家數 × 15) + (仔出 × 6) + (瞬消持計 × 0.8) + (目標確立SP ? +10 : 0) + (希少毛加權 ? +8 : 0) + (軍團均爆 × 0.6)
+      </div>
+      <p style="font-size:0.86rem;color:var(--muted)">為什麼遠窗要改公式？因為 6–10 年後你牧場的母馬已經大換血，過度看重「眼前母馬的均爆」反而不準；改以「<strong>父脈能通你家幾條 3+1 分家 ＋ 高仔出 ＋ 剛性基因 ＋ SP 確立</strong>」為核心，才能真正挑出 10 年不倒的接班柱石！</p>
+    </div>
+
+    <!-- 5.2 Reading the Army Result Card + 3 Practical Recipes -->
+    <div class="card" style="margin-bottom:14px">
+      <h3>② 🃏 逐欄讀懂軍團雷達結果卡片（別錯過隱藏彩蛋！）</h3>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>卡片欄位／徽章</th><th>代表意義</th><th>高手判讀標準</th></tr></thead>
+          <tbody>
+            <tr><td><strong>右上角大字：<code>達標 X%</code> / <code>均爆</code> / <code>高爆 X/Y</code></strong></td><td>母馬群中爆發 ≥ <code>高爆門檻</code> 的比例與平均爆發力</td><td>達標 ≥60% 會亮金色；近窗看達標%＋均爆，遠窗優先看父脈＋仔出。</td></tr>
+            <tr><td><span class="pill gold">🧬父脈通分家: X/4</span></td><td>檢驗該候選公馬與你家核心 3+1 分家錨點公馬，<strong>3 代血統完全零重疊</strong>的條數（滑鼠懸停看「通哪幾家 / 撞哪幾家」）</td><td><strong>最關鍵指標！</strong>亮出 <code>4/4</code> 金牌代表牠跟你的始祖與三親分家零撞血，不管配哪條線的後代母馬都是 0% 完全異系！</td></tr>
+            <tr><td><span class="pill ok">🎁自家母馬自產(YYYY/5 母×父)</span></td><td><strong>超強隱藏彩蛋！</strong>系統自動反查你牧場在籍母馬——如果這匹未來名種馬的史實生母剛好就在你家牧場，直接提醒你哪年 5 月配哪匹公馬就能自己生出來！</td><td>看到這顆徽章直接省一張買馬額度，記下配種年直接排進 5 月計畫！</td></tr>
+            <tr><td><strong>系統特性雙段轉性（現況➜確立後）</strong></td><td>預判該公馬現在的系統特性，以及未來獨立確立後的特性</td><td>務必確認確立後維持 <code>SP</code> 或 <code>無</code>，避開確立後變 <code>ST</code> 的地雷！</td></tr>
+            <tr><td><code>🐎史實入種馬庫・直仔N匹</code></td><td>主庫中該公馬的史實產駒數</td><td>直仔越多，走 <code>COM 順風車</code> 自動確立的把握越大。</td></tr>
+            <tr><td><code>🏆 Top 5 最配自家母馬</code></td><td>直接列出目前牧場中跟牠最搭的前 5 匹母馬與爆發／Nicks</td><td>一眼驗證牠不是紙上談兵，看得到具體實配對象。</td></tr>
+            <tr><td><strong>底部動作 ＋ 右上匯出</strong></td><td><span class="ui-btn">🧬 血統</span> / <span class="ui-btn pri">⚡ 帶入1公選母</span> / <span class="ui-btn ok">＋ 加入待買</span> / <span class="ui-btn pri">📋 複製Top20給AI</span></td><td>看到神馬先點 <code>⚡ 帶入1公選母</code> 細看全表，確認要收就按 <code>＋ 加入待買</code>；或一次點 <code>📋 複製Top20給AI</code> 讓 AI 排 10 年副系銜接表！</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4 style="margin-top:14px">🧪 三套開箱即用的「軍團雷達」實戰設定配方</h4>
+      <div class="grid-3">
+        <div class="recipe-card">
+          <h4>配方 A：找 5–10 年後「免操心 COM 順風車」SP 副系</h4>
+          <ul>
+            <li>母馬群：<code>👑 核心主力</code></li>
+            <li>雷達池：<code>🔭 未來異種接班窗</code>（點 <code>+3~+10</code>）</li>
+            <li>路線：點 <code>🐎 COM順風車(直仔≥6)</code></li>
+            <li>開關：開 <code>🧬排除飽和親系</code> ＋ <code>⏱️時空對齊</code> ＋ <code>⚡確立SP系</code> ＋ <code>排除ST</code></li>
+            <li>目標：專挑 <code>父脈通分家 4/4</code> 且仔出 ≥8 的美歐名種！</li>
+          </ul>
+        </div>
+        <div class="recipe-card">
+          <h4>配方 B：挖冷門零細「PS5 魔改隱藏神種」</h4>
+          <ul>
+            <li>母馬群：<code>自家始祖直系全部母馬</code></li>
+            <li>雷達池：<code>🔭 未來異種接班窗</code></li>
+            <li>路線：點 <code>🔥 PS5魔改隱藏神種</code></li>
+            <li>開關：開 <code>👑黃金異質親系包</code> ＋ <code>🧬排除飽和親系</code> ＋ <code>🧬僅零細</code></li>
+            <li>目標：挑 0% 異系且能開局前 Edit 79/S+ 扶正的冷門核彈！</li>
+          </ul>
+        </div>
+        <div class="recipe-card">
+          <h4>配方 C：幫 <code>[角:洗血]</code> 母馬找一代洗血外公</h4>
+          <ul>
+            <li>母馬群：<code>🧪 洗血專區([角:洗血])</code></li>
+            <li>雷達池：<code>⚡ 近期推薦</code>（或 <code>🏠 自家+待買+08副系</code>）</li>
+            <li>開關：開 <code>🧬排除飽和親系</code> ＋ <code>💎雙因子(≥2)</code> ＋ <code>排除ST</code></li>
+            <li>收尾：找到 Top 3 公馬後，直接切進 <strong>模式 4 → 🧪 F1 洗血沙盤</strong> 驗證洗出女兒回嫁分家的真實爆發！</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CHAPTER 6: SEASONAL LOOP CHECKLIST -->
+  <section class="chapter" id="season">
+    <div class="sec-hd">
+      <h2>📅 六、PS5 遊戲內「一年四季標準作戰循環」（可勾選清單）</h2>
+      <div>
+        <span class="pill ok" id="chkProgress">進度 0 / 16</span>
+        <button class="btn-sm" id="btnResetChk" style="margin-left:6px">↺ 新年度重設勾選</button>
+      </div>
+    </div>
+    <p class="sec-sub" style="margin-top:-8px;margin-bottom:14px">每次在 PS5 推進一年，照這張時間軸打勾執行（勾選進度自動存在本機，不會流失）：</p>
+
+    <div class="grid-2">
+      <div class="season-card">
+        <div class="season-hd"><h3>❄️ 1 月 1 週：換年校準與排程</h3><span class="pill">年初啟動</span></div>
+        <label class="chk-item"><input type="checkbox" data-cid="s1"><span class="txt">頂部列按 <code>▶</code> 將年份 +1，Edit 鎖切回 <strong><code>3月前(今年可Edit)</code></strong>。</span></label>
+        <label class="chk-item"><input type="checkbox" data-cid="s2"><span class="txt">進 <strong>⚙️ 系統管理 → 02系統表</strong> 更新去年年底新確立的子/親系統與最新 JP/US/EU%。</span></label>
+        <label class="chk-item"><input type="checkbox" data-cid="s3"><span class="txt">進 <strong>🏆 19槽排程</strong> 點 <span class="ui-btn">🔄 立即同步現役</span> → <span class="ui-btn pri">🚀 零撞場自動入座</span> → 檢查三冠獎盃牆空缺並回寫 05 表。</span></label>
+      </div>
+
+      <div class="season-card">
+        <div class="season-hd"><h3>🌸 3 月 1–4 週：Edit 黃金窗口＆年度母馬決選</h3><span class="pill danger">全年最關鍵</span></div>
+        <label class="chk-item"><input type="checkbox" data-cid="s4"><span class="txt">進 <strong>🧬 模式 4 M×N 矩陣</strong>：免記馬名點 <code>👑全主力</code> → 母馬池切 <strong><code>🎯 當年可買/Edit史實母馬(繁殖+競技)</code></strong> → 依 <code>AVG</code> / <code>綜合採購分</code> 排序，並看底部軍團體檢列有無 <code>⚠️缺母</code> 種馬。</span></label>
+        <label class="chk-item"><input type="checkbox" data-cid="s5"><span class="txt">勾選入圍母馬點 <span class="ui-btn gold">🛒 複製採購複判包</span> 給 AI 複判 → 拿回 <code>wishAdd</code> JSON 匯入待買清單（經 V5.8 浮動條寫入）。</span></label>
+        <label class="chk-item"><input type="checkbox" data-cid="s6"><span class="txt">進 <strong>🧭 指揮中心</strong> 點紅字卡 <code>🔥本輪最後Edit</code> 與待買清單「📋 PS5 Edit 照抄模式」，PS5 改完後批次點 <span class="ui-btn ok">✅ 買入(79/S+)</span> 並一次提交。</span></label>
+      </div>
+
+      <div class="season-card">
+        <div class="season-hd"><h3>🌱 4 月 1–4 週：切鎖、幼駒 S/L 與 5 月配種全局定案</h3><span class="pill gold">配種備戰</span></div>
+        <label class="chk-item"><input type="checkbox" data-cid="s7"><span class="txt">4 月 1 週出生事件過後，<strong>立刻將頂部 Edit 鎖切為 <code>4月後(明年起Edit)</code></strong>！</span></label>
+        <label class="chk-item"><input type="checkbox" data-cid="s8"><span class="txt">拍新生幼駒丟 <code>ww</code> 速錄入 09 表 → 網頁點 <span class="ui-btn">⚡</span> 熱同步 → 在 <strong>09 幼駒觀察</strong> 挑神駒 <span class="ui-btn ok">➕ 轉入01</span>。</span></label>
+        <label class="chk-item"><input type="checkbox" data-cid="s9"><span class="txt">進 <strong>🧬 模式 4 M×N 矩陣</strong>（母馬池切 <code>全體在籍</code>）：點分數格對必配母馬手動 🔒 鎖定，再按 <span class="ui-btn ok">🎯 5月排程</span> 跑 SPFA 全局最佳解或匯出戰情包開 4/4 週會議。</span></label>
+      </div>
+
+      <div class="season-card">
+        <div class="season-hd"><h3>☀️ 5 月配種月 ＆ 🍂 8–10 月中長線異種佈局</h3><span class="pill ok">執行與探雷</span></div>
+        <label class="chk-item"><input type="checkbox" data-cid="s10"><span class="txt">在 <strong>🧭 指揮中心</strong> 複製「<strong>5/1 週五十音順配種照抄卡</strong>」，對照 PS5 畫面一匹一匹種付け。</span></label>
+        <label class="chk-item"><input type="checkbox" data-cid="s11"><span class="txt">打開 <strong>🧬 模式 3 軍團選種馬雷達</strong>，用「未來接班窗 <code>+3~+10</code> ＋ 排除飽和親系 ＋ 時空對齊」掃描下世代異質公馬，複製 Top20 給 AI 排接班順序。</span></label>
+        <label class="chk-item"><input type="checkbox" data-cid="s12"><span class="txt">檢查卡片有無亮起 <code>🎁自家母馬自產</code> 彩蛋；需要洗血時開 <span class="ui-btn gold">🧪 F1洗血</span> 沙盤確認回嫁分家 4/4。</span></label>
+      </div>
+
+      <div class="season-card" style="grid-column: 1 / -1">
+        <div class="season-hd"><h3>🎄 12 月 1–4 週：退役裁定、跨洲移籍與 2 歲入廄命名</h3><span class="pill purple">年底結算</span></div>
+        <div class="grid-4">
+          <label class="chk-item"><input type="checkbox" data-cid="s13"><span class="txt">進 <strong>🧭 指揮中心</strong> 匯出戰情包開「<strong>12/2 週退役轉洲會議</strong>」，拍板唯一雙因子退役神母與 JP⇄US⇄EU 移籍。</span></label>
+          <label class="chk-item"><input type="checkbox" data-cid="s14"><span class="txt">在排程或牧場現役對退役馬點 <span class="ui-btn">🎓 退役轉01</span>；批次套用移區／印記／角色並按 V5.8 浮動條提交。</span></label>
+          <label class="chk-item"><input type="checkbox" data-cid="s15"><span class="txt">點紅字卡 <code>🔔滿2歲待入廄</code>，用 <span class="ui-btn">🏷️ 入廄命名</span> 完成命名（五十音連號＆字數檢查）。</span></label>
+          <label class="chk-item"><input type="checkbox" data-cid="s16"><span class="txt">到 <strong>⚙️ 系統管理 → 修補＆診斷</strong> 按 <span class="ui-btn ok">📦 匯出 9 分頁快照</span> 留一份年末本機備份。</span></label>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CHAPTER 7: SCENARIO CHEAT SHEET & MODULE DIRECTORY -->
+  <section class="chapter" id="sec-scenarios">
+    <div class="sec-hd">
+      <h2>🧭 七、8 大實戰情境 3 步速查表 ＆ V5.9.1 全系統模組索引</h2>
+      <span class="sec-sub">臨時忘記去哪裡按？直接看這張對照表 3 秒搞定</span>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <h3>⚡ 8 大高頻實戰情境速查表</h3>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>我現在想解決的問題</th><th>去哪個分頁？</th><th>3 步黃金操作路徑</th></tr></thead>
+          <tbody>
+            <tr><td><strong>記不住 20 幾匹 <code>アキラ...</code> 公馬名字</strong></td><td>選配 → 模式 4 M×N 矩陣</td><td>① 點 <span class="ui-btn pri">👑全主力</span>（或勾 <code>➕疊加</code> 混點 <code>★+◎</code>／<code>🌟08副系</code>） → ② 看按鈕前綴徽章＋淡灰諧音 → ③ 上限可一次勾 15 匹。</td></tr>
+            <tr><td><strong>今年 3 月要買哪些母馬（繁殖＋競技）？</strong></td><td>選配 → 模式 4 M×N 矩陣</td><td>① 勾主力公馬 → ② 母馬池切 <code>🎯 當年可買/Edit史實母馬(繁殖+競技)</code> → ③ 依 <code>AVG</code> / <code>綜合採購分</code> 排序，按 <span class="ui-btn gold">🛒 複製採購複判包</span> 給 AI 再回匯 <code>wishAdd</code>。</td></tr>
+            <tr><td><strong>哪匹主力公馬「沒有好母馬可配」？</strong></td><td>選配 → 模式 4 M×N 矩陣</td><td>① 切 <code>🏠 全體在籍</code> 捲到最底看「📊 軍團體檢列」揪出紅字 <code>⚠️缺母</code> → ② 母馬池切 <code>🎯 當年可買/Edit</code> → ③ 直接點擊那匹孤兒公馬的表頭欄頭排序找專武！</td></tr>
+            <tr><td><strong>5 月 25 匹母馬搶種馬怎麼分配最賺？</strong></td><td>選配 → 模式 4 → 🎯 5月排程</td><td>① 先對必配母馬點分數格 🔒 鎖定 → ② 點 <span class="ui-btn">🎯 5月排程</span> 調好各公馬上限 → ③ 按 <span class="ui-btn ok">💾 套用初稿至今年鎖定</span>。</td></tr>
+            <tr><td><strong>未來 5–10 年該提早買哪匹異質公馬？</strong></td><td>選配 → 模式 3 軍團選種馬</td><td>① 母馬群選 <code>👑核心主力</code>、雷達池選 <code>🔭未來異種接班窗</code> → ② 選 <code>COM順風車</code> 或 <code>PS5隱藏神種</code> ＋ 開 <code>排除飽和親系</code> ＋ <code>時空對齊</code> → ③ 挑 <code>父脈通分家 4/4</code> 加待買或複製 Top20 給 AI。</td></tr>
+            <tr><td><strong>自家血統撞車，想找外公做一代洗血？</strong></td><td>模式 3 軍團 → 模式 4 🧪 F1洗血</td><td>① 在模式 3 選 <code>🧪洗血專區</code> 找候選外公 → ② 切模式 4 點 <span class="ui-btn gold">🧪 F1洗血</span> 選該外公批次掃描全在籍母馬 → ③ 挑 <code>回嫁通分家 4/4</code> 且回配 ≥30 的組合。</td></tr>
+            <tr><td><strong>想單看 1 匹未買史實神馬的完整配對細節</strong></td><td>查馬百科 → 模式 1/2</td><td>① 在查馬百科搜出該馬 → ② 點 <span class="ui-btn">⚡ 選配預演</span> 直跳選配引擎 → ③ 用 ⚖️ PK 比較最多 3 匹。</td></tr>
+            <tr><td><strong>4 月 <code>ww</code> 速錄剛寫完幼駒，想在網頁整理</strong></td><td>頂部 ⚡ → 我的牧場 → 09幼駒</td><td>① 點右上 <span class="ui-btn">⚡</span>（&lt;0.8秒熱同步） → ② 進我的牧場 <code>🔮 09幼駒觀察</code> → ③ 神駒點 <span class="ui-btn ok">➕轉入01</span>，廢駒清掉。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+        <h3 style="margin:0">📚 V5.9.1 全系統核心模組索引表（14 純引擎 + 14 前端 UI + 4 GAS + 離線指南）</h3>
+        <div style="display:flex;gap:6px;flex-wrap:wrap" id="modFilters">
+          <button class="btn-sm active" data-mf="all">全部</button>
+          <button class="btn-sm" data-mf="engine">純引擎 (14)</button>
+          <button class="btn-sm" data-mf="ui">前端 UI (14)</button>
+          <button class="btn-sm" data-mf="gas">GAS 後端 (4)</button>
+          <button class="btn-sm" data-mf="ci">CI / PWA / 指南</button>
+        </div>
+      </div>
+      <div class="tbl-wrap">
+        <table id="modTable">
+          <thead><tr><th>層級</th><th>檔案路徑</th><th>核心職責與代表功能</th><th>版本亮點</th></tr></thead>
+          <tbody>
+            <tr data-cat="engine"><td><span class="pill">核心引擎</span></td><td><code>web/js/api.js</code></td><td>GAS API 通訊、IndexedDB 快取、.gz 主庫背景更新、TTS 語音與全域 <code>APP</code></td><td>熱同步 &lt;0.8s・三語言切換</td></tr>
+            <tr data-cat="engine"><td><span class="pill">核心引擎</span></td><td><code>web/js/engine_params.js</code></td><td>41 欄下拉常數、3 格因子解析、気性/脚質轉正、主庫七角補全與耐力距離推估</td><td>V5.4.3 SP79 防護</td></tr>
+            <tr data-cat="engine"><td><span class="pill">核心引擎</span></td><td><code>web/js/engine_dict.js</code></td><td>34 國後綴剝除、全 10 色/疾風/稻妻毛色字典、賽馬娘譯名、歷史防線雷達、五十音排序</td><td>V5.3.1 零耦合輕量字典</td></tr>
+            <tr data-cat="engine"><td><span class="pill">核心引擎</span></td><td><code>web/js/engine_kana.js</code></td><td>尾碼年份清洗、片假名音節切分（卡拉OK）與中文諧音轉換</td><td>V5.4.1 五十音教學</td></tr>
+            <tr data-cat="engine"><td><span class="pill">核心引擎</span></td><td><code>web/js/engine_pedigree.js</code></td><td>歲差優先雙親查找、1930 古典假年免疫、4 代血統樹與 <code>⚠️年代異常</code> 偵測</td><td>V5.5-A 記憶化快取</td></tr>
+            <tr data-cat="engine"><td><span class="pill">核心引擎</span></td><td><code>web/js/engine_graph.js</code></td><td>封殺遞迴屏蔽、始祖世代計算、小馬命名建議、三洲繁殖容量、系統特性雙段預判</td><td>V5.4.1 現況➜確立後預判</td></tr>
+            <tr data-cat="engine"><td><span class="pill">核心引擎</span></td><td><code>web/js/engine_breeding.js</code></td><td>路徑遮罩近親精算、4 代 Nicks、毛色加成、爆發力細項與軍團種馬評估</td><td>V5.5-A 零重算近親</td></tr>
+            <tr data-cat="engine"><td><span class="pill">核心引擎</span></td><td><code>web/js/engine_filter_sort.js</code></td><td>5 級印記、相對年齡、購馬窗口、3 層排序、6 脈黃金異質包與未來接班預排</td><td>V5.6-P2B 黃金異質包</td></tr>
+            <tr data-cat="engine"><td><span class="pill">核心引擎</span></td><td><code>web/js/engine_schedule.js</code></td><td>19 槽四波輪轉、零撞場入座、17+4 三冠獎盃牆、52 週甘特圖與 PS5 照抄文案</td><td>V5.3 始祖直屬種馬精算</td></tr>
+            <tr data-cat="engine"><td><span class="pill">核心引擎</span></td><td><code>web/js/engine_strategy.js</code></td><td>牧場憲法設定、<code>[角:...]</code> 讀寫、三燈架空馬評估、ELITE_ONLY/CULL_ALL 過濾</td><td>V5.6-P1A 憲法＆三燈</td></tr>
+            <tr data-cat="engine"><td><span class="pill">核心引擎</span></td><td><code>web/js/engine_ai_pack.js</code></td><td>始祖 3+1 快照、M×N 基礎矩陣、AI 戰情包/差異包、JSON 校驗（含 <code>wishAdd</code> 去重）與三時點卡</td><td>V5.9 支援 <code>BUY_MARES</code> &amp; <code>wishAdd</code></td></tr>
+            <tr data-cat="engine"><td><span class="pill gold">核心引擎</span></td><td><code>web/js/engine_matrix.js</code></td><td><strong>V5.9 新增 Zero-DOM 矩陣 Pro 引擎</strong>：18 組免記馬名選種馬(15匹)、6 軌母馬池(跨池 <code>ageChips</code> 隔離)、MAX/AVG/單公排序、軍團體檢與採購複判包</td><td>V5.9.0-R2 核心主力</td></tr>
+            <tr data-cat="engine"><td><span class="pill">核心引擎</span></td><td><code>web/js/engine_washout.js</code></td><td>F1 一代洗血虛擬女兒模擬器（&lt;2ms）、單年度 5 月衝突 SPFA 最小費用最大流求解</td><td>V5.7 雙沙盤核心</td></tr>
+            <tr data-cat="engine"><td><span class="pill">核心引擎</span></td><td><code>web/js/engine_stage.js</code></td><td>全站 A/B 級零延遲本地暫存、同目標抵銷、逐步復原、單次交易提交與舊版降級</td><td>V5.8 全站批存核心</td></tr>
+
+            <tr data-cat="ui"><td><span class="pill purple">前端 UI</span></td><td><code>web/js/ui_commander.js</code></td><td>分頁 1 🧭 指揮中心：紅字待辦卡、歷史雷達、3+1 健康度、三時點照抄卡</td><td>V5.6 戰情總樞紐</td></tr>
+            <tr data-cat="ui"><td><span class="pill purple">前端 UI</span></td><td><code>web/js/ui_my_ranch.js</code> / <code>_sub.js</code></td><td>分頁 2 🏡 我的牧場：三洲容量條、6 子分頁、待買急迫分群、09 幼駒 S/L 與批次工具</td><td>V5.6-P1B 憲法連動</td></tr>
+            <tr data-cat="ui"><td><span class="pill purple">前端 UI</span></td><td><code>web/js/ui_ranch_modal.js</code></td><td>牧場三合一彈窗：41 欄編輯、2 歲入廄命名、09 幼駒編輯與跨表原子改名</td><td>V5.4.2 零斷鍊改名</td></tr>
+            <tr data-cat="ui"><td><span class="pill purple">前端 UI</span></td><td><code>web/js/ui_ranch.js</code></td><td>分頁 3 🧬 選配引擎主控：1 公選母、1 母選公、預演橫幅與配種鎖管理</td><td>V5.6-P1B 整合 4 模式</td></tr>
+            <tr data-cat="ui"><td><span class="pill purple">前端 UI</span></td><td><code>web/js/ui_ranch_army.js</code></td><td>選配模式 3：🔮 未來高仔出異種接班雷達（時間窗、雙路線、6 脈異質包、時空對齊、Top20）</td><td>V5.6-P2B 徹底除截斷</td></tr>
+            <tr data-cat="ui"><td><span class="pill gold">前端 UI</span></td><td><code>web/js/ui_ai_drawer.js</code></td><td><strong>V5.9 升級模式 4</strong>：15 匹免記馬名選組、6 軌母馬池＋PS5篩選、點擊排序/明細彈窗、底部軍團體檢列、採購複判包與 <code>wishAdd</code> 回匯</td><td>V5.9.0-R2 雙 P0 清零</td></tr>
+            <tr data-cat="ui"><td><span class="pill purple">前端 UI</span></td><td><code>web/js/ui_washout_modal.js</code></td><td>獨立 V5.7 高階沙盤彈窗：F1 洗血模擬器 ＆ 5 月 SPFA 排程初稿一鍵套用</td><td>V5.7 獨立解耦</td></tr>
+            <tr data-cat="ui"><td><span class="pill purple">前端 UI</span></td><td><code>web/js/ui_encyclopedia.js</code></td><td>分頁 4 🔍 全量查馬百科：主庫檢索、快篩、直接待買/買入/預演</td><td>V5.5.1 同名防誤標</td></tr>
+            <tr data-cat="ui"><td><span class="pill purple">前端 UI</span></td><td><code>web/js/ui_filter_panel.js</code></td><td>共用 3 層排序列、PS5 絞り込み面板、5 級印記條與 2–3 匹並排 PK 比較彈窗</td><td>V5.5.1 仔出上下限</td></tr>
+            <tr data-cat="ui"><td><span class="pill purple">前端 UI</span></td><td><code>web/js/ui_specs.js</code></td><td>共用 PS5 八角雷達圖、瞬/持/消總分規格條、角色/三燈徽章與異常引退年紅標</td><td>V5.6-P1A 視覺統一</td></tr>
+            <tr data-cat="ui"><td><span class="pill purple">前端 UI</span></td><td><code>web/js/ui_schedule.js</code> / <code>_modal.js</code></td><td>分頁 5 🏆 19 槽排程、52 週甘特圖、積木換場、八角編輯與 PS5 ローテ 彈窗複製</td><td>V5.7.1 彈窗一鍵複製</td></tr>
+            <tr data-cat="ui"><td><span class="pill purple">前端 UI</span></td><td><code>web/js/ui_admin.js</code> / <code>ui_kana_panel.js</code></td><td>分頁 6 ⚙️ 系統管理（02/03/04/08 表熱編、日語五十音練習、雲端修補診斷）</td><td>V5.5-C 系統表預設化</td></tr>
+            <tr data-cat="ui"><td><span class="pill purple">前端 UI</span></td><td><code>web/js/ui_strategy_bar.js</code> / <code>ui_stage_bar.js</code></td><td>共用策略憲法控制條 ＋ 全站底部浮動待存確認條（並於啟動時掛載指南三入口）</td><td>V5.8 / V5.9.1 全站掛載</td></tr>
+            <tr data-cat="ui"><td><span class="pill gold">前端 UI</span></td><td><code>web/js/ui_guide_hook.js</code></td><td><strong>V5.9.1 新增</strong>：無侵入掛載頂部 <code>📖</code> 鈕、系統管理「📖 操作指南」子分頁與模式 3/4 <code>❓說明</code> 錨點直連</td><td>V5.9.1 三入口指南</td></tr>
+
+            <tr data-cat="gas"><td><span class="pill gold">GAS 後端</span></td><td><code>gas/01_API_Auth_Lock.js</code></td><td>金鑰驗證、文件鎖、樂觀版本號、33 支 API 路由分發、熱同步摘要與 .gz 分片</td><td>V5.4.3 零 CORS</td></tr>
+            <tr data-cat="gas"><td><span class="pill gold">GAS 後端</span></td><td><code>gas/02_Sheets_IO.js</code></td><td>9 分頁讀寫、單列 Upsert、幼駒轉 01、現役退役轉 01（去重角色標籤）</td><td>V5.6-P1B 退役保角色</td></tr>
+            <tr data-cat="gas"><td><span class="pill gold">GAS 後端</span></td><td><code>gas/03_Sync_Repair_Menu.js</code></td><td>試算表選單、01→05 同步、雲端一鍵修補與三表聯動原子改名 <code>renameHorseCascade</code></td><td>V5.4.3 嚴格同名容差</td></tr>
+            <tr data-cat="gas"><td><span class="pill gold">GAS 後端</span></td><td><code>gas/04_Batch_Actions.js</code></td><td>批次刪除、印記/角色批次寫入與 V5.8 <code>commitStagedChanges</code> 單次交易批存</td><td>V5.8 單次交易提交</td></tr>
+
+            <tr data-cat="ci"><td><span class="pill ok">PWA / 指南</span></td><td><code>web/index.html</code>・<code>web/guide.html</code>・<code>app.css</code>・<code>sw.js</code></td><td>PWA 殼層、<strong>V5.9.1 內建離線互動指南</strong>、深色主題與 Service Worker 離線快取</td><td>支援電腦＆手機離線查閱</td></tr>
+            <tr data-cat="ci"><td><span class="pill ok">CI / 測試</span></td><td><code>.github/workflows/*</code> (3 檔) + <code>tests/golden_*.mjs</code> (含 <code>v590</code>/<code>v591</code>)</td><td>自動靜態體積/資安檢查、黃金回歸測試、自動發布 Pages/GAS 與每月 Drive 鏡像</td><td>全自動化永續維運</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- CHAPTER 8: TROUBLESHOOTING FAQ -->
+  <section class="chapter" id="faq">
+    <div class="sec-hd">
+      <h2>🛠️ 八、常見問題與快速排錯 FAQ</h2>
+      <span class="sec-sub">遇到疑問先看這裡，30 秒解決</span>
+    </div>
+
+    <details open>
+      <summary>Q1：在 M×N 矩陣點「🧹全清」或把最後一匹種馬取消勾選後，會不會又自動幫我塞回主力馬？</summary>
+      <div class="acc-body"><strong>不會！</strong>V5.9.0-R2 已修正此問題：只有在第一次進入矩陣時會自動幫你預選主力種馬；之後你按 <span class="ui-btn danger">🧹全清</span>、選到 0 命中的群組、或手動取消到 0 匹，都會乖乖維持 0 匹讓你自由重選。</div>
+    </details>
+    <details>
+      <summary>Q2：我在「🌍 全量史實母馬庫」點了 <code>-1歲</code> 快篩，切回「👑 核心主力」或「🎯 當年可買(繁殖+競技)」怎麼會變空？</summary>
+      <div class="acc-body">V5.9.0-R2 已內建<strong>跨池 <code>ageChips</code> 自動隔離防護</strong>！<code>-1/0/-2/1/2+</code> 年齡快篩現在只在「全量史實母馬庫」生效，切回自家牧場或當年可買池時會自動忽略隱藏年齡條件，絕不會把母馬誤濾空。</div>
+    </details>
+    <details>
+      <summary>Q3：AI 複判完回傳的 <code>wishAdd</code> JSON 匯入後，為什麼 Google 試算表裡還沒看到？</summary>
+      <div class="acc-body">為了讓你有機會反悔或整批一次寫入，<code>wishAdd</code> 會先安全進入 <strong>V5.8 底部浮動待存條</strong>（畫面會跳出「🛒 已暫存待買 N 匹（點下方確認更新寫入雲端）」提示）。記得按一下底部綠色的 <span class="ui-btn ok">💾 確認更新</span>，才會真正寫入雲端 01 表！</div>
+    </details>
+    <details>
+      <summary>Q4：為什麼在「模式 3 軍團選種馬」切到 <code>今年+3~+10</code> 後，排第一名的不是「軍團均爆最高」的那匹？</summary>
+      <div class="acc-body">這是刻意的<strong>遠窗智慧權重設計</strong>！當時間窗中點距離今年 ≥6 年時，目前在籍的老母馬屆時多半已退役，因此系統自動改用「<code>父脈通分家×15 ＋ 仔出×6 ＋ 瞬消持×0.8 ＋ 確立SP＋10 ＋ 均爆×0.6</code>」排序，幫你挑出真正能撐起下一個 10 年的異質副系柱石。</div>
+    </details>
+    <details>
+      <summary>Q5：我剛用 <code>ww</code> 速錄寫入幼駒或買到的馬，網頁沒看到怎麼辦？</summary>
+      <div class="acc-body">點右上角 <span class="ui-btn">⚡</span>（極速熱同步），系統比對 9 分頁指紋只拉取有變動的分頁，不到 0.8 秒即更新。只有大改版或雲端一鍵修補後才需要開 <span class="ui-btn">⚙️</span> 抽屜點 <span class="ui-btn">☁️ 全量重載</span>。</div>
+    </details>
+    <details>
+      <summary>Q6：為什麼 3 月顯示可 Edit 的馬，4 月突然變不可 Edit？</summary>
+      <div class="acc-body">WP10 規定幼駒於 4 月 1 週出生，過了 4 月 1 週當年出生馬就鎖死不可再 Edit。請核對頂部列 <code>3月前(今年可Edit)</code> 與 <code>4月後(明年起Edit)</code> 是否對齊 PS5 內月份。</div>
+    </details>
+    <details>
+      <summary>Q7：在「我的牧場 → 繁殖母馬」裡，為什麼部分自家架空母馬不見了？</summary>
+      <div class="acc-body">被 <strong>V5.6 憲法條 <code>ELITE_ONLY</code></strong> 自動收進頁面最底部的「已摺疊區」了（僅摺疊評為 🔴 淘汰的架空母馬）。滑到最下面展開即可看到；給牠打 <code>★/◎</code> 或設成 <code>王牌/獨苗/洗血</code> 就會永久常駐主清單。</div>
+    </details>
+    <details>
+      <summary>Q8：看到血統樹上出現 <code>⚠️年代異常</code> 或覺得某匹老馬親系怪怪的？</summary>
+      <div class="acc-body">前往 <strong>⚙️ 系統管理 → 🛠️ 修補＆診斷</strong> 點 <span class="ui-btn">🔎 一鍵掃描同名／年代錯亂祖先</span>，把異常名單補登進 <code>03 始祖字典</code>，或執行 <span class="ui-btn gold">🚀 雲端一鍵修補</span> 並重載 <code>.gz</code> 主庫。</div>
+    </details>
+  </section>
+
+  <footer class="footer">
+    WP10 2026 戰情與選配指揮官（實碼 V5.9.1）內建完整操作指南｜支援離線瀏覽與全站三入口直達。
+  </footer>
+</main>
+
+<script>
+  // 0. Embed mode detection (?embed=1 inside Admin sub-tab iframe)
+  if (new URLSearchParams(location.search).get('embed') === '1') {
+    document.body.classList.add('embed-mode');
+  }
+
+  // 1. Page Tabs
+  const tabBtns = document.querySelectorAll('#pageTabs .tab-btn');
+  const tabPanels = document.querySelectorAll('.tab-panel');
+  tabBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      tabBtns.forEach(b => b.classList.remove('active'));
+      tabPanels.forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      const target = document.getElementById(btn.dataset.pane);
+      if (target) target.classList.add('active');
+    });
+  });
+
+  // 2. Module Table Category Filter
+  const mfBtns = document.querySelectorAll('#modFilters .btn-sm');
+  const modRows = document.querySelectorAll('#modTable tbody tr');
+  mfBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      mfBtns.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const f = btn.dataset.mf;
+      modRows.forEach(r => {
+        r.style.display = (f === 'all' || r.dataset.cat === f) ? '' : 'none';
+      });
+    });
+  });
+
+  // 3. Seasonal Checklist Persistence (localStorage)
+  const CHK_KEY = 'wp10_v591_guide_checklist_v1';
+  const chks = document.querySelectorAll('.chk-item input[type="checkbox"]');
+  const progEl = document.getElementById('chkProgress');
+  function loadChks() {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(CHK_KEY) || '{}'); } catch {}
+    chks.forEach(c => {
+      c.checked = Boolean(saved[c.dataset.cid]);
+      c.closest('.chk-item').classList.toggle('done', c.checked);
+    });
+    updateProg();
+  }
+  function saveChks() {
+    const obj = {};
+    chks.forEach(c => {
+      obj[c.dataset.cid] = c.checked;
+      c.closest('.chk-item').classList.toggle('done', c.checked);
+    });
+    try { localStorage.setItem(CHK_KEY, JSON.stringify(obj)); } catch {}
+    updateProg();
+  }
+  function updateProg() {
+    const total = chks.length;
+    const done = Array.from(chks).filter(c => c.checked).length;
+    progEl.textContent = `進度 ${done} / ${total}`;
+  }
+  chks.forEach(c => c.addEventListener('change', saveChks));
+  document.getElementById('btnResetChk').addEventListener('click', () => {
+    chks.forEach(c => { c.checked = false; });
+    saveChks();
+  });
+  loadChks();
+
+  // 4. Instant Global Search
+  const searchInput = document.getElementById('globalSearch');
+  searchInput.addEventListener('input', () => {
+    const q = searchInput.value.trim().toLowerCase();
+    if (q) {
+      tabPanels.forEach(p => p.classList.add('active'));
+    } else {
+      const actBtn = document.querySelector('#pageTabs .tab-btn.active');
+      tabPanels.forEach(p => p.classList.toggle('active', actBtn && p.id === actBtn.dataset.pane));
+    }
+    const items = document.querySelectorAll('.card, .step, .season-card, .recipe-card, details, #modTable tbody tr');
+    items.forEach(el => {
+      if (!q) { el.classList.remove('hidden-by-search'); return; }
+      const hit = el.textContent.toLowerCase().includes(q);
+      el.classList.toggle('hidden-by-search', !hit);
+    });
+  });
+</script>
+</body>
+</html>
