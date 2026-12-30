@@ -1,6 +1,7 @@
 /**
- * WP10 2026 V5.4.3 PWA — API Client, IndexedDB, Magic Bytes Gzip Guard,
- * 外部祖先零污染三路徑自動分流、P0-7 .gz 異動背景自動偵測更新、全域 Edit流/不修改流開關、History API 返回防跳離與馬名 TTS
+ * WP10 2026 V5.9.4 PWA — API Client, IndexedDB, Magic Bytes Gzip Guard,
+ * 外部祖先零污染三路徑自動分流、P0-7 .gz 異動背景自動偵測更新、全域 Edit流/不修改流開關、
+ * History API 返回防誤跳修復 (P0-modal popstate)、全域統一 ESC 關閉與馬名 TTS
  */
 
 const CFG_KEY = 'wp10_v5_api_cfg';
@@ -534,13 +535,44 @@ export async function bootstrapAll(forceMaster = false) {
 
 let _modalCloseCb = null;
 let _lastExitBackTs = 0;
+let _ignoreModalPopCount = 0;
+
+export function _resetModalHistoryStateForTest() {
+  _modalCloseCb = null;
+  _ignoreModalPopCount = 0;
+}
+
+export function _handlePopstateEvent(ctx = APP) {
+  if (_ignoreModalPopCount > 0) {
+    _ignoreModalPopCount -= 1;
+    return 'ignored_modal_pop';
+  }
+  if (closeTopModal(true)) return 'closed_modal';
+  if (ctx.navStack.length > 1) {
+    ctx.navStack.pop();
+    const prev = ctx.navStack[ctx.navStack.length - 1] || 'commander';
+    switchTab(prev, { fromPop: true });
+    return 'nav_back';
+  }
+  const now = Date.now();
+  if (now - _lastExitBackTs > 2200) {
+    _lastExitBackTs = now;
+    if (typeof history !== 'undefined' && history.pushState) {
+      history.pushState({ wp10: 'tab', tabId: ctx.activeTab }, '');
+    }
+    toast('已回到首頁；2 秒內再按一次返回鍵才離開網頁', 2000);
+    return 'exit_guard';
+  }
+  return 'allow_exit';
+}
 
 export function openModalWithHistory(modalId, onClose = null) {
   const m = document.getElementById(modalId);
   if (!m) return;
   m.classList.add('open');
   _modalCloseCb = { modalId, onClose };
-  if (typeof history !== 'undefined' && history.pushState) {
+  const alreadyModalState = typeof history !== 'undefined' && history.state && history.state.wp10 === 'modal';
+  if (!alreadyModalState && typeof history !== 'undefined' && history.pushState) {
     history.pushState({ wp10: 'modal', modalId }, '');
   }
 }
@@ -553,6 +585,7 @@ export function closeTopModal(fromPop = false) {
   _modalCloseCb = null;
   if (cb) try { cb(); } catch {}
   if (!fromPop && typeof history !== 'undefined' && history.state && history.state.wp10 === 'modal') {
+    _ignoreModalPopCount += 1;
     history.back();
   }
   return true;
@@ -582,6 +615,10 @@ export function switchTab(tabId, opts = {}) {
 export function navBack() {
   if (closeTopModal(false)) return;
   if (APP.navStack.length > 1) {
+    if (typeof history !== 'undefined' && history.state && history.state.wp10 === 'tab') {
+      history.back();
+      return;
+    }
     APP.navStack.pop();
     const prev = APP.navStack[APP.navStack.length - 1] || 'commander';
     switchTab(prev, { fromPop: true });
@@ -612,21 +649,17 @@ function initShell() {
     history.replaceState({ wp10: 'root', tabId: 'commander' }, '');
     history.pushState({ wp10: 'tab', tabId: 'commander' }, '');
   }
-  window.addEventListener('popstate', () => {
-    if (closeTopModal(true)) return;
-    if (APP.navStack.length > 1) {
-      APP.navStack.pop();
-      const prev = APP.navStack[APP.navStack.length - 1] || 'commander';
-      switchTab(prev, { fromPop: true });
-      return;
+  window.addEventListener('popstate', () => _handlePopstateEvent(APP));
+
+  // V5.9.4: Single global capture-phase Escape handler (prevents leaked modal listeners double-closing)
+  document.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Escape' && document.querySelector('.modal-bg.open')) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      closeTopModal(false);
     }
-    const now = Date.now();
-    if (now - _lastExitBackTs > 2200) {
-      _lastExitBackTs = now;
-      history.pushState({ wp10: 'tab', tabId: APP.activeTab }, '');
-      toast('已回到首頁；2 秒內再按一次返回鍵才離開網頁', 2000);
-    }
-  });
+  }, { capture: true });
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && APP.connected) {

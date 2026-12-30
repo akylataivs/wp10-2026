@@ -97,6 +97,60 @@ function matchAnchorBranch_(horse, profile, g, ctx) {
   return 'D';
 }
 
+
+export function buildMareMeritMap(ctx = APP) {
+  const byDam = new Map();
+  const seen = new Set();
+  const addChild = (c) => {
+    if (!c || !c.damRaw) return;
+    const nm = String(c.nameJp || c.foalName || '').trim();
+    const by = Number(c.birthYear) || 0;
+    if (!nm) return;
+    const ck = `${normKey(nm)}_${by}`;
+    if (seen.has(ck)) return;
+    seen.add(ck);
+    const dk = normKey(c.damRaw);
+    if (!dk) return;
+    let list = byDam.get(dk);
+    if (!list) { list = []; byDam.set(dk, list); }
+    list.push({ nameJp: nm, birthYear: by, sex: c.sex === '牡' ? '牡' : '牝', note: c.note || '', role: getRoleFromNote(c.note), isElite: isAceHorse(c) || getRoleFromNote(c.note) === '王牌' });
+  };
+  (ctx.ranch || []).forEach((h) => { if (h && ['在籍中', '現役中', '幼駒'].includes(h.ranchStatus)) addChild(h); });
+  (ctx.activeHorses || []).forEach((h) => { if (h && !String(h.role || '').includes('已退役')) addChild(h); });
+  (ctx.foals || []).forEach((f) => { if (f && !String(f.status || '').includes('捨棄')) addChild(f); });
+
+  return {
+    byDam,
+    getForMare(mare) {
+      if (!mare) return { total: 0, colts: 0, fillies: 0, names: [], keptDaughterCount: 0, needsDaughter: false, badgeText: '', title: '' };
+      const mBy = Number(mare.birthYear) || 0;
+      const ks = [normKey(mare.nameJp), normKey(mare.nameEn)].filter(Boolean);
+      const kids = [];
+      const kSeen = new Set();
+      ks.forEach((k) => {
+        (byDam.get(k) || []).forEach((c) => {
+          if (mBy > 1800 && c.birthYear > 1800 && (c.birthYear - mBy < 4 || c.birthYear - mBy > 26)) return;
+          const uid = `${normKey(c.nameJp)}_${c.birthYear}`;
+          if (kSeen.has(uid)) return;
+          kSeen.add(uid);
+          kids.push(c);
+        });
+      });
+      const eliteKids = kids.filter((c) => c.isElite);
+      const colts = eliteKids.filter((c) => c.sex === '牡').length;
+      const fillies = eliteKids.filter((c) => c.sex === '牝').length;
+      const keptDaughterCount = kids.filter((c) => c.sex === '牝' && c.role !== '清倉').length;
+      const total = eliteKids.length;
+      const needsDaughter = total >= 2 && keptDaughterCount === 0;
+      const names = eliteKids.map((c) => c.nameJp);
+      const title = total > 0
+        ? `主力產駒共${total}匹（牡${colts} / 牝${fillies}）：${names.join('、')}${needsDaughter ? '｜尚無留用直女，建議留1-2匹直女延續名牝系' : `｜已留直女${keptDaughterCount}匹`}`
+        : '';
+      return { total, colts, fillies, names, keptDaughterCount, needsDaughter, badgeText: total > 0 ? `🏅優${total}` : '', title };
+    }
+  };
+}
+
 export function buildFounderMacroSnapshot(ctx = APP, opts = {}) {
   const g = opts.graph || buildGraphIndex(ctx);
   const prof = opts.strategyProfile || loadStrategyProfile(ctx);
@@ -319,7 +373,7 @@ export function buildAICompactPacket(matrix, opts = {}, ctx = APP) {
   const mdSep = `|${Array(sireCols.length + 8).fill('---').join('|')}|`;
   const mdRows = targetRows.map((r) => {
     const agePart = r.retCd && r.retCd.age !== null
-      ? `${r.retCd.age}/${r.retCd.isOwnRanch ? `${r.retCd.seasonsLeft}季` : (r.retCd.yearsLeft !== null ? `${r.retCd.yearsLeft}年` : '-')}`
+      ? (r.retCd.isOwnRanch && r.retCd.age >= 20 ? `${r.retCd.age}歲/剩${r.retCd.seasonsLeft}季` : `${r.retCd.age}歲`)
       : (r.isHist ? '-' : '架空');
     const scoreCells = r.cells.map((c) => c.res.forbidden ? '-' : `${c.res.explosion}${c.isSp2 ? '★' : ''}${c.res.hasBlockedST || c.res.hasFutureSTShift ? '🔴' : ''}`);
     const facState = [r.facShort, r.stateStr].filter(Boolean).join(' ');
@@ -477,13 +531,15 @@ export function buildPs5CardDecRetire(ctx = APP) {
     }
   });
 
+  const meritMap = buildMareMeritMap(ctx);
   const cullCandidates = [];
   (ctx.ranch || []).forEach((h) => {
     if (['舊檔封存', '已退役售出'].includes(h.ranchStatus)) return;
     const role = getRoleFromNote(h.note), mark = getHorseMark(h);
     const fictEv = String(h.editLocation || '') === '自家架空' ? evaluateFictionalHorse(h, { strategyProfile: prof }, ctx) : null;
     const retCd = (h.sex === '牝' && h.ranchStatus === '在籍中') ? calcBroodmareRetireCountdown(h, gy) : null;
-    const isProtected = PROTECTED_ROLES.includes(role);
+    const merit = h.sex === '牝' ? meritMap.getForMare(h) : { total: 0 };
+    const isProtected = PROTECTED_ROLES.includes(role) || merit.total >= 2;
     if (role === '清倉' || (!isProtected && (mark === '△' || doneLinked.has(normKey(h.nameJp)) || (fictEv && fictEv.tier === 'REJECT'))) || (retCd && retCd.seasonsLeft === 0)) {
       cullCandidates.push({
         horse: h,

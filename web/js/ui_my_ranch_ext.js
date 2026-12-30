@@ -15,6 +15,7 @@ import {
   evaluateFictionalHorse, suggestRoleFromFictionalEval, isOwnHomebredHorse
 } from './engine_strategy.js';
 import { applyBatchRoleChange } from './ui_strategy_bar.js';
+import { buildMareMeritMap } from './engine_ai_pack.js';
 
 const EXT = {
   roleFilter: 'ALL',
@@ -160,6 +161,7 @@ function applyMyRanchExtToDom_(pane) {
     const g = buildGraphIndex(APP);
     const prof = loadStrategyProfile(APP);
     const localMarks = loadLocalMarks();
+    const meritMap = cat === 'mares' ? buildMareMeritMap(APP) : null;
     let shownCnt = 0;
     const sortable = [];
 
@@ -179,6 +181,23 @@ function applyMyRanchExtToDom_(pane) {
           const eff = mergeHorseWithMaster(h, g.lookupMasterExact(h));
           const ev = evaluateFictionalHorse(eff, { strategyProfile: prof }, APP);
           if (ev.tier !== EXT.tierFilter) vis = false;
+        }
+      }
+      if (h && meritMap) {
+        const mi = meritMap.getForMare(h);
+        const metaRow = card.querySelector('.hc-meta');
+        if (metaRow) {
+          let mSpan = metaRow.querySelector('.mr-merit-bdg');
+          if (mi.total > 0) {
+            if (!mSpan) { mSpan = document.createElement('span'); mSpan.className = 'badge b-ace mr-merit-bdg'; metaRow.appendChild(mSpan); }
+            mSpan.textContent = mi.badgeText;
+            mSpan.title = mi.title;
+          } else if (mSpan) mSpan.remove();
+          let dSpan = metaRow.querySelector('.mr-need-d-bdg');
+          if (mi.needsDaughter) {
+            if (!dSpan) { dSpan = document.createElement('span'); dSpan.className = 'badge b-warn mr-need-d-bdg'; dSpan.textContent = '🌱缺直女延系'; metaRow.appendChild(dSpan); }
+            dSpan.title = mi.title;
+          } else if (dSpan) dSpan.remove();
         }
       }
       card.style.display = vis ? '' : 'none';

@@ -11,10 +11,10 @@ loadAISentMap, loadAIExportHistory, recordAIExport, parseAndValidateAIDecisionJs
 loadBranchGoals, loadSaveChronicle, appendChronicleLine
 } from './engine_ai_pack.js';
 import {
-MAX_MATRIX_SIRES, MATRIX_POOLS, MATRIX_SORTS, MATRIX_PRESETS, MATRIX_YSUBS, formatFacilityModeZh, buildRanchBloodlineInventory, formatBloodStockText, renderBloodlineStripHtml, renderCellDetailBodyHtml, renderMatrixTableHtml, makeMatrixHorseKey, buildRanchStatusMap, selectSiresByPreset,
-buildSireBadgeLabel, resolveMatrixMarePool, enrichMatrixStats, sortMatrixRows,
-buildProcurementReviewPacket, buildMasterWishPayload
+MAX_MATRIX_SIRES, MATRIX_POOLS, MATRIX_SORTS, MATRIX_PRESETS, MATRIX_YSUBS, DEFAULT_BUY_THRESHOLDS, normalizeBuyThresholds, getEditTargetYear, getYearBuySubLabel, formatFacilityModeZh, buildRanchBloodlineInventory, formatBloodStockText, buildMareMeritMap, makeMatrixHorseKey, buildRanchStatusMap, selectSiresByPreset, buildSireBadgeLabel,
+resolveMatrixMarePool, enrichMatrixStats, sortMatrixRows, buildProcurementReviewPacket, buildMasterWishPayload
 } from './engine_matrix.js';
+import { renderBloodlineStripHtml, renderCellDetailBodyHtml, renderMatrixTableHtml } from './engine_matrix_view.js';
 import { getAssignMap, saveBreedAssignYear, applyBatchRoleChange } from './ui_strategy_bar.js';
 import { createDefaultPs5Filter, resetPs5Filter, countActivePs5Filters, matchHorsePs5Filter, renderPs5PanelHtml, bindPs5Panel } from './ui_filter_panel.js';
 import { openWashoutSandboxModal } from './ui_washout_modal.js';
@@ -22,12 +22,14 @@ const SYNC_HINT = '他機切換請重整頁面或點 ☁️ 全量重載';
 const S_MT4 = 'margin-top:4px', S_105 = 'font-size:10.5px';
 const POOLS = MATRIX_POOLS, POOL_MAP = Object.fromEntries(POOLS), SORTS = MATRIX_SORTS, SORT_MAP = Object.fromEntries(SORTS), PRESETS = MATRIX_PRESETS, YSUBS = MATRIX_YSUBS;
 const optHtml = (pairs, cur) => pairs.map(([k, l]) => `<option value="${escHtml(k)}" ${String(cur) === String(k) ? 'selected' : ''}>${escHtml(l)}</option>`).join('');
-const LS_POOL_KEY = 'wp10_v593_mx_pool', LS_YSUB_KEY = 'wp10_v593_mx_ysub';
+const LS_POOL_KEY = 'wp10_v593_mx_pool', LS_YSUB_KEY = 'wp10_v594_mx_ysub', LS_TH_KEY = 'wp10_v594_mx_th';
 const lsGetM_ = (k, d) => { try { return (typeof localStorage !== 'undefined' && localStorage.getItem(k)) || d; } catch { return d; } };
 const lsSetM_ = (k, v) => { try { if (typeof localStorage !== 'undefined') localStorage.setItem(k, String(v)); } catch {} };
+const loadMxTh_ = () => { try { return normalizeBuyThresholds(JSON.parse(lsGetM_(LS_TH_KEY, '{}'))); } catch { return normalizeBuyThresholds(DEFAULT_BUY_THRESHOLDS); } };
+const saveMxTh_ = (th) => lsSetM_(LS_TH_KEY, JSON.stringify(normalizeBuyThresholds(th)));
 const MX = {
 sireKeys: new Set(), initialized: false, sireStackMode: false, sireQuery: '', showAllSires: true, focusSireQ: false,
-marePool: lsGetM_(LS_POOL_KEY, 'core_ranch'), yearBuySub: lsGetM_(LS_YSUB_KEY, 'EDIT_ONLY'), meetingType: 'APR_BREED',
+marePool: lsGetM_(LS_POOL_KEY, 'core_ranch'), yearBuySub: lsGetM_(LS_YSUB_KEY, 'EDIT_ONLY_1Y'), th: loadMxTh_(), meetingType: 'APR_BREED',
 regionFilter: 'ALL', sysFilter: 'NO_ST', hideOwnedOrWish: false, onlyScarceBlood: false, onlyFutureFoal: false,
 onlyAceMare: false, ranchMark: 'ALL', ranchRole: 'ALL', fictTier: 'ALL',
 yearMin: 1972, yearMax: 1973, exactYear: 'ALL', yearInit: false, lastYr: 0,
@@ -68,7 +70,7 @@ const row = (ico, lbl, arr, fn) => arr && arr.length ? `<div style="${S_MT4}">${
 pvBox.innerHTML = `<div class="prog-box" style="font-size:12px">
 <div><strong>📋 差異預覽（${r.year}年｜有效 ${r.totalValidOps} 筆｜攔截 ${r.unresolved.length} 筆）：</strong></div>
 ${r.unresolved.length ? `<div style="color:var(--red);margin-top:4px">⚠️ <strong>未命中：</strong>${r.unresolved.map((u) => `<span class="badge b-danger" style="margin:2px">[${u.type}] ${escHtml(u.name)}：${escHtml(u.reason)}</span>`).join('')}</div>` : `<div class="badge b-ok" style="${S_MT4}">✅ 全部馬名校驗 100% 命中</div>`}
-${row('🛒', '待買清單(暫存)', r.wishAdd, (w) => `${escHtml(w.nameJp)}(${w.birthYear}${w.mark ? ' ' + w.mark : ''})`)}
+${row('🛒', '待買清單(暫存)', r.wishAdd, (w) => { const fn = formatHorseName(w.horse || w, { owned: false }, APP); return `${escHtml(fn.primary)}${fn.secondary ? `(${escHtml(fn.secondary)})` : ''}(${w.birthYear}${w.mark ? ' ' + w.mark : ''})`; })}
 ${row('🔒', '配種鎖定', r.assignments, (a) => `${escHtml(a.damName)}→${escHtml(a.sireName)}${a.backupSire ? `(備:${escHtml(a.backupSire)})` : ''}`)}
 ${row('🏷️', '角色', r.roles, (x) => `${escHtml(x.nameJp)}→${escHtml(x.role || '清除')}`)}
 ${row('★', '印記', r.marks, (x) => `${escHtml(x.nameJp)}→${escHtml(x.mark || '清除')}`)}
@@ -139,7 +141,7 @@ const simPack = (MX.ps5.simEstSires || []).length ? calcBreedingWithSimDelta(cel
 const assignMap = getAssignMap(gy), assigned = !isMasterPool && assignMap[row.rowKey];
 const canLock = !isMasterPool && row.mare.ranchStatus === '在籍中' && !res.forbidden;
 const sameLock = assigned && assigned.sireName === cell.sire.nameJp;
-body.innerHTML = renderCellDetailBodyHtml(row, cell, { simPack, isMasterPool, canLock, sameLock });
+body.innerHTML = renderCellDetailBodyHtml(row, cell, { simPack, isMasterPool, canLock, sameLock }, APP);
 openModalWithHistory('editModal');
 body.querySelector('#mxDetClose')?.addEventListener('click', () => closeTopModal(false));
 body.querySelector('#mxDetDone')?.addEventListener('click', () => closeTopModal(false));
@@ -151,7 +153,8 @@ await saveBreedAssignYear(am, gy); closeTopModal(false); if (onRerender) onReren
 });
 const doStage = (direct) => {
 stageRanchUpsert(buildMasterWishPayload(row.mare, { isDirectBuy: direct, localMarks }, APP), null, direct ? 'buy' : 'wish', APP);
-toast(`${direct ? '✅ 已暫存買入' : '🛒 已暫存待買'}：${row.mare.nameJp}（點下方確認更新）`, 2200);
+const fn = formatHorseName(row.mare, { owned: false }, APP);
+toast(`${direct ? '✅ 已暫存買入' : '🛒 已暫存待買'}：${fn.primary}（點下方確認更新）`, 2200);
 closeTopModal(false); if (onRerender) onRerender();
 };
 body.querySelector('#mxDetWish')?.addEventListener('click', () => doStage(false));
@@ -172,8 +175,9 @@ const qLow = MX.sireQuery.trim().toLowerCase();
 const visibleSires = qLow ? allSires.filter((s) => `${s.nameJp || ''} ${s.nameEn || ''} ${s.note || ''}`.toLowerCase().includes(qLow)) : allSires;
 const filterCtx = { graph, offspringIdx: offIdx, localMarks, gameYear: gy, editWindow: APP.editWindow, appCtx: APP };
 const bloodInv = buildRanchBloodlineInventory(graph, APP);
+const meritMap = buildMareMeritMap(APP);
 const poolRes = resolveMatrixMarePool({
-marePool: MX.marePool, yearBuySub: MX.yearBuySub, gameYear: gy, editWindow: APP.editWindow,
+marePool: MX.marePool, yearBuySub: MX.yearBuySub, buyThresholds: MX.th, gameYear: gy, editWindow: APP.editWindow,
 graph, banned, ranchLookup, localMarks, bloodInv, offspringIdx: offIdx, regionFilter: MX.regionFilter, sysFilter: MX.sysFilter,
 hideOwnedOrWish: MX.hideOwnedOrWish, onlyScarceBlood: MX.onlyScarceBlood, onlyFutureFoal: MX.onlyFutureFoal,
 onlyAceMare: MX.onlyAceMare, ranchMark: MX.ranchMark, ranchRole: MX.ranchRole, fictTier: MX.fictTier, strategyProfile: prof,
@@ -185,13 +189,13 @@ const rawMatrix = buildMxNMatrix(selectedSires, poolRes.mares, {
 graph, offspringIdx: offIdx, strategyProfile: prof, facilityMode: prof.facilityMode,
 simTripleCrown: MX.sim3C, estKijun: MX.estKijun, simEstablishedSires: MX.ps5.simEstSires
 }, APP);
-const matrix = enrichMatrixStats(rawMatrix, { graph, ranchLookup, bloodInv, editWindow: APP.editWindow, isMasterPool: poolRes.isMasterPool }, APP);
+const matrix = enrichMatrixStats(rawMatrix, { graph, ranchLookup, bloodInv, meritMap, specialMap: poolRes.specialMap, editWindow: APP.editWindow, isMasterPool: poolRes.isMasterPool }, APP);
 matrix.rows = sortMatrixRows(matrix.rows, MX.sortBy, MX.sortDir);
 const sentMap = loadAISentMap(), logs = loadAIExportHistory();
 const fullPkt = buildAICompactPacket(matrix, { meetingType: MX.meetingType, mode: 'FULL', macro, graph }, APP);
 const diffPkt = buildAICompactPacket(matrix, { meetingType: MX.meetingType, mode: 'DIFF_ONLY', macro, graph }, APP);
 const sortLabel = MX.sortBy.startsWith('sire:') ? `單公:${(matrix.sireMeta[Number(MX.sortBy.split(':')[1])] || {}).shortName || '?'}` : (SORT_MAP[MX.sortBy] || MX.sortBy);
-const makeBuyPkt = () => buildProcurementReviewPacket(matrix, { macro, graph, scope: MX.buyScope, checkedKeys: MX.checkedRows, sortLabel, poolLabel: POOL_MAP[MX.marePool] }, APP);
+const makeBuyPkt = () => buildProcurementReviewPacket(matrix, { macro, graph, scope: MX.buyScope, checkedKeys: MX.checkedRows, sortLabel, poolLabel: POOL_MAP[MX.marePool], isMasterPool: poolRes.isMasterPool }, APP);
 const buyPkt = makeBuyPkt();
 const ps5Cnt = countActivePs5Filters(MX.ps5, true), showZh = APP.showZhPhonetic !== false;
 pane.querySelector('#brModeHeader').innerHTML = `<div class="prog-box" style="margin-bottom:6px;font-size:11.5px;border-color:${macro.dAlerts.length ? 'var(--red)' : 'var(--accent)'}">
@@ -227,7 +231,16 @@ const regSel = `<select id="mxRegF" class="w-auto">${optHtml([['ALL', '全區'],
 const hideOwn = `<label class="chk-lbl"><input type="checkbox" id="mxHideOwn" ${MX.hideOwnedOrWish ? 'checked' : ''} class="w-auto">隱藏已在籍/待買</label>`;
 const mCtrl = pane.querySelector('#brMasterCtrls');
 if (MX.marePool === 'year_buy_both') {
-mCtrl.innerHTML = `<div class="chip-bar" style="margin-top:5px"><span class="filter-lbl">🎯${gy}年：</span>${YSUBS.map(([k, l]) => `<button type="button" class="chip sm mx-ybuy-sub ${MX.yearBuySub === k ? 'active' : ''}" data-ysub="${k}">${l}</button>`).join('')}${regSel}${hideOwn}</div>`;
+const editTY = getEditTargetYear(gy, APP.editWindow), th = MX.th;
+const isSubAct = (k) => MX.yearBuySub === k || (k === 'EDIT_ONLY_1Y' && MX.yearBuySub === 'EDIT_ONLY') || (k === 'EDIT_1Y_PLUS_BROOD' && MX.yearBuySub === 'BOTH');
+mCtrl.innerHTML = `<div class="chip-bar" style="margin-top:5px"><span class="filter-lbl">🎯本輪(${gy}・Edit鎖:${editTY}生)：</span>${YSUBS.map(([k]) => `<button type="button" class="chip sm mx-ybuy-sub ${isSubAct(k) ? 'active' : ''}" data-ysub="${k}">${escHtml(getYearBuySubLabel(k, gy, APP.editWindow))}</button>`).join('')}${regSel}${hideOwn}</div>
+<div class="ctl-row" style="margin-top:4px;margin-bottom:0;gap:5px">
+<span class="filter-lbl">⚖️雙軌仔出：</span>
+<label class="chk-lbl" title="純繁殖母馬無法參賽拿三冠+4，預設建議≥7">🔒純繁≥<input type="number" id="mxBroodMinK" value="${th.broodMinK}" min="0" max="10" style="width:42px;padding:1px 3px"></label>
+<label class="chk-lbl" title="競技母馬可改79/S+靠戰績抬仔出">🏇競技≥<input type="number" id="mxRaceMinK" value="${th.raceMinK}" min="0" max="10" style="width:42px;padding:1px 3px"></label>
+<label class="chk-lbl" style="color:var(--gold)"><input type="checkbox" id="mxAllowSpec" ${th.allowSpecial ? 'checked' : ''} class="w-auto">⭐競技特例放行(底≥<input type="number" id="mxSpecMinK" value="${th.specialMinK}" min="0" max="10" style="width:38px;padding:1px 2px">)</label>
+${th.allowSpecial ? `<label class="chk-lbl"><input type="checkbox" id="mxSpecUniq" ${th.specialUnique ? 'checked' : ''} class="w-auto">[固]</label><label class="chk-lbl">計≥<input type="number" id="mxSpecFit3" value="${th.specialFit3}" min="0" max="30" style="width:42px;padding:1px 3px"></label><label class="chk-lbl"><input type="checkbox" id="mxSpecCoat" ${th.specialRareCoat ? 'checked' : ''} class="w-auto">稀有毛</label><label class="chk-lbl"><input type="checkbox" id="mxSpecFac" ${th.specialFactor2 ? 'checked' : ''} class="w-auto">雙因子</label>` : ''}
+</div>`;
 } else if (MX.marePool === 'master_ps5') {
 const isAllY = MX.yearMin <= 1940 && MX.yearMax >= 2030 && MX.exactYear === 'ALL' && MX.ps5.ageChips.size === 0;
 const yrs = [['ALL', '單年'], ...Array.from({ length: 76 }, (_, k) => [2030 - k, `${2030 - k}年`])];
@@ -261,7 +274,7 @@ const shownRows = matrix.rows.slice(0, MX.displayLimit);
 pane.querySelector('#brSummaryLine').innerHTML = `📊 M×N 熱力矩陣：<strong>${selectedSires.length} 種馬 × ${matrix.rows.length} 母馬</strong>${poolRes.preCapped ? `（原${poolRes.totalBeforeCap}・預篩高仔出前${poolRes.mares.length}）` : ''}｜顯示 <strong>${shownRows.length}</strong> 列（${escHtml(sortLabel)}・施設基準:${escHtml(formatFacilityModeZh(prof.facilityMode))}）｜<span class="muted">點表頭排序・點分數看明細・綠≥29・藍26–28・★SP昇華Lv2</span>`;
 const listBox = pane.querySelector('#brResultList');
 const histHtml = MX.showHistory ? `<div class="card" style="padding:7px 9px"><div class="card-hd" style="margin-bottom:4px"><strong>🕒 AI 戰情包歷程 (${logs.length}/20)</strong></div>${logs.map((lg, i) => `<div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;padding:3px 0;border-bottom:1px solid rgba(39,53,79,0.5)"><span>${escHtml((lg.ts || '').slice(0, 16).replace('T', ' '))}｜${escHtml(lg.meetingType || '')}(${lg.mode})｜${lg.rowCount}母×${(lg.sireNames || []).length}公(~${lg.estTokens}t)</span><button type="button" class="btn sm mx-recopy" data-hi="${i}">📋重貼</button></div>`).join('') || '<div class="muted">尚無紀錄</div>'}</div>` : '';
-listBox.innerHTML = histHtml + renderMatrixTableHtml(matrix, shownRows, { localMarks, sentMap, checkedRows: MX.checkedRows, isMasterPool: poolRes.isMasterPool, sortBy: MX.sortBy, sortDir: MX.sortDir });
+listBox.innerHTML = histHtml + renderMatrixTableHtml(matrix, shownRows, { localMarks, sentMap, assignMap: getAssignMap(gy), checkedRows: MX.checkedRows, isMasterPool: poolRes.isMasterPool, sortBy: MX.sortBy, sortDir: MX.sortDir }, APP);
 const bind = (sel, ev, fn) => pane.querySelector(sel)?.addEventListener(ev, fn);
 const setPool_ = (val) => { MX.marePool = val; lsSetM_(LS_POOL_KEY, val); MX.checkedRows.clear(); if (MX.buyScope === 'CHECKED') MX.buyScope = 'TOP30'; MX.meetingType = (val === 'year_buy_both' || val === 'master_ps5') ? 'BUY_MARES' : 'APR_BREED'; onRerender(); };
 bind('#mxMarePool', 'change', (e) => setPool_(e.target.value));
@@ -296,6 +309,15 @@ else MX.sireKeys.add(k);
 onRerender();
 }));
 pane.querySelectorAll('.mx-ybuy-sub').forEach((b) => b.addEventListener('click', () => { MX.yearBuySub = b.dataset.ysub; lsSetM_(LS_YSUB_KEY, MX.yearBuySub); onRerender(); }));
+const updTh = (k, v) => { MX.th = normalizeBuyThresholds(Object.assign({}, MX.th, { [k]: v })); saveMxTh_(MX.th); onRerender(); };
+bind('#mxBroodMinK', 'change', (e) => updTh('broodMinK', e.target.value));
+bind('#mxRaceMinK', 'change', (e) => updTh('raceMinK', e.target.value));
+bind('#mxAllowSpec', 'change', (e) => updTh('allowSpecial', e.target.checked));
+bind('#mxSpecMinK', 'change', (e) => updTh('specialMinK', e.target.value));
+bind('#mxSpecUniq', 'change', (e) => updTh('specialUnique', e.target.checked));
+bind('#mxSpecFit3', 'change', (e) => updTh('specialFit3', e.target.value));
+bind('#mxSpecCoat', 'change', (e) => updTh('specialRareCoat', e.target.checked));
+bind('#mxSpecFac', 'change', (e) => updTh('specialFactor2', e.target.checked));
 pane.querySelectorAll('.mx-age-chip').forEach((b) => b.addEventListener('click', () => {
 const k = b.dataset.mage; MX.exactYear = 'ALL';
 if (k === 'ALL_YRS') { MX.ps5.ageChips.clear(); MX.yearMin = 1940; MX.yearMax = 2035; }
@@ -322,7 +344,7 @@ bind('#mxSortDir', 'click', () => { MX.sortDir = MX.sortDir === 'desc' ? 'asc' :
 bind('#mxDispLim', 'change', (e) => { MX.displayLimit = Number(e.target.value) || 40; onRerender(); });
 bind('#mxChkTop20', 'click', () => { matrix.rows.slice(0, 20).forEach((r) => MX.checkedRows.add(r.rowKey)); MX.buyScope = 'CHECKED'; toast('☑ 已勾選前20匹送AI複判'); onRerender(); });
 bind('#mxChkClear', 'click', () => { MX.checkedRows.clear(); if (MX.buyScope === 'CHECKED') MX.buyScope = 'TOP30'; onRerender(); });
-bind('#mxResetAll', 'click', () => { resetPs5Filter(MX.ps5); MX.ps5.simEstSires = []; MX.sysFilter = 'NO_ST'; MX.regionFilter = 'ALL'; MX.onlyAceMare = false; MX.ranchMark = 'ALL'; MX.ranchRole = 'ALL'; MX.fictTier = 'ALL'; MX.hideOwnedOrWish = false; MX.onlyScarceBlood = false; MX.onlyFutureFoal = false; syncMxYear_(true); onRerender(); });
+bind('#mxResetAll', 'click', () => { resetPs5Filter(MX.ps5); MX.ps5.simEstSires = []; MX.sysFilter = 'NO_ST'; MX.regionFilter = 'ALL'; MX.onlyAceMare = false; MX.ranchMark = 'ALL'; MX.ranchRole = 'ALL'; MX.fictTier = 'ALL'; MX.hideOwnedOrWish = false; MX.onlyScarceBlood = false; MX.onlyFutureFoal = false; MX.th = normalizeBuyThresholds(DEFAULT_BUY_THRESHOLDS); saveMxTh_(MX.th); syncMxYear_(true); onRerender(); });
 listBox.querySelectorAll('.mx-th-sort').forEach((th) => th.addEventListener('click', () => {
 const sk = th.dataset.sk;
 if (MX.sortBy === sk) MX.sortDir = MX.sortDir === 'desc' ? 'asc' : 'desc'; else { MX.sortBy = sk; MX.sortDir = 'desc'; }
@@ -354,7 +376,7 @@ if (row && cell) openCellDetailModal_(row, cell, matrix, poolRes.isMasterPool, o
 listBox.querySelectorAll('.mx-add-wish').forEach((b) => b.addEventListener('click', () => {
 const row = shownRows[Number(b.dataset.ri)]; if (!row) return;
 stageRanchUpsert(buildMasterWishPayload(row.mare, { isDirectBuy: false, localMarks }, APP), null, 'wish', APP);
-toast(`🛒 已暫存待買：${row.mare.nameJp}（點下方確認更新）`, 2000); onRerender();
+toast(`🛒 已暫存待買：${formatHorseName(row.mare, { owned: false }, APP).primary}（點下方確認更新）`, 2000); onRerender();
 }));
 const doCopy = async (pkt, label) => {
 await navigator.clipboard.writeText(pkt.text).catch(() => {});

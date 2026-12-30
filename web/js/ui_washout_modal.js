@@ -1,7 +1,7 @@
-// WP10 2026 V5.7 — 獨立高階沙盤彈窗（🧪 F1 一代洗血模擬器 ＆ 🎯 單年度 5 月衝突排程初稿）
+// WP10 2026 V5.9.4 — 獨立高階沙盤彈窗（🧪 F1 一代洗血模擬器 ＆ 🎯 單年度 5 月衝突排程初稿｜全雙語對齊）
 // 嚴格獨立成檔，絕不觸碰 35.20 KB 紅燈檔 ui_ranch_modal.js
 import { APP, toast, openModalWithHistory, closeTopModal } from './api.js';
-import { escHtml, normKey, buildGraphIndex, formatHorseName, getOutcrossSiresList } from './engine_graph.js';
+import { escHtml, normKey, buildGraphIndex, formatHorseName, formatHorseNameHtml, getOutcrossSiresList } from './engine_graph.js';
 import { resolveCoreBranchSires, getHorseMark } from './engine_filter_sort.js';
 import { loadStrategyProfile, getRoleFromNote } from './engine_strategy.js';
 import {
@@ -10,16 +10,14 @@ import {
 import { getAssignMap, saveBreedAssignYear } from './ui_strategy_bar.js';
 
 const SB = {
-  tab: 'washout',
-  extSireKey: '',
-  mareKey: '__ALL__',
-  assumeGreat: true,
-  simEstablish: true,
-  sim3C: false,
-  solverAvoidST: true,
-  solverAllowInb: false,
-  quotaMap: {},
-  lastSolve: null
+  tab: 'washout', extSireKey: '', mareKey: '__ALL__',
+  assumeGreat: true, simEstablish: true, sim3C: false,
+  solverAvoidST: true, solverAllowInb: false, quotaMap: {}, lastSolve: null
+};
+
+const fmtOwned_ = (nameOrObj, owned = true) => {
+  const fn = formatHorseName(nameOrObj, { owned }, APP);
+  return fn.secondary ? `${fn.primary} (${fn.secondary})` : fn.primary;
 };
 
 function collectExtSires_(g) {
@@ -85,7 +83,7 @@ export function openWashoutSandboxModal(initialTab = 'washout', onApplied = null
         <span class="filter-lbl">外系公馬：</span>
         <select id="sbExtSel" class="w-auto">${extPool.map((x) => `<option value="${escHtml(x.key)}" ${SB.extSireKey === x.key ? 'selected' : ''}>${escHtml(x.label)}</option>`).join('')}</select>
         <span class="filter-lbl">牧場母馬：</span>
-        <select id="sbMareSel" class="w-auto"><option value="__ALL__" ${SB.mareKey === '__ALL__' ? 'selected' : ''}>🔍 批次掃描全在籍母馬 (${ranchMares.length}匹)</option>${ranchMares.map((m) => { const mk = `${normKey(m.nameJp)}_${Number(m.birthYear) || 0}`; return `<option value="${escHtml(mk)}" ${SB.mareKey === mk ? 'selected' : ''}>${escHtml(m.nameJp)} (仔${m.subOutput || 0})</option>`; }).join('')}</select>
+        <select id="sbMareSel" class="w-auto"><option value="__ALL__" ${SB.mareKey === '__ALL__' ? 'selected' : ''}>🔍 批次掃描全在籍母馬 (${ranchMares.length}匹)</option>${ranchMares.map((m) => { const mk = `${normKey(m.nameJp)}_${Number(m.birthYear) || 0}`; return `<option value="${escHtml(mk)}" ${SB.mareKey === mk ? 'selected' : ''}>${escHtml(fmtOwned_(m, true))} (仔${m.subOutput || 0})</option>`; }).join('')}</select>
         <button type="button" class="btn sm primary" id="sbCopyWash" style="margin-left:auto">📋 複製洗血試算給AI</button>
       </div>
       <div class="ctl-row" style="margin-bottom:6px">
@@ -97,7 +95,7 @@ export function openWashoutSandboxModal(initialTab = 'washout', onApplied = null
       <div class="tbl-wrap" style="max-height:380px;overflow-y:auto"><table>
         <thead><tr><th>外父 × 母馬</th><th>F1爆</th><th>回嫁通分家</th>${bCols.map((c) => `<th style="text-align:center">${escHtml(c)}</th>`).join('')}<th>均回配</th></tr></thead>
         <tbody>${results.map((r) => `<tr>
-          <td><strong>${escHtml(r.mare.nameJp)}</strong><div class="muted" style="font-size:10px">${escHtml(r.virtualDam.coat)}${r.virtualDam.femaleFamily ? '・名牝' : ''}｜仔${r.mare.subOutput || 0}</div></td>
+          <td><strong>${formatHorseNameHtml(r.mare, { owned: true, withTts: true }, APP)}</strong><div class="muted" style="font-size:10px">${escHtml(r.virtualDam.coat)}${r.virtualDam.femaleFamily ? '・名牝' : ''}｜仔${r.mare.subOutput || 0}</div></td>
           <td style="text-align:center;font-weight:700">${r.f1Explosion}</td>
           <td style="text-align:center"><span class="badge ${r.allPass ? 'b-ace' : 'b-sp'}">${escHtml(r.passLabel)}</span></td>
           ${r.branchResults.map((b) => {
@@ -125,7 +123,6 @@ export function openWashoutSandboxModal(initialTab = 'washout', onApplied = null
       return;
     }
 
-    // Tab 2: 🎯 Single-Season May Conflict Solver
     const lockedMap = getAssignMap(gy);
     const sireConfigs = ranchSires.map((s) => {
       const k = normKey(s.nameJp);
@@ -161,10 +158,10 @@ export function openWashoutSandboxModal(initialTab = 'washout', onApplied = null
     <div class="tbl-wrap" style="max-height:330px;overflow-y:auto"><table>
       <thead><tr><th>母馬 (五十音順)</th><th>首選種牡馬</th><th>爆發</th><th>第 2 備胎公馬</th><th>狀態</th></tr></thead>
       <tbody>${solved.assignments.map((a) => `<tr>
-        <td><strong>${escHtml(a.damName)}</strong></td>
-        <td style="font-weight:700;color:var(--accent)">${escHtml(a.sireName)}</td>
+        <td><strong>${escHtml(fmtOwned_(a.damName, true))}</strong></td>
+        <td style="font-weight:700;color:var(--accent)">${escHtml(fmtOwned_(a.sireName, true))}</td>
         <td style="font-weight:800;color:${a.exp >= 29 ? 'var(--green)' : 'var(--text)'}">${a.exp}${a.qualityTriple ? '🔥' : ''}</td>
-        <td class="muted" style="font-size:11px">${escHtml(a.backupSire || '-')}</td>
+        <td class="muted" style="font-size:11px">${escHtml(a.backupSire ? fmtOwned_(a.backupSire, true) : '-')}</td>
         <td><span class="badge ${a.locked ? 'b-ace' : 'b-ok'}">${a.locked ? '🔒原手動鎖定' : '✨自動初稿'}</span></td>
       </tr>`).join('')}</tbody>
     </table></div>`;
@@ -185,7 +182,6 @@ export function openWashoutSandboxModal(initialTab = 'washout', onApplied = null
       if (onApplied) onApplied();
     });
   };
-
   renderInner();
   openModalWithHistory('editModal');
 }

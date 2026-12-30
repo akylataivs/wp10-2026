@@ -5,6 +5,7 @@
  * 3. 選配引擎 模式3（軍團選種馬）與 模式4（M×N 矩陣）標題列旁「❓說明」錨點直連
  */
 import { APP } from './api.js';
+import { formatHorseName } from './engine_graph.js';
 import { initMyRanchExt } from './ui_my_ranch_ext.js';
 
 const GUIDE_URL = './guide.html';
@@ -119,6 +120,36 @@ function patchBreedModeHelpBtns_() {
   }
 }
 
+
+function patchCommanderBilingual_() {
+  if (typeof document === 'undefined' || APP.langMode === 'jp') return;
+  const pane = document.getElementById('pane-commander');
+  if (!pane) return;
+  // Rare coat badges: <strong>nameJp</strong> inside badge spans
+  pane.querySelectorAll('.card span.badge > strong').forEach((el) => {
+    if (el.dataset.v594Bi) return;
+    const raw = (el.textContent || '').trim();
+    if (!raw || !/[\u3040-\u30ff]/.test(raw)) return;
+    const fn = formatHorseName(raw, { owned: true }, APP);
+    if (fn.secondary) {
+      el.textContent = `${fn.primary} (${fn.secondary})`;
+      el.dataset.v594Bi = '1';
+    }
+  });
+  // Pot-bottom soleRetire badge: "👑 推薦今年唯一退役：NAME (X勝)"
+  pane.querySelectorAll('.card span.badge.b-ok').forEach((el) => {
+    if (el.dataset.v594Bi) return;
+    const txt = el.textContent || '';
+    const m = txt.match(/^(👑 推薦今年唯一退役：)([^\s(]+)(.*)$/);
+    if (!m) return;
+    const fn = formatHorseName(m[2], { owned: true }, APP);
+    if (fn.secondary) {
+      el.textContent = `${m[1]}${fn.primary} (${fn.secondary})${m[3]}`;
+      el.dataset.v594Bi = '1';
+    }
+  });
+}
+
 export function initGuideHook() {
   if (_guideInited || typeof document === 'undefined') return;
   _guideInited = true;
@@ -126,6 +157,7 @@ export function initGuideHook() {
   patchAdminGuideTab_();
   patchBreedModeHelpBtns_();
   initMyRanchExt();
+  patchCommanderBilingual_();
 
   if (typeof MutationObserver !== 'undefined') {
     const obsOpts = { childList: true, subtree: true };
@@ -147,12 +179,22 @@ export function initGuideHook() {
         try { patchBreedModeHelpBtns_(); } finally { rGuard = false; }
       }).observe(ranchPane, obsOpts);
     }
+    const cmdPane = document.getElementById('pane-commander');
+    if (cmdPane) {
+      let cGuard = false;
+      new MutationObserver(() => {
+        if (cGuard) return;
+        cGuard = true;
+        try { patchCommanderBilingual_(); } finally { cGuard = false; }
+      }).observe(cmdPane, obsOpts);
+    }
   }
 
   if (APP && typeof APP.onChange === 'function') {
     APP.onChange((reason) => {
       if (reason === 'tab:admin' || reason === 'all') setTimeout(patchAdminGuideTab_, 0);
       if (reason === 'tab:ranch' || reason === 'all') setTimeout(patchBreedModeHelpBtns_, 0);
+      if (['tab:commander', 'lang', 'all', 'bootstrap', 'master', 'time', 'ranch', 'editMode'].includes(reason)) setTimeout(patchCommanderBilingual_, 0);
     });
   }
 }
