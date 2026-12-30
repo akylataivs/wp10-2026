@@ -193,7 +193,10 @@ export function classifyMasterSource(h) {
 export function isAceHorse(horse) {
   if (!horse) return false;
   const n = String(horse.note || ''), r = String(horse.role || '').trim();
-  return /\[👑主力\]|\[角:王牌\]/.test(n) || r.includes('主力王牌') || r === 'W1';
+  if (/\[👑主力\]|\[角:王牌\]/.test(n) || r === 'W1') return true;
+  const rm = n.match(/\[角:([^\]]+)\]/);
+  if (rm && rm[1] && rm[1] !== '王牌') return false;
+  return r.includes('主力王牌');
 }
 
 export function toggleAceTagInNote(noteStr, enable) {

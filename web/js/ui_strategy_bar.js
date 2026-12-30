@@ -269,16 +269,17 @@ function patchLocalRole_(items, role) {
   const ks = new Set(items.map((it) => `${normKey(it.nameJp)}_${Number(it.birthYear) || 0}`));
   [APP.ranch, APP.activeHorses].forEach((arr) => { if (Array.isArray(arr)) arr.forEach((h) => { if (ks.has(`${normKey(h.nameJp)}_${Number(h.birthYear) || 0}`)) h.note = setRoleTagInNote(h.note, role); }); });
 }
-function syncAceForKingRole_(items, ctx = APP) {
+function syncAceForRole_(items, enableAce, ctx = APP) {
   let synced = 0;
   (items || []).forEach((it) => {
     if (!it || !it.nameJp) return;
     const nk = normKey(it.nameJp), yr = Number(it.birthYear) || 0;
     const h01 = (ctx.ranch || []).find((x) => normKey(x.nameJp) === nk && (!yr || Number(x.birthYear) === yr));
-    const h05 = !h01 ? (ctx.activeHorses || []).find((x) => normKey(x.nameJp) === nk && (!yr || Number(x.birthYear) === yr)) : null;
+    const h05 = (ctx.activeHorses || []).find((x) => normKey(x.nameJp) === nk && (!yr || Number(x.birthYear) === yr));
     const target = h01 || h05;
-    if (target && !String(target.note || '').includes('[👑主力]')) {
-      stageAceChange(target, true, h01 ? 'ranch' : 'active', ctx);
+    const hasAce = Boolean((h01 && String(h01.note || '').includes('[👑主力]')) || (h05 && String(h05.note || '').includes('[👑主力]')));
+    if (target && (enableAce ? !hasAce : hasAce)) {
+      stageAceChange(target, enableAce, h01 ? 'ranch' : 'active', ctx);
       synced++;
     }
   });
@@ -289,11 +290,13 @@ export async function applyBatchRoleChange(items = [], role = '', opts = {}) {
   const cr = ROLE_LIST.includes(String(role || '')) ? String(role || '') : '';
   if (!opts.immediate) {
     stageRoleChange(items, cr, { syncToActive: true }, APP);
-    const aceSynced = (cr === '王牌' && opts.autoSyncAce !== false) ? syncAceForKingRole_(items, APP) : 0;
+    const autoSync = opts.autoSyncAce !== false;
+    const aceSynced = autoSync && cr === '王牌' ? syncAceForRole_(items, true, APP) : 0;
+    const aceCleared = autoSync && cr && cr !== '王牌' ? syncAceForRole_(items, false, APP) : 0;
     toast(cr
-      ? `🏷️ 已暫存角色 [角:${cr}]${aceSynced ? `（同步點亮👑主力×${aceSynced}）` : ''}（${items.length}筆・點下方確認更新寫入）`
+      ? `🏷️ 已暫存角色 [角:${cr}]${aceSynced ? `（同步點亮👑主力×${aceSynced}）` : (aceCleared ? `（同步卸除舊👑主力×${aceCleared}）` : '')}（${items.length}筆・點下方確認更新寫入）`
       : `已暫存清除角色（${items.length}筆）`, 2000);
-    return { ok: true, staged: true, aceSynced };
+    return { ok: true, staged: true, aceSynced, aceCleared };
   }
   try {
     const r = await gasCall('batchSetHorseMark', { items, mark: { role: cr }, syncToActive: true });

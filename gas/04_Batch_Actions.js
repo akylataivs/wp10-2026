@@ -1,4 +1,4 @@
-// WP10 2026 V6.0.1 — 04_Batch_Actions.js (pure BMP, 8 strategic roles + 5 marks + staged commit)
+// WP10 2026 V6.0.3 — 04_Batch_Actions.js (+ dual-key birthYear+damRaw tracking) (pure BMP, 8 strategic roles + 5 marks + staged commit)
 const VALID_MARKS_GAS_ = ['\u2605','\u25CE','\u25EF','\u25B2','\u25B3'];
 const VALID_ROLES_GAS_ = ['\u738B\u724C','\u5099\u63F4','\u526F\u7CFB','\u7368\u82D7','\u5EFA\u7CFB','\u6D17\u8840','\u73CD\u85CF','\u6E05\u5009'];
 function parseMarkRoleArgGas_(arg) {
@@ -138,12 +138,20 @@ function apiCommitStagedChanges_(payload) {
         const horse = item && item.horse ? item.horse : null;
         if (!horse || !horse.nameJp) return;
         const orig = item.originalKey || null;
-        const sName = (orig && orig.nameJp) ? orig.nameJp : horse.nameJp;
-        const sYear = (orig && orig.birthYear) ? orig.birthYear : horse.birthYear;
-        const rowIdx = findRowByNameYear_(sh01, sName, sYear);
-        const rowArr = ranchObjToRow_(horse);
-        if (rowIdx >= 2) sh01.getRange(rowIdx, 1, 1, rowArr.length).setValues([rowArr]);
+        const resolved = resolveRanchUpsertTargetUnlocked_(ss, sh01, horse, orig);
+        if (resolved.conflict) throw new Error(resolved.error);
+        const targetH = resolved.horse;
+        if (resolved.renamedFrom && String(targetH.note || '').indexOf('[幼名:') < 0) {
+          targetH.note = ((targetH.note || '') + ' [幼名:' + resolved.renamedFrom + ']').trim();
+        }
+        const rowArr = ranchObjToRow_(targetH);
+        if (resolved.rowIdx >= 2) sh01.getRange(resolved.rowIdx, 1, 1, rowArr.length).setValues([rowArr]);
         else sh01.appendRow(rowArr);
+        if (resolved.rowIdx >= 2 && resolved.renamedFrom) {
+          const cas = cascadeRenameReferencesUnlocked_(ss, resolved.renamedFrom, targetH.nameJp, resolved.originalKey.birthYear, targetH.birthYear, { skip01SelfRow: resolved.rowIdx, newRegion: targetH.region || '' });
+          if (cas.dirty05) touched05 = true;
+          if (cas.dirty09) touched09 = true;
+        }
         applied.ranchUpserts++; touched01 = true;
       });
     }
@@ -275,4 +283,106 @@ function apiCommitStagedChanges_(payload) {
       scheduleParams: touched08 ? readScheduleParamsSheet_(ss) : null
     };
   });
+}
+
+// V6.0.3 Dual-Key Identity Engine: Key1 (nameJp + birthYear) -> Key2 (birthYear + damRaw on live rows)
+const ARCHIVED_RANCH_STATUSES_GAS_ = ['\u820A\u6A94\u5C01\u5B58', '\u5DF2\u9000\u5F79\u552E\u51FA'];
+const INVALID_DAM_KEYS_GAS_ = new Set(['\u4E0D\u660E', 'unknown', '\u672A\u8A2D\u5B9A', '\u306A\u3057', 'none', '\u7E41\u6B96\u725D\u99AC', '\u81EA\u5BB6\u6BCD\u99AC']);
+
+function isLiveRanchStatusGas_(statusStr) {
+  const s = String(statusStr || '').trim();
+  return ARCHIVED_RANCH_STATUSES_GAS_.indexOf(s) < 0;
+}
+function findLiveRowsByBirthDam_(sh01, birthYear, damRaw, excludeRowIdx) {
+  const out = [];
+  if (!sh01 || sh01.getLastRow() < 2) return out;
+  const targetY = parseCleanInt_(birthYear, 0);
+  const damK = normKey_(damRaw);
+  if (targetY <= 1800 || !damK || damK.length < 2 || INVALID_DAM_KEYS_GAS_.has(damK)) return out;
+  const nRows = sh01.getLastRow() - 1;
+  const maxC = Math.min(16, sh01.getLastColumn());
+  const vals = sh01.getRange(2, 1, nRows, maxC).getValues();
+  for (let i = 0; i < nRows; i++) {
+    const rNum = i + 2;
+    if (rNum === excludeRowIdx) continue;
+    const rName = String(vals[i][0] || '').trim();
+    if (!rName) continue;
+    const rYear = parseCleanInt_(vals[i][1], 0);
+    const rDam = maxC >= 5 ? normKey_(vals[i][4]) : '';
+    const rStatus = maxC >= 16 ? String(vals[i][15] || '').trim() : '';
+    if (rYear === targetY && rDam === damK && isLiveRanchStatusGas_(rStatus)) {
+      out.push({ row: rNum, name: rName, year: rYear, status: rStatus || '\u5728\u7C4D\u4E2D' });
+    }
+  }
+  return out;
+}
+function mergeNotePreserveMetaGas_(prevNote, nextNote) {
+  const prev = cleanMojibakeText_(prevNote || '');
+  let out = cleanMojibakeText_(nextNote || '');
+  if (!prev) return out;
+  const aceTag = '[\uD83D\uDC51\u4E3B\u529B]';
+  if (prev.indexOf(aceTag) >= 0 && out.indexOf(aceTag) < 0) out = toggleAceTagInNoteGas_(out, true);
+  const prevMark = prev.match(/\[\u5370:([\u2605\u25CE\u25EF\u25B2\u25B3])\]/);
+  if (prevMark && !/\[\u5370:[\u2605\u25CE\u25EF\u25B2\u25B3]\]/.test(out)) out = setMarkTagInNoteGas_(out, prevMark[1]);
+  const prevRole = prev.match(/\[\u89D2:([^\]]+)\]/);
+  if (prevRole && !/\[\u89D2:[^\]]+\]/.test(out)) out = setRoleTagInNoteGas_(out, prevRole[1]);
+  return out;
+}
+function mergeRanchPreserveFieldsGas_(prevObj, nextObj) {
+  if (!prevObj) return Object.assign({}, nextObj);
+  const merged = Object.assign({}, prevObj, nextObj);
+  const strKeep = [
+    'sireRaw', 'damRaw', 'factorsRaw', 'editLocation', 'stallionFactorTier', 'femaleFamily',
+    'facilityTop10', 'dramaFactor', 'trackedOffspringSummary', 'spGrade', 'shunpatsu', 'konjo',
+    'junan', 'seishin', 'kashikosa', 'power', 'kenko', 'turf', 'dirt', 'growth', 'temper',
+    'runningStyle', 'region', 'uniqueTrait', 'coat'
+  ];
+  strKeep.forEach(function(k) {
+    const nv = String(nextObj[k] === null || nextObj[k] === undefined ? '' : nextObj[k]).trim();
+    if (!nv && prevObj[k]) merged[k] = prevObj[k];
+  });
+  const numKeep = ['subOutput', 'shun', 'ji', 'sho', 'valuationWan', 'g1Offspring', 'vitality', 'minDist', 'maxDist'];
+  numKeep.forEach(function(k) {
+    const nv = Number(nextObj[k] || 0);
+    if ((!isFinite(nv) || nv <= 0) && Number(prevObj[k] || 0) > 0) merged[k] = prevObj[k];
+  });
+  if ((!nextObj.rivalBonus || nextObj.rivalBonus === '\u7121') && prevObj.rivalBonus && prevObj.rivalBonus !== '\u7121') merged.rivalBonus = prevObj.rivalBonus;
+  if (!nextObj.hasTripleCrown && prevObj.hasTripleCrown) merged.hasTripleCrown = true;
+  merged.note = mergeNotePreserveMetaGas_(prevObj.note, nextObj.note);
+  return merged;
+}
+function resolveRanchUpsertTargetUnlocked_(ss, sh01, horse, originalKey) {
+  const hasExplicitOrig = Boolean(originalKey && originalKey.nameJp);
+  const searchName = hasExplicitOrig ? originalKey.nameJp : horse.nameJp;
+  const searchYear = hasExplicitOrig ? originalKey.birthYear : horse.birthYear;
+  const rowIdx = findRowByNameYear_(sh01, searchName, searchYear);
+  if (rowIdx >= 2) {
+    return { rowIdx: rowIdx, horse: horse, originalKey: originalKey, matchedBy: 'name_year', renamedFrom: '' };
+  }
+  if (!hasExplicitOrig && horse._allowDuplicateFoal !== true) {
+    const hits = findLiveRowsByBirthDam_(sh01, horse.birthYear, horse.damRaw, -1);
+    if (hits.length === 1) {
+      const hit = hits[0];
+      const prevObj = readRanchSheet_(ss).find(function(r) {
+        return normKey_(r.nameJp) === normKey_(hit.name) && Number(r.birthYear) === Number(hit.year);
+      }) || null;
+      const mergedHorse = mergeRanchPreserveFieldsGas_(prevObj, horse);
+      return {
+        rowIdx: hit.row,
+        horse: mergedHorse,
+        originalKey: { nameJp: hit.name, birthYear: hit.year },
+        matchedBy: 'birth_dam',
+        renamedFrom: normKey_(hit.name) !== normKey_(horse.nameJp) ? hit.name : ''
+      };
+    }
+    if (hits.length >= 2) {
+      const names = hits.map(function(x) { return x.name + '(' + x.status + ')'; }).join('\u3001');
+      return {
+        conflict: true,
+        candidates: hits,
+        error: '\u5075\u6E2C\u5230\u6D3B\u99AC\u5340\u5DF2\u6709 ' + hits.length + ' \u7B46\u540C\u751F\u5E74(' + horse.birthYear + ')\uFF0B\u540C\u6BCD\u99AC(' + horse.damRaw + ')\u7D00\u9304\uFF1A' + names + '\u3002\u8ACB\u5148\u5C07\u4E0D\u9700\u8981\u7684\u820A\u5217\u6539\u70BA\u300C\u820A\u6A94\u5C01\u5B58\u300D\u6216\u522A\u9664\u5F8C\u518D\u5B58\u6A94\u3002'
+      };
+    }
+  }
+  return { rowIdx: -1, horse: horse, originalKey: originalKey, matchedBy: 'insert', renamedFrom: '' };
 }
