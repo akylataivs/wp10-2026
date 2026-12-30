@@ -1,4 +1,4 @@
-// WP10 2026 V6.0.1 — Pure Zero-DOM M×N Matrix Pro Engine
+// WP10 2026 V6.0.2 — Pure Zero-DOM M×N Matrix Pro Engine (👑王牌統一接管舊[👑主力])
 // 8大角色×5階印記雙軸｜精簡11鈕＋更多快選｜血統盤點預設僅計已持有且已出生(排除待買/未出生，可選含待買)｜全量庫雙軌仔出｜可調母馬高齡門檻
 import { APP } from './api.js';
 import { cleanPlaceholder, mergeHorseWithMaster, countAbilityFactors, estimateDistRangeFromStamina, normalizeTemper, normalizeRunningStyle } from './engine_params.js';
@@ -34,7 +34,7 @@ export const MATRIX_PRESETS = [
 ];
 // 其餘快選全數收納於「＋更多快選...」下拉，功能一顆不減
 export const MATRIX_PRESETS_MORE = [
-  ['ACE', '👑全主力(舊標籤)'], ['ROLE_SOLE', '🧬獨苗'], ['ROLE_LINE', '⚙️建系'],
+  ['ROLE_SOLE', '🧬獨苗'], ['ROLE_LINE', '⚙️建系'], ['ROLE_CULL', '❌清倉'],
   ['ROLE_WASH', '🧪洗血'], ['ROLE_TREASURE', '🎀珍藏'],
   ['TIER_KEEP', '🟢系統必留'], ['TIER_HOLD', '🟡系統保底'],
   ['MARK_TOP2', '★+◎ 細排前段'], ['MARK_STAR', '★'], ['MARK_DBL', '◎'], ['MARK_CIR', '◯'], ['MARK_TRI', '▲']
@@ -273,13 +273,14 @@ export function selectSiresByPreset(allSires = [], presetKey = 'ACE', opts = {},
       case 'YOUNG': return ['現役中', '幼駒', '09幼駒'].includes(st);
       case 'OUTCROSS': return Boolean(s._isOutcross);
       case 'BRANCH_3P1': return anchorKeys.has(normKey(s.nameJp)) || anchorKeys.has(normKey(s.nameEn));
-      case 'ROLE_ACE': return role === '王牌';
+      case 'ROLE_ACE': return role === '王牌' || (!role && isAceHorse(s));
       case 'ROLE_BACKUP': return role === '備援';
       case 'ROLE_SUBLINE': return role === '副系';
       case 'ROLE_SOLE': return role === '獨苗';
       case 'ROLE_LINE': return role === '建系';
       case 'ROLE_WASH': return role === '洗血';
       case 'ROLE_TREASURE': return role === '珍藏';
+      case 'ROLE_CULL': return role === '清倉';
       case 'TIER_KEEP': return evaluateFictionalHorse(s, { strategyProfile: prof }, ctx).tier === 'KEEP';
       case 'TIER_HOLD': return evaluateFictionalHorse(s, { strategyProfile: prof }, ctx).tier === 'HOLD';
       case 'MARK_STAR': return mk === '★';
@@ -370,7 +371,7 @@ export function resolveMatrixMarePool(opts = {}, ctx = APP) {
         : getHorseMark(h, localMarks) === opts.ranchMark);
     }
     if (opts.ranchRole && opts.ranchRole !== 'ALL') {
-      list = list.filter((h) => opts.ranchRole === 'UNSET' ? !getRoleFromNote(h.note) : getRoleFromNote(h.note) === opts.ranchRole);
+      list = list.filter((h) => { const er = getRoleFromNote(h.note) || (isAceHorse(h) ? '王牌' : ''); return opts.ranchRole === 'UNSET' ? !er : er === opts.ranchRole; });
     }
     if (opts.fictTier && opts.fictTier !== 'ALL') {
       const prof = opts.strategyProfile || loadStrategyProfile(ctx);
@@ -567,7 +568,7 @@ export function sortMatrixRows(rows = [], sortBy = 'max', sortDir = 'desc') {
       const cnt = r.bloodInfo ? r.bloodInfo.count : 99;
       return (20 - Math.min(20, cnt)) * 100 + (r.worldRare ? 50 : 0) + Number(r.avgExp || 0);
     }
-    if (sortBy === 'role_mark') return (ROLE_RANK[getRoleFromNote(r.mare && r.mare.note)] || 0) * 10 + (MARK_RANK[getHorseMark(r.mare)] || 0);
+    if (sortBy === 'role_mark') { const er = getRoleFromNote(r.mare && r.mare.note) || (isAceHorse(r.mare) ? '王牌' : ''); return (ROLE_RANK[er] || 0) * 10 + (MARK_RANK[getHorseMark(r.mare)] || 0); }
     if (sortBy === 'kodashi') return Number(r.kodashi || 0);
     if (sortBy === 'fit3') return Number(r.fit3 || 0);
     if (sortBy === 'age') return r.retCd && r.retCd.age !== null ? Number(r.retCd.age) : 99;

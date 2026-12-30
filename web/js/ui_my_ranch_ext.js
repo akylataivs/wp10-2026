@@ -1,24 +1,25 @@
 /**
- * WP10 2026 V5.9.5 — 我的牧場擴充條 (ui_my_ranch_ext.js)
- * P0 修復：MutationObserver 改採 disconnect → 冪等寫入 → takeRecords → reconnect，
- * 並忽略 #mrExtRoleBar 自身內部變動，100% 根治選「🟢必留」／角色快篩／細排／繁殖優X當機。
+ * WP10 2026 V6.0.2 — 我的牧場擴充條＋年齡極簡彩色框＋「🧹 淘汰選擇」分頁掛載器 (ui_my_ranch_ext.js)
+ * P0 護欄：MutationObserver 全程 disconnect → 冪等寫入 → takeRecords → reconnect，絕不無窮重入。
  */
 import { APP, toast, openModalWithHistory, closeTopModal } from './api.js';
-import { escHtml, normKey } from './engine_dict.js';
+import { escHtml, normKey, isAceHorse } from './engine_dict.js';
 import { mergeHorseWithMaster } from './engine_params.js';
 import { buildGraphIndex } from './engine_graph.js';
 import { MARK_RANK, getHorseMark, loadLocalMarks, calcBroodmareRetireCountdown } from './engine_filter_sort.js';
 import {
   ROLE_LIST, ROLE_LABELS, ROLE_RANK, loadStrategyProfile, getRoleFromNote,
-  evaluateFictionalHorse, suggestRoleFromFictionalEval, isOwnHomebredHorse, evalMareAgeLevel
+  evaluateFictionalHorse, suggestRoleFromFictionalEval, isOwnHomebredHorse
 } from './engine_strategy.js';
 import { applyBatchRoleChange } from './ui_strategy_bar.js';
 import { buildMareMeritMap } from './engine_ai_pack.js';
+import { formatAgeBadgeSpec, getEffectiveRole, renderCullSubTab } from './ui_cull_tab.js';
 
 const EXT = {
   roleFilter: 'ALL',
   tierFilter: 'ALL',
   roleMarkSort: false,
+  cullMode: false,
   inited: false,
   applying: false
 };
@@ -51,6 +52,7 @@ function findCardHorse_(card, activeCat) {
 }
 
 function getActiveMyRanchCat_(pane) {
+  if (EXT.cullMode) return 'cull';
   const act = pane.querySelector('#mrCatTabs .chip.active');
   return (act && act.dataset.cat) || 'stallions';
 }
@@ -146,7 +148,6 @@ function openSuggestRolesModal_(pane) {
 function setTextIfDiff_(el, val) {
   if (el && el.textContent !== val) el.textContent = val;
 }
-
 function setTitleIfDiff_(el, val) {
   if (el && el.title !== val) el.title = val;
 }
@@ -166,8 +167,64 @@ function withPausedObserver_(pane, fn) {
   }
 }
 
+function mountCullTabBtn_(pane) {
+  const tabs = pane.querySelector('#mrCatTabs');
+  if (!tabs) return;
+  tabs.querySelectorAll('.chip:not(#mrCullTabBtn)').forEach((b) => {
+    if (b.dataset.v602CullExit) return;
+    b.dataset.v602CullExit = '1';
+    b.addEventListener('click', () => { EXT.cullMode = false; });
+  });
+  let btn = tabs.querySelector('#mrCullTabBtn');
+  if (!btn) {
+    btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `chip ${EXT.cullMode ? 'active' : ''}`;
+    btn.id = 'mrCullTabBtn';
+    btn.dataset.cat = 'cull';
+    btn.textContent = '🧹 淘汰選擇';
+    btn.addEventListener('click', () => {
+      EXT.cullMode = true;
+      withPausedObserver_(pane, () => renderCullViewInPane_(pane));
+    });
+    tabs.appendChild(btn);
+  }
+  if (EXT.cullMode) {
+    tabs.querySelectorAll('.chip').forEach((c) => {
+      const want = c.id === 'mrCullTabBtn';
+      if (c.classList.contains('active') !== want) c.classList.toggle('active', want);
+    });
+  }
+}
+
+function renderCullViewInPane_(pane) {
+  mountCullTabBtn_(pane);
+  const extBar = pane.querySelector('#mrExtRoleBar');
+  const batchBar = pane.querySelector('#mrBatchBar');
+  const filterCard = pane.querySelector('#mrSearchInput')?.closest('.card');
+  const listBox = pane.querySelector('#mrListBox');
+  if (extBar && extBar.style.display !== 'none') extBar.style.display = 'none';
+  if (batchBar && batchBar.style.display !== 'none') batchBar.style.display = 'none';
+  if (filterCard && filterCard.style.display !== 'none') filterCard.style.display = 'none';
+  if (listBox) {
+    renderCullSubTab(listBox, {
+      onRerender: () => withPausedObserver_(pane, () => renderCullViewInPane_(pane))
+    });
+  }
+}
+
 function applyMyRanchExtToDom_(pane) {
   if (!pane) return;
+  mountCullTabBtn_(pane);
+  const batchBar = pane.querySelector('#mrBatchBar');
+  const filterCard = pane.querySelector('#mrSearchInput')?.closest('.card');
+  if (EXT.cullMode) {
+    renderCullViewInPane_(pane);
+    return;
+  }
+  if (batchBar && batchBar.style.display === 'none') batchBar.style.display = '';
+  if (filterCard && filterCard.style.display === 'none') filterCard.style.display = '';
+
   const cat = getActiveMyRanchCat_(pane);
   const supported = ['stallions', 'mares', 'active', 'foals01'].includes(cat);
   const extBar = pane.querySelector('#mrExtRoleBar');
@@ -196,11 +253,11 @@ function applyMyRanchExtToDom_(pane) {
     let vis = true;
     let rRank = 0, mRank = 0;
     if (h) {
-      const role = getRoleFromNote(h.note);
-      rRank = ROLE_RANK[role] || 0;
+      const effRole = getEffectiveRole(h);
+      rRank = ROLE_RANK[effRole] || 0;
       mRank = MARK_RANK[getHorseMark(h, localMarks)] || 0;
-      if (EXT.roleFilter === 'UNSET' && role) vis = false;
-      else if (EXT.roleFilter !== 'ALL' && EXT.roleFilter !== 'UNSET' && role !== EXT.roleFilter) vis = false;
+      if (EXT.roleFilter === 'UNSET' && effRole) vis = false;
+      else if (EXT.roleFilter !== 'ALL' && EXT.roleFilter !== 'UNSET' && effRole !== EXT.roleFilter) vis = false;
       if (vis && EXT.tierFilter !== 'ALL') {
         const eff = mergeHorseWithMaster(h, g.lookupMasterExact(h));
         const ev = evaluateFictionalHorse(eff, { strategyProfile: prof }, APP);
@@ -209,11 +266,17 @@ function applyMyRanchExtToDom_(pane) {
     }
     if (h && cat === 'mares') {
       const retCd = calcBroodmareRetireCountdown(h, Number(APP.gameYear) || 1972, g.lookupMasterExact(h));
-      const lv = evalMareAgeLevel(retCd, APP);
-      const ageBdg = card.querySelector('.hc-top .badge.b-danger, .hc-top .badge.b-warn, .hc-top .badge.b-ok');
-      if (ageBdg && retCd.age !== null && ageBdg.textContent.includes('歲')) {
-        const nextCls = `badge ${lv === 'danger' ? 'b-danger' : (lv === 'warn' ? 'b-warn' : 'b-ok')}`;
-        if (ageBdg.className !== nextCls) ageBdg.className = nextCls;
+      const spec = formatAgeBadgeSpec(retCd.age, retCd, APP);
+      const ageBdg = card.querySelector('.hc-top .badge.b-danger, .hc-top .badge.b-warn, .hc-top .badge.b-ok, .hc-top .badge[data-v602-age]');
+      if (ageBdg && spec.age !== null && (ageBdg.dataset.v602Age || ageBdg.textContent.includes('歲'))) {
+        ageBdg.dataset.v602Age = '1';
+        setTextIfDiff_(ageBdg, spec.text);
+        setTitleIfDiff_(ageBdg, spec.title);
+        if (ageBdg.dataset.v602AgeStyle !== spec.styleKey) {
+          ageBdg.className = 'badge';
+          ageBdg.style.cssText = spec.styleCss;
+          ageBdg.dataset.v602AgeStyle = spec.styleKey;
+        }
       }
     }
     if (h && meritMap) {
@@ -293,7 +356,7 @@ function mountMyRanchExtBar_(pane) {
       <option value="REJECT">🔴淘汰/硬否決</option>
       <option value="UNKNOWN">⚪待填面板</option>
     </select>
-    <button type="button" class="chip sm" id="mrExtRoleSort" title="依 8 大角色分群，同角色內依 ★◎◯▲△ 由高到低細排">🏷️ 角色→★細排</button>
+    <button type="button" class="chip sm" id="mrExtRoleSort" title="依 8 大角色分群（👑王牌含舊👑主力），同角色內依 ★◎◯▲△ 由高到低細排">🏷️ 角色→★細排</button>
     <button type="button" class="btn sm gold" id="mrExtAutoSug" title="針對未設角色的自家架空馬，依系統體質一鍵預覽建議角色">✨ 依系統建議預填角色</button>
     <span class="muted" id="mrExtStat" style="font-size:11px;margin-left:auto"></span>`;
   sortBar.insertAdjacentElement('afterend', bar);
@@ -333,6 +396,7 @@ export function _resetMyRanchExtForTest() {
   EXT.roleFilter = 'ALL';
   EXT.tierFilter = 'ALL';
   EXT.roleMarkSort = false;
+  EXT.cullMode = false;
   EXT.inited = false;
   EXT.applying = false;
 }
