@@ -9,7 +9,7 @@ import {
   findFutureHistoricalOffspring, calcFit3Total, getHorseMark, calcRelativeAge
 } from './engine_filter_sort.js';
 import {
-  BRANCH_GOALS_PARAM_KEY, CHRONICLE_PARAM_KEY, ROLE_LIST,
+  BRANCH_GOALS_PARAM_KEY, CHRONICLE_PARAM_KEY, ROLE_LIST, PROTECTED_ROLES,
   loadStrategyProfile, upsertScheduleParam, getRoleFromNote,
   isHorseHistorical, isHistoricalMaxCapsule, evaluateFictionalHorse, formatCompactHoleSummary
 } from './engine_strategy.js';
@@ -483,7 +483,8 @@ export function buildPs5CardDecRetire(ctx = APP) {
     const role = getRoleFromNote(h.note), mark = getHorseMark(h);
     const fictEv = String(h.editLocation || '') === '自家架空' ? evaluateFictionalHorse(h, { strategyProfile: prof }, ctx) : null;
     const retCd = (h.sex === '牝' && h.ranchStatus === '在籍中') ? calcBroodmareRetireCountdown(h, gy) : null;
-    if (role === '清倉' || mark === '△' || doneLinked.has(normKey(h.nameJp)) || (fictEv && fictEv.tier === 'REJECT') || (retCd && retCd.seasonsLeft === 0)) {
+    const isProtected = PROTECTED_ROLES.includes(role);
+    if (role === '清倉' || (!isProtected && (mark === '△' || doneLinked.has(normKey(h.nameJp)) || (fictEv && fictEv.tier === 'REJECT'))) || (retCd && retCd.seasonsLeft === 0)) {
       cullCandidates.push({
         horse: h,
         reason: doneLinked.has(normKey(h.nameJp)) ? '目標已達標清倉' : (retCd && retCd.seasonsLeft === 0 ? '23歲定年引退' : (fictEv && fictEv.tier === 'REJECT' ? `架空${fictEv.compactSummary}` : '標記清倉/△'))

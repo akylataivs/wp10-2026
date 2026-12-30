@@ -5,6 +5,7 @@
  * 3. 選配引擎 模式3（軍團選種馬）與 模式4（M×N 矩陣）標題列旁「❓說明」錨點直連
  */
 import { APP } from './api.js';
+import { initMyRanchExt } from './ui_my_ranch_ext.js';
 
 const GUIDE_URL = './guide.html';
 let _guideInited = false;
@@ -124,6 +125,7 @@ export function initGuideHook() {
   mountTopbarGuideBtn_();
   patchAdminGuideTab_();
   patchBreedModeHelpBtns_();
+  initMyRanchExt();
 
   if (typeof MutationObserver !== 'undefined') {
     const obsOpts = { childList: true, subtree: true };

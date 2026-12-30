@@ -2,24 +2,25 @@
 // 免記馬名一鍵批次選種馬(15匹)｜6軌母馬池｜MAX/AVG/≥26/採購分排序｜底部軍團體檢｜採購複判包｜wishAdd負荷
 import { APP } from './api.js';
 import { cleanPlaceholder, mergeHorseWithMaster, estimateDistRangeFromStamina, normalizeTemper, normalizeRunningStyle } from './engine_params.js';
-import { normKey, compareGojuon, isAceHorse, classifyMasterSource } from './engine_dict.js';
+import { escHtml, normKey, compareGojuon, isAceHorse, classifyMasterSource } from './engine_dict.js';
 import { isHorseBanned, normalizeCoatName, inferRegionFromCountry, buildMasterHexPayload } from './engine_graph.js';
 import {
   classifyPurchaseWindow, calcBroodmareRetireCountdown, calcFit3Total, getHorseMark,
-  setMarkTagInNote, calcHorseRareMetrics, MARK_RANK
+  setMarkTagInNote, calcHorseRareMetrics, findFutureHistoricalOffspring, MARK_RANK
 } from './engine_filter_sort.js';
 import { loadStrategyProfile, getRoleFromNote, ROLE_RANK, PROTECTED_ROLES, evaluateFictionalHorse } from './engine_strategy.js';
 import { buildFounderMacroSnapshot, MEETING_PROMPTS } from './engine_ai_pack.js';
 
 export const MAX_MATRIX_SIRES = 15;
 export const MATRIX_POOLS = [
-  ['core_ranch', '👑 核心主力(★/◎/保護角色/仔≥7)'], ['all_ranch', '🏠 全體在籍繁殖母馬'],
+  ['core_ranch', '👑 自家核心主力(★/◎/保護角色/仔≥7)'], ['all_ranch', '🏠 全體在籍繁殖母馬'],
   ['all_plus_young', '🌱 在籍＋現役＋幼駒母馬'], ['ranch_wish', '🛒 牧場待買清單(母馬)'],
-  ['year_buy_both', '🎯 當年可買/Edit史實母馬(繁殖+競技)'], ['master_ps5', '🌍 全量史實母馬庫(自訂年份+PS5篩選)']
+  ['year_buy_both', '✏️ 當年/未來可改・可買史實母馬(繁殖+競技)'], ['master_ps5', '🌍 全量史實母馬庫(自訂年份+PS5篩選)']
 ];
 export const MATRIX_SORTS = [
-  ['max', '🏆 最優選(MAX)'], ['avg', '📊 平均(AVG)'], ['cnt26', '🎯 高分達標(≥26)'],
-  ['buy', '💎 綜合採購分'], ['role_mark', '🏷️ 角色→★細排'], ['kodashi', '💎 仔出'], ['fit3', '⚡ 瞬消持'], ['age', '🎂 年齡']
+  ['max', '🏆 最高爆發(單公專武)'], ['avg', '📊 平均爆發(百搭神母)'], ['cnt26', '🎯 高分達標數(≥26)'],
+  ['buy', '💎 綜合採購分(含血統稀缺)'], ['blood_rare', '🧬 血統稀缺優先(空缺→偏多)'], ['role_mark', '🏷️ 角色→★細排'],
+  ['kodashi', '💎 仔出'], ['fit3', '⚡ 瞬消持'], ['age', '🎂 年齡']
 ];
 export const MATRIX_PRESETS = [
   ['ACE', '👑全主力'], ['OWNED', '🏠全在籍'], ['YOUNG', '🏇現役幼駒'], ['OUTCROSS', '🌟08副系'],
@@ -30,9 +31,76 @@ export const MATRIX_PRESETS = [
   ['REG_JP', 'JP'], ['REG_US', 'US'], ['REG_EU', 'EU'], ['CLEAR', '🧹全清']
 ];
 export const MATRIX_YSUBS = [
-  ['BOTH', '🔥今年純繁＋當年競技(-1/0歲)'], ['ALL_WITH_ACTIVE_BROOD', '🏠含在役純繁(剩≥4季)＋競技'],
-  ['BROOD_NEW', '🔒僅今年純繁'], ['BROOD_ACTIVE', '🏠今年+在役純繁'], ['RACE_EDIT', '🏇僅當年競技']
+  ['EDIT_ONLY', '✏️嚴格僅可Edit(本輪改79/S+)'], ['EDIT_FUTURE3', '🔭未來1~3年可Edit神胚'],
+  ['BOTH', '🔥今年純繁＋當年競技(可買/改)'], ['ALL_WITH_ACTIVE_BROOD', '🏠含在役純繁(剩≥4季)＋競技'],
+  ['BROOD_ACTIVE', '🔒僅純繁殖母馬(即買即配)']
 ];
+export const FAC_MODE_ZH = { CURRENT: '現況實際', NORM_3: '普通滿級+3', NORM_6: '10傑全滿+6' };
+export const formatFacilityModeZh = (m) => FAC_MODE_ZH[m] || String(m || '普通滿級+3');
+
+/**
+ * 牧場母馬親系統血統盤點（以親系統為主，貼合 8 脈血脈活性化）
+ * 統計範圍：在籍中 / 現役中 / 幼駒 / 待買清單 / 🌟未來副系種馬 之全部母馬
+ */
+export function buildRanchBloodlineInventory(g, ctx = APP) {
+  const counts = new Map();
+  let totalMares = 0;
+  const activeStatuses = new Set(['在籍中', '現役中', '幼駒', '待買清單', '🌟未來副系種馬']);
+  const resolveParent = (h) => {
+    if (!h || !g) return { parentName: '不明', parentKey: '' };
+    const sys = g.getSysOfHorse(h);
+    if (!sys) return { parentName: '不明', parentKey: '' };
+    const pName = (typeof g.getParentSysName === 'function' ? g.getParentSysName(sys) : '') || sys.parentJp || sys.jp || '不明';
+    const clean = String(pName).replace(/系$/, '').trim() || '不明';
+    return { parentName: clean, parentKey: normKey(clean) };
+  };
+  (ctx.ranch || []).forEach((m) => {
+    if (!m || m.sex !== '牝' || !activeStatuses.has(m.ranchStatus)) return;
+    totalMares++;
+    const { parentName, parentKey } = resolveParent(m);
+    if (!parentKey) return;
+    let rec = counts.get(parentKey);
+    if (!rec) { rec = { name: parentName, key: parentKey, count: 0, ownedCount: 0, wishCount: 0 }; counts.set(parentKey, rec); }
+    rec.count++;
+    if (m.ranchStatus === '待買清單' || m.ranchStatus === '🌟未來副系種馬') rec.wishCount++;
+    else rec.ownedCount++;
+  });
+  const sorted = [...counts.values()].sort((a, b) => (b.count - a.count) || compareGojuon(a.name, b.name));
+  const crowded = sorted.filter((x) => x.count >= 4);
+  const scarce = sorted.filter((x) => x.count === 1);
+  const summaryText = sorted.length
+    ? sorted.slice(0, 10).map((x) => `${x.name.slice(0, 5)}${x.count}匹${x.count >= 4 ? '(多)' : (x.count === 1 ? '(稀)' : '')}`).join('｜')
+    : '尚無母馬血統資料';
+  return {
+    counts, totalMares, sorted, crowded, scarce, summaryText,
+    getForHorse(h) {
+      const { parentName, parentKey } = resolveParent(h);
+      const rec = parentKey ? counts.get(parentKey) : null;
+      const count = rec ? rec.count : 0;
+      const level = count === 0 ? 'EMPTY' : (count === 1 ? 'SCARCE' : (count <= 3 ? 'OK' : 'CROWDED'));
+      const badgeText = formatBloodStockText(count, 0);
+      return { parentName, parentKey, count, level, badgeText };
+    }
+  };
+}
+
+export function formatBloodStockText(baseCount, addedCount = 0) {
+  const b = Number(baseCount || 0), a = Number(addedCount || 0), tot = b + a;
+  const numStr = a > 0 ? `${b}+${a}匹` : `${b}匹`;
+  if (tot === 0) return `🟢空缺(${numStr})`;
+  if (tot === 1) return `🔵稀缺(${numStr})`;
+  if (tot <= 3) return `🟡適中(${numStr})`;
+  return `🔴偏多(${numStr})`;
+}
+
+export function renderBloodlineStripHtml(bloodInv) {
+  if (!bloodInv || !bloodInv.totalMares) return '';
+  const chips = bloodInv.sorted.slice(0, 9).map((x) => {
+    const cls = x.count >= 4 ? 'b-danger' : (x.count === 1 ? 'b-sp' : 'b-muted');
+    return `<span class="badge ${cls}" style="font-size:10px;padding:1px 5px" title="親系統 ${escHtml(x.name)}：在籍/現役/幼駒 ${x.ownedCount}匹 ＋ 待買 ${x.wishCount}匹">${escHtml(x.name.slice(0, 5))} ${x.count}匹${x.count >= 4 ? '多' : ''}</span>`;
+  }).join('');
+  return `<div class="prog-box" style="margin:5px 0 0;padding:5px 8px;font-size:11px;display:flex;align-items:center;gap:5px;flex-wrap:wrap"><strong>🧬 牧場親系統血統盤點(${bloodInv.totalMares}母)：</strong>${chips}<span class="muted" style="font-size:10px">｜🟢空缺0匹+4分・🔵稀缺1匹+2分・🔴偏多≥4匹扣分</span></div>`;
+}
 
 
 export function makeMatrixHorseKey(h) {
@@ -220,10 +288,13 @@ export function resolveMatrixMarePool(opts = {}, ctx = APP) {
       if (opts.regionFilter && opts.regionFilter !== 'ALL' && src.region !== opts.regionFilter) return false;
       if (pool === 'year_buy_both') {
         const pw = classifyPurchaseWindow(h, gy, ew);
+        const by = Number(h.birthYear || 0);
         const cd = src.isBroodmareOnly ? calcBroodmareRetireCountdown(h, gy, h) : null;
         const isBroodNew = src.isBroodmareOnly && (pw.buyNow || (pw.canEdit && pw.editDeadlineNow));
         const isBroodActive = src.isBroodmareOnly && pw.buyYear > 1800 && pw.buyYear <= gy && cd && cd.yearsLeft !== null && cd.yearsLeft >= 4;
         const isRaceNow = !src.isBroodmareOnly && (pw.buyNow || (pw.canEdit && pw.editDeadlineNow));
+        if (subMode === 'EDIT_ONLY') return pw.canEdit && pw.editDeadlineNow;
+        if (subMode === 'EDIT_FUTURE3') return pw.canEdit && by > 1800 && by <= gy + 3;
         if (subMode === 'BROOD_NEW') return isBroodNew;
         if (subMode === 'BROOD_ACTIVE') return isBroodNew || isBroodActive;
         if (subMode === 'RACE_EDIT') return isRaceNow;
@@ -246,6 +317,17 @@ export function resolveMatrixMarePool(opts = {}, ctx = APP) {
   } else if (opts.sysFilter === 'PURE_SP' && graph) {
     list = list.filter((h) => { const s = graph.getSysOfHorse(h); return Boolean(s && s.sysType === 'SP' && !s.blocked); });
   }
+  if (opts.onlyScarceBlood && graph) {
+    const inv = opts.bloodInv || buildRanchBloodlineInventory(graph, ctx);
+    list = list.filter((h) => {
+      const bi = inv.getForHorse(h);
+      if (bi.count <= 1) return true;
+      return calcHorseRareMetrics(h, graph, 'AUTO').isRare;
+    });
+  }
+  if (opts.onlyFutureFoal && opts.offspringIdx) {
+    list = list.filter((h) => findFutureHistoricalOffspring(h, opts.offspringIdx, gy).length > 0);
+  }
 
   const totalBeforeCap = list.length;
   const preCap = Number(opts.preCap) || (isMasterPool ? 240 : 999);
@@ -261,6 +343,7 @@ export function enrichMatrixStats(matrix, opts = {}, ctx = APP) {
   const ew = opts.editWindow || ctx.editWindow || 'BEFORE_APR';
   const g = opts.graph || null;
   const ranchLookup = opts.ranchLookup || buildRanchStatusMap(ctx);
+  const bloodInv = opts.bloodInv || buildRanchBloodlineInventory(g, ctx);
   const colAcc = Array.from({ length: (matrix.sireMeta || []).length }, () => ({ sum: 0, n: 0, max: -999, cnt26: 0, cnt28: 0, cnt29: 0, validCnt: 0 }));
 
   const rows = (matrix.rows || []).map((r) => {
@@ -287,12 +370,15 @@ export function enrichMatrixStats(matrix, opts = {}, ctx = APP) {
     const avgExp = validCnt > 0 ? Number((sumExp / validCnt).toFixed(1)) : 0;
     const effMax = validCnt > 0 ? maxExp : 0;
     const pw = classifyPurchaseWindow(r.effMare || r.mare, gy, ew);
-    const rare = g ? calcHorseRareMetrics(r.effMare || r.mare, g, 'AUTO') : { isRare: false };
+    const rare = g ? calcHorseRareMetrics(r.effMare || r.mare, g, 'AUTO') : { isRare: false, ped3RareCount: 0 };
+    const bInfo = bloodInv.getForHorse(r.effMare || r.mare);
+    const bloodBonus = bInfo.count === 0 ? 4.0 : (bInfo.count === 1 ? 2.0 : (bInfo.count >= 6 ? -4.0 : (bInfo.count >= 4 ? -2.0 : 0)));
+    const worldRareBonus = (rare.isRare ? 3.0 : 0) + Math.min(3, Number(rare.ped3RareCount || 0)) * 0.6;
     const buyScore = Number((
       effMax * 1.05 + avgExp * 0.85 + cnt26 * 1.1 + Number(r.kodashi || 0) * 1.5 + Number(r.fit3 || 0) * 0.35
       + (anySp2 ? 2.5 : 0) + (String(r.sysLabel || '').includes('SP') ? 1.5 : 0)
       + (cleanPlaceholder(r.effMare && r.effMare.femaleFamily) ? 1.2 : 0)
-      + (rare.isRare ? 1.5 : 0) + (r.futFoals && r.futFoals.length ? 1.0 : 0)
+      + bloodBonus + worldRareBonus + (r.futFoals && r.futFoals.length ? 1.2 : 0)
     ).toFixed(1));
 
     const src = pw.src || {};
@@ -316,6 +402,7 @@ export function enrichMatrixStats(matrix, opts = {}, ctx = APP) {
 
     return Object.assign({}, r, {
       maxExp: effMax, avgExp, validCnt, cnt26, cnt28, cnt29, bestSireIdx, buyScore,
+      bloodInfo: bInfo, bloodBonus, worldRare: Boolean(rare.isRare), ped3RareCount: Number(rare.ped3RareCount || 0),
       pw, sourceKind, sourceBadge, inRanchStatus: ranchLookup.getStatus(r.mare),
       region: r.mare.region || src.region || 'JP'
     });
@@ -328,7 +415,7 @@ export function enrichMatrixStats(matrix, opts = {}, ctx = APP) {
     orphanWarn: rows.length > 0 && a.cnt26 === 0
   }));
 
-  return Object.assign({}, matrix, { rows, sireStats });
+  return Object.assign({}, matrix, { rows, sireStats, bloodInv });
 }
 
 export function sortMatrixRows(rows = [], sortBy = 'max', sortDir = 'desc') {
@@ -346,6 +433,10 @@ export function sortMatrixRows(rows = [], sortBy = 'max', sortDir = 'desc') {
     if (sortBy === 'avg') return Number(r.avgExp || 0);
     if (sortBy === 'cnt26') return Number(r.cnt26 || 0) * 100 + Number(r.cnt29 || 0) * 10 + Number(r.avgExp || 0);
     if (sortBy === 'buy') return Number(r.buyScore || 0);
+    if (sortBy === 'blood_rare') {
+      const cnt = r.bloodInfo ? r.bloodInfo.count : 99;
+      return (20 - Math.min(20, cnt)) * 100 + (r.worldRare ? 50 : 0) + Number(r.avgExp || 0);
+    }
     if (sortBy === 'role_mark') return (ROLE_RANK[getRoleFromNote(r.mare && r.mare.note)] || 0) * 10 + (MARK_RANK[getHorseMark(r.mare)] || 0);
     if (sortBy === 'kodashi') return Number(r.kodashi || 0);
     if (sortBy === 'fit3') return Number(r.fit3 || 0);
@@ -382,17 +473,19 @@ export function buildProcurementReviewPacket(matrix, opts = {}, ctx = APP) {
     `--- # [${mt.prompt}]`,
     `saveYear: ${gy} | pool: ${opts.poolLabel || '當年可買(繁殖庫+競技庫)'} | sort: ${opts.sortLabel || 'MAX最優'} | scope: ${scope}(${targetRows.length}匹) | scoreRule: ${matrix.calcOpts.facilityMode}, stripMirage`,
     ...macro.lines.slice(0, 4),
-    `jsonFormatHint: {"year":${gy},"wishAdd":[{"horse":"馬名","birthYear":${gy},"mark":"★","note":"百搭/專武理由"}]}`,
+    `ranchParentBloodlines: ${matrix.bloodInv ? matrix.bloodInv.summaryText : '無'}`,
+    `jsonFormatHint: {"year":${gy},"wishAdd":[{"horse":"馬名","birthYear":${gy},"mark":"★","note":"百搭/稀缺血統理由"}]}`,
     '---'
   ];
 
-  const mdHdr = `|馬名|來源/時窗|區|仔|系|計|因子|${sireCols.join('|')}|MAX|AVG|≥26|標記/史實駒|`;
+  const mdHdr = `|馬名|來源/時窗|區|仔|系(牧場同親系)|計|因子|${sireCols.join('|')}|最高|平均|≥26|標記/史實駒|`;
   const mdSep = `|${Array(sireCols.length + 11).fill('---').join('|')}|`;
   const mdRows = targetRows.map((r) => {
     const cells = r.cells.map((c) => c.res.forbidden ? '-' : `${c.res.explosion}${c.isSp2 ? '★' : ''}${c.res.hasBlockedST || c.res.hasFutureSTShift ? '🔴' : ''}`);
     const extraTags = [...(r.tags || [])];
     if (r.inRanchStatus) extraTags.unshift(r.inRanchStatus === '待買清單' ? '已待買' : '已在籍');
-    return `|${r.mare.nameJp}|${r.sourceBadge || '-'}|${r.region || 'JP'}|${r.kodashi}|${r.sysLabel}|${r.fit3}|${r.facShort || '-'}|${cells.join('|')}|${r.maxExp}|${r.avgExp}|${r.cnt26}|${extraTags.join(',') || '-'}|`;
+    const bTxt = r.bloodInfo ? `${r.sysLabel}(${r.bloodInfo.count === 0 ? '空缺0' : `${r.bloodInfo.count}匹`})` : r.sysLabel;
+    return `|${r.mare.nameJp}|${r.sourceBadge || '-'}|${r.region || 'JP'}|${r.kodashi}|${bTxt}|${r.fit3}|${r.facShort || '-'}|${cells.join('|')}|${r.maxExp}|${r.avgExp}|${r.cnt26}|${extraTags.join(',') || '-'}|`;
   });
 
   const statLine = (matrix.sireStats || []).length
@@ -427,4 +520,74 @@ export function buildMasterWishPayload(horse, opts = {}, ctx = APP) {
     uniqueTrait: horse.uniqueTrait || '', coat: normalizeCoatName(horse.coat, horse),
     note: setMarkTagInNote(baseNote, mark)
   }, buildMasterHexPayload(horse, applyMax));
+}
+
+export function renderCellDetailBodyHtml(row, cell, opts = {}) {
+  const res = cell.res, simPack = opts.simPack || null;
+  const isMasterPool = Boolean(opts.isMasterPool), canLock = Boolean(opts.canLock), sameLock = Boolean(opts.sameLock);
+  const bInfo = row.bloodInfo;
+  return `<div class="card-hd"><div class="card-title">🔬 配種明細：${escHtml(cell.sire.nameJp)} × ${escHtml(row.mare.nameJp)}</div><button type="button" class="btn sm" id="mxDetClose">✕</button></div>
+<div class="prog-box" style="font-size:12px">
+<div class="ctl-row" style="justify-content:space-between;margin:0 0 5px">
+<div><strong>爆發力：<span style="font-size:18px;color:${res.forbidden ? 'var(--red)' : (res.explosion >= 29 ? 'var(--green)' : 'var(--accent)')}">${res.forbidden ? '⛔種付不可' : res.explosion}</span></strong>｜綜 ${res.compositeScore}｜近親 ${res.inbredPct}%/危${res.inbredDanger}</div>
+<div><span class="badge b-purple">${escHtml(row.sourceBadge)}</span> <span class="badge b-ok">仔:${row.kodashi}</span> <span class="badge b-sp">${escHtml(row.sysLabel)}</span>${bInfo ? ` <span class="badge ${bInfo.count === 0 ? 'b-ok' : (bInfo.count >= 4 ? 'b-danger' : 'b-muted')}">${escHtml(bInfo.parentName)}:${escHtml(bInfo.badgeText)}</span>` : ''}</div>
+</div>
+${simPack && simPack.deltaExplosion > 0 ? `<div class="sim-delta-line">🔮 模擬確立：現 <b>${simPack.baseExplosion}</b> ➜ 確立後 <b>${simPack.simExplosion}</b> (+${simPack.deltaExplosion}) ${escHtml(simPack.deltaItems.join(' '))}</div>` : ''}
+<div style="margin-top:5px"><strong>配合理論明細：</strong>${(res.breakdown || []).map((b) => `<span class="badge b-muted" style="margin:2px">${escHtml(b)}</span>`).join('') || '基礎配對'}</div>
+${res.strippedShippuHit ? `<div style="margin-top:4px;color:var(--gold)">⚡ 已自動扣除疾風/稲妻假水分：${escHtml(res.strippedShippuHit.label)}</div>` : ''}
+${(res.warnings || []).map((w) => `<div style="color:var(--red);margin-top:3px">⚠️ ${escHtml(w)}</div>`).join('')}
+${row.futFoals && row.futFoals.length ? `<div style="margin-top:4px;color:var(--gold)">🛡️ 未來史實駒：${row.futFoals.slice(0, 4).map((f) => `${f.birthYear} ${escHtml(f.nameJp)}`).join('、')}</div>` : ''}
+</div>
+<div class="ctl-row" style="margin-top:8px;justify-content:flex-end">
+${canLock ? `<button type="button" class="btn sm ${sameLock ? 'warn' : 'success'}" id="mxDetLock">${sameLock ? '↩️ 取消今年配對' : '✅ 鎖定今年配這對'}</button>` : ''}
+${isMasterPool ? '<button type="button" class="btn sm success" id="mxDetWish">＋待買</button><button type="button" class="btn sm gold" id="mxDetBuy">✅直買</button>' : ''}
+<button type="button" class="btn sm" id="mxDetDone">關閉</button>
+</div>`;
+}
+
+export function renderMatrixTableHtml(matrix, shownRows, opts = {}) {
+  const S_BDG = 'font-size:9.5px;padding:1px 4px', S_CTR = 'text-align:center';
+  const localMarks = opts.localMarks || null, sentMap = opts.sentMap || {};
+  const checkedRows = opts.checkedRows instanceof Set ? opts.checkedRows : new Set();
+  const isMasterPool = Boolean(opts.isMasterPool), sortBy = opts.sortBy || 'max', sortDir = opts.sortDir || 'desc';
+  const arr = (k) => sortBy === k ? (sortDir === 'desc' ? '▼' : '▲') : '';
+  const sireCnt = (matrix.sireMeta || []).length;
+  return `<div class="card" style="padding:6px"><div class="tbl-wrap"><table>
+<thead><tr>
+<th style="width:24px;${S_CTR}">☑</th>
+<th>母馬 (來源/血統庫存/齡/仔/系)</th>
+<th class="mx-th-sort" data-sk="max" style="cursor:pointer;${S_CTR}" title="依最高爆發排序">最高${arr('max')}</th>
+<th class="mx-th-sort" data-sk="avg" style="cursor:pointer;${S_CTR}" title="依平均爆發排序">平均${arr('avg')}</th>
+${(matrix.sireMeta || []).map((sm, si) => {
+  const bd = buildSireBadgeLabel(sm.sire, localMarks);
+  return `<th class="mx-th-sort" data-sk="sire:${si}" style="${S_CTR};cursor:pointer;white-space:nowrap" title="點擊依 ${escHtml(sm.sire.nameJp)} 排序｜${escHtml(bd.prefix)}${escHtml(bd.yrTag)}｜${escHtml(sm.sire.note || '')}"><div style="font-size:9.5px;opacity:.75">${escHtml(bd.prefix)}${escHtml(bd.yrTag)}</div>${escHtml(sm.shortName)}${arr(`sire:${si}`)}</th>`;
+}).join('')}
+<th>自/外 TOP</th><th>標記/動作</th>
+</tr></thead>
+<tbody>${shownRows.map((r, ri) => {
+  const srcCls = r.sourceKind === 'BROOD' ? 'b-warn' : (r.sourceKind === 'SH' ? 'b-ace' : (r.sourceKind.startsWith('RACE') ? 'b-purple' : 'b-muted'));
+  const bi = r.bloodInfo;
+  const bCls = !bi ? 'b-muted' : (bi.count === 0 ? 'b-ok' : (bi.count === 1 ? 'b-sp' : (bi.count >= 4 ? 'b-danger' : 'b-muted')));
+  const cdTxt = r.retCd && r.retCd.age !== null ? `${r.retCd.age}歲${r.retCd.isOwnRanch ? `・剩${r.retCd.seasonsLeft ?? '-'}季` : (r.retCd.yearsLeft !== null ? `・剩${r.retCd.yearsLeft}年` : '')}` : '-';
+  return `<tr>
+<td style="${S_CTR}"><input type="checkbox" class="mx-row-chk w-auto" data-rk="${escHtml(r.rowKey)}" ${checkedRows.has(r.rowKey) ? 'checked' : ''}></td>
+<td><strong>${escHtml(r.mare.nameJp)}</strong> <span class="badge ${srcCls}" style="${S_BDG}">${escHtml(r.sourceBadge)}</span>${bi ? ` <span class="badge ${bCls} mx-bld-bdg" data-psys="${escHtml(bi.parentKey)}" data-base="${bi.count}" style="${S_BDG}" title="牧場同親系統(${escHtml(bi.parentName)})現有母馬數；勾選列會即時+1">${escHtml(bi.badgeText)}</span>` : ''}${r.inRanchStatus && isMasterPool ? ` <span class="badge ${r.inRanchStatus === '待買清單' ? 'b-warn' : 'b-ok'}" style="${S_BDG}">${r.inRanchStatus === '待買清單' ? '已待買' : '已在籍'}</span>` : ''}${sentMap[r.rowKey] ? ` <span class="badge b-ok" style="${S_BDG}">✅AI</span>` : ''}<div class="muted" style="font-size:10px">${r.mare.birthYear || '?'}・${r.region}｜${cdTxt}｜仔${r.kodashi}｜${escHtml(r.sysLabel)}｜計${r.fit3}｜${escHtml(r.stateStr)}</div></td>
+<td style="${S_CTR};font-weight:800;color:${r.maxExp >= 29 ? 'var(--green)' : (r.maxExp >= 26 ? 'var(--accent)' : 'var(--text)')}">${r.maxExp || '-'}<div class="muted" style="font-size:9.5px">≥26:${r.cnt26}</div></td>
+<td style="${S_CTR};font-weight:700;color:${r.avgExp >= 27 ? 'var(--gold)' : 'var(--text)'}">${r.avgExp || '-'}</td>
+${r.cells.map((c, ci) => {
+  if (c.res.forbidden) return `<td class="mx-cell-det" data-ri="${ri}" data-ci="${ci}" style="${S_CTR};color:var(--muted);cursor:pointer">-</td>`;
+  const ex = c.res.explosion, bad = c.res.hasBlockedST || c.res.hasFutureSTShift;
+  const col = bad ? 'var(--red)' : (ex >= 29 ? 'var(--green)' : (ex >= 26 ? 'var(--accent)' : 'var(--text)'));
+  return `<td class="mx-cell-det" data-ri="${ri}" data-ci="${ci}" style="${S_CTR};cursor:pointer;font-weight:${ex >= 26 ? '800' : '500'};color:${col}" title="${escHtml(c.res.breakdown.join(' / '))}">${ex}${c.isSp2 ? '★' : ''}${c.res.isQualityTriple ? '🔥' : ''}${bad ? '🔴' : ''}</td>`;
+}).join('')}
+<td style="font-size:10.5px;white-space:nowrap;font-weight:700;color:${r.outcrossSurpass ? 'var(--gold)' : 'var(--text)'}">${escHtml(r.topCode)}</td>
+<td style="font-size:10.5px"><div>${escHtml(r.tags.join('、') || '-')}</div>${isMasterPool && !r.inRanchStatus ? `<button type="button" class="btn sm success mx-add-wish" data-ri="${ri}" style="margin-top:2px;padding:1px 5px;font-size:10px">＋待買</button>` : ''}</td>
+</tr>`;
+}).join('') || `<tr><td colspan="${sireCnt + 6}" class="muted">目前母馬池無符合條件對象。</td></tr>`}</tbody>
+${shownRows.length && matrix.sireStats && matrix.sireStats.length ? `<tfoot><tr style="background:rgba(56,189,248,0.08);font-size:10.5px;font-weight:700">
+<td colspan="2">📊 軍團體檢（最高/平均/≥28數）</td><td colspan="2" style="${S_CTR}" class="muted">${matrix.rows.length}母</td>
+${matrix.sireStats.map((st) => `<td style="${S_CTR};color:${st.orphanWarn ? 'var(--red)' : (st.cnt28 >= 3 ? 'var(--green)' : 'var(--text)')}" title="${st.orphanWarn ? '孤兒種馬：本池無≥26適配母馬' : `高${st.maxExp}/均${st.avgExp}/≥26:${st.cnt26}/≥28:${st.cnt28}`}"><div>${st.maxExp}/${st.avgExp}</div><div style="font-size:9.5px">${st.orphanWarn ? '⚠️缺母' : `≥28:${st.cnt28}`}</div></td>`).join('')}
+<td colspan="2" class="muted">⚠️紅字=缺適配母馬</td>
+</tr></tfoot>` : ''}
+</table></div></div>`;
 }

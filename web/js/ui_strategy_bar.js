@@ -61,7 +61,7 @@ export async function saveStrategyProfileUpdate(patch = {}, opts = {}) {
   if (patch.historicalEditPreset) next.historicalEditPreset = Object.assign({}, cur.historicalEditPreset, patch.historicalEditPreset);
   if (patch.sireLineGoal) next.sireLineGoal = Object.assign({}, cur.sireLineGoal, patch.sireLineGoal);
   if (!opts.immediate) {
-    const st = stageParamChange(STRATEGY_PARAM_KEY, next, '戰略憲法', 'PS5憲法(V5.6)', 'strategy', `⚖️ 憲法：口徑 ${next.facilityMode} / 架空牝 ${next.homebredFillyPolicy}`, {}, APP);
+    const st = stageParamChange(STRATEGY_PARAM_KEY, next, '戰略憲法', 'PS5憲法(V5.6)', 'strategy', `⚖️ 憲法：施設基準 ${next.facilityMode} / 自產母馬 ${next.homebredFillyPolicy}`, {}, APP);
     if (!st.ok) { toast('⚠️ 防誤洗：請先載入08表再改憲法'); return { ok: false, error: st.error }; }
     toast('⚖️ 已暫存憲法設定（點下方確認更新寫入）', 1800);
     return { ok: true, staged: true, profile: next };
@@ -137,8 +137,8 @@ export function renderFoldedFilliesHtml(folded, policy) {
 }
 export function renderStrategyBarHtml() {
   const p = loadStrategyProfile(APP), banCnt = getBannedRootList(APP).length, ok08 = Array.isArray(APP.scheduleParams) && APP.scheduleParams.length > 0;
-  const fL = { CURRENT: '現況(0/3/6)', NORM_3: '齊平+3', NORM_6: '齊平+6' }, pL = { ELITE_ONLY: 'ELITE_ONLY(菁英留用)', CULL_ALL: 'CULL_ALL(全數清倉)' };
-  return `<div class="card strategy-bar" style="padding:7px 10px;margin-bottom:7px;border-color:rgba(99,102,241,0.45)"><div class="ctl-row" style="margin:0;gap:6px"><span class="badge b-purple">⚖️ ${escHtml(p.platform)}憲法</span><label class="chk-lbl">口徑:<select class="w-auto sb-fac-sel" style="padding:2px 5px;font-size:11.5px">${FACILITY_MODES.map((m) => `<option value="${m}" ${p.facilityMode === m ? 'selected' : ''}>${fL[m]}</option>`).join('')}</select></label><label class="chk-lbl">架空牝:<select class="w-auto sb-filly-sel" style="padding:2px 5px;font-size:11.5px">${FILLY_POLICIES.map((m) => `<option value="${m}" ${p.homebredFillyPolicy === m ? 'selected' : ''}>${pL[m]}</option>`).join('')}</select></label><span class="badge b-muted">⛔封殺:${banCnt}</span><span class="badge b-sp">建系:${escHtml(p.sireLineGoal.founder)}(${p.sireLineGoal.targetYear})</span>${!ok08 ? '<span class="badge b-warn">⚠️08未載</span>' : ''}<span class="muted" style="font-size:10.5px;margin-left:auto">${SYNC_HINT}</span></div></div>`;
+  const fL = { CURRENT: '現況實際(0/3/6)', NORM_3: '普通滿級(齊平+3)', NORM_6: '10傑滿配(全滿+6)' }, pL = { ELITE_ONLY: '只留菁英(摺疊淘汰)', CULL_ALL: '全數清倉(洗血用)' };
+  return `<div class="card strategy-bar" style="padding:7px 10px;margin-bottom:7px;border-color:rgba(99,102,241,0.45)"><div class="ctl-row" style="margin:0;gap:6px"><span class="badge b-purple">⚖️ ${escHtml(p.platform)}憲法</span><label class="chk-lbl">施設基準:<select class="w-auto sb-fac-sel" style="padding:2px 5px;font-size:11.5px">${FACILITY_MODES.map((m) => `<option value="${m}" ${p.facilityMode === m ? 'selected' : ''}>${fL[m]}</option>`).join('')}</select></label><label class="chk-lbl">自產母馬:<select class="w-auto sb-filly-sel" style="padding:2px 5px;font-size:11.5px">${FILLY_POLICIES.map((m) => `<option value="${m}" ${p.homebredFillyPolicy === m ? 'selected' : ''}>${pL[m]}</option>`).join('')}</select></label><span class="badge b-muted">⛔封殺:${banCnt}</span><span class="badge b-sp">建系:${escHtml(p.sireLineGoal.founder)}(${p.sireLineGoal.targetYear})</span>${!ok08 ? '<span class="badge b-warn">⚠️08未載</span>' : ''}<span class="muted" style="font-size:10.5px;margin-left:auto">${SYNC_HINT}</span></div></div>`;
 }
 export function bindStrategyBar(c, onLocal) {
   if (!c) return;
