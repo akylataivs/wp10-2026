@@ -1,4 +1,4 @@
-// WP10 2026 V6.0 — Zero-DOM Strategy Profile, 2-Dim Tags (4-Tier Mark ★◎◯△ + 3 Multi-Select Tasks 建系/洗血/珍藏) & PS5 Evaluator
+// WP10 2026 V6.0.1 — Zero-DOM Strategy Profile, 8 Strategic Roles (incl. 建系 protected), 5-Tier Fine Marks & Configurable Mare Retire Age (default 14/17)
 // DAG: api.js, engine_params.js, engine_dict.js, engine_pedigree.js ONLY
 import { APP } from './api.js';
 import { cleanPlaceholder, cleanHexGrade, parseMasterS7, countAbilityFactors, mergeHorseWithMaster } from './engine_params.js';
@@ -9,32 +9,22 @@ export const STRATEGY_PARAM_KEY = 'STRATEGY_PROFILE_V1';
 export const BREED_ASSIGN_PARAM_KEY = 'BREED_ASSIGN_V1';
 export const BRANCH_GOALS_PARAM_KEY = 'BRANCH_GOALS_V1';
 export const CHRONICLE_PARAM_KEY = 'SAVE_CHRONICLE_V1';
+export const MARE_WARN_AGE_PARAM_KEY = 'MARE_RETIRE_WARN_AGE';
+export const MARE_ALERT_AGE_PARAM_KEY = 'MARE_RETIRE_ALERT_AGE';
+export const DEFAULT_MARE_WARN_AGE = 14;
+export const DEFAULT_MARE_ALERT_AGE = 17;
+
 export const FACILITY_MODES = ['CURRENT', 'NORM_3', 'NORM_6'];
 export const FILLY_POLICIES = ['ELITE_ONLY', 'CULL_ALL'];
-
-// V6.0 兩維度標籤常數
-export const MARK_LIST_V6 = ['', '★', '◎', '◯', '△'];
-export const MARK_RANK_V6 = { '★': 4, '◎': 3, '◯': 2, '△': 1, '': 0 };
-export const MARK_LABELS_V6 = { '★': '★核心主力', '◎': '◎重要戰力', '◯': '◯觀察一般', '△': '△待清倉' };
-export const TASK_LIST = ['建系', '洗血', '珍藏'];
-export const TASK_LABELS = { '建系': '⚙️建系', '洗血': '🧪洗血', '珍藏': '🎀珍藏' };
-export const TASK_SHORT = { '建系': '建', '洗血': '洗', '珍藏': '珍' };
-export const PROTECTED_TASKS = Object.freeze(['建系', '洗血', '珍藏']);
-
-// 向下相容常數（舊模組/舊測試零斷裂，建系納入保護）
 export const ROLE_LIST = ['', '王牌', '備援', '副系', '獨苗', '建系', '洗血', '珍藏', '清倉'];
 export const ROLE_LABELS = {
   '王牌': '👑王牌', '備援': '🛡️備援', '副系': '🌟副系', '獨苗': '🧬獨苗',
-  '建系': '⚙️建系', '洗血': '🧪洗血', '珍藏': '🎀珍藏', '清倉': '❌清倉'
+  '建系': '⚙️建系工具', '洗血': '🧪洗血', '珍藏': '🎀珍藏', '清倉': '❌清倉'
 };
 export const ROLE_RANK = { '王牌': 8, '備援': 7, '副系': 6, '獨苗': 5, '建系': 4, '洗血': 3, '珍藏': 2, '清倉': 1, '': 0 };
 export const PROTECTED_ROLES = Object.freeze(['王牌', '備援', '副系', '獨苗', '建系', '洗血', '珍藏']);
 
 const ROLE_RE = /\[角:(王牌|備援|副系|獨苗|建系|洗血|珍藏|清倉)\]/;
-const TASK_RE = /\[任:([^\]]+)\]/;
-const MARK_RE = /\[印:([★◎◯▲△])\]/;
-const LEGACY_ROLE_TO_MARK = { '王牌': '★', '備援': '◎', '清倉': '△' };
-const LEGACY_ROLE_TO_TASK = { '建系': '建系', '副系': '建系', '獨苗': '建系', '洗血': '洗血', '珍藏': '珍藏' };
 const MARK_SET = new Set(['★', '◎', '◯', '▲', '△']);
 const GR = Object.fromEntries(['G','G+','F','F+','E','E+','D','D+','C','C+','B','B+','A','A+','S','S+'].map((g, i) => [g, i]));
 const H7 = [['shunpatsu','瞬'],['konjo','根'],['power','パ'],['junan','柔'],['seishin','精'],['kashikosa','賢'],['kenko','健']];
@@ -54,6 +44,27 @@ const defProfile = () => ({
 export const DEFAULT_STRATEGY_PROFILE = Object.freeze(defProfile());
 export const hasExplicitStrategyProfile = (ctx = APP) =>
   (ctx && Array.isArray(ctx.scheduleParams) ? ctx.scheduleParams : []).some((p) => p && p.key === STRATEGY_PARAM_KEY && String(p.value || '').trim() !== '');
+
+export function getMareRetireAgeThresholds(ctx = APP) {
+  const clamp = (v, lo, hi, defV) => {
+    const n = parseInt(v, 10);
+    return isNaN(n) ? defV : Math.max(lo, Math.min(hi, n));
+  };
+  const alertAge = clamp(getSchedParam(MARE_ALERT_AGE_PARAM_KEY, DEFAULT_MARE_ALERT_AGE, ctx), 12, 22, DEFAULT_MARE_ALERT_AGE);
+  const rawWarn = clamp(getSchedParam(MARE_WARN_AGE_PARAM_KEY, DEFAULT_MARE_WARN_AGE, ctx), 10, 21, DEFAULT_MARE_WARN_AGE);
+  const warnAge = Math.min(rawWarn, alertAge);
+  return { warnAge, alertAge };
+}
+
+export function evalMareAgeLevel(retCd, ctx = APP) {
+  if (!retCd || retCd.age === null || retCd.age === undefined) return 'normal';
+  const { warnAge, alertAge } = getMareRetireAgeThresholds(ctx);
+  const age = Number(retCd.age);
+  const left = retCd.seasonsLeft !== null && retCd.seasonsLeft !== undefined ? Number(retCd.seasonsLeft) : null;
+  if (age >= alertAge || (left !== null && left <= 1)) return 'danger';
+  if (age >= warnAge || (left !== null && left <= 3)) return 'warn';
+  return 'ok';
+}
 
 export function normalizeStrategyProfile(raw) {
   const o = defProfile();
@@ -111,120 +122,7 @@ export function pruneAssignYears(map, gameYear = APP.gameYear) {
   return out;
 }
 
-// ==================== V6.0 兩維度讀寫與舊碼自動清洗 ====================
-export function normalizeMarkV6(raw) {
-  const s = String(raw || '').trim();
-  if (s === '▲') return '◯';
-  return MARK_LIST_V6.includes(s) ? s : '';
-}
-
-export function normalizeTasksV6(raw) {
-  const arr = Array.isArray(raw) ? raw : String(raw || '').split(/[,，、\s]+/);
-  const out = [];
-  arr.forEach((x) => {
-    const t = String(x || '').trim();
-    const mapped = TASK_LIST.includes(t) ? t : (LEGACY_ROLE_TO_TASK[t] || '');
-    if (mapped && !out.includes(mapped)) out.push(mapped);
-  });
-  return out.sort((a, b) => TASK_LIST.indexOf(a) - TASK_LIST.indexOf(b));
-}
-
-export function parseNoteV6(noteStr) {
-  const raw = String(noteStr || '');
-  const mHit = raw.match(MARK_RE);
-  const rHit = raw.match(ROLE_RE);
-  const tHit = raw.match(TASK_RE);
-  const hasAce = raw.includes('[👑主力]');
-  const legacyRole = rHit ? rHit[1] : '';
-  let mark = mHit ? normalizeMarkV6(mHit[1]) : '';
-  if (!mark) {
-    if (hasAce || legacyRole === '王牌') mark = '★';
-    else if (LEGACY_ROLE_TO_MARK[legacyRole]) mark = LEGACY_ROLE_TO_MARK[legacyRole];
-  }
-  const tasks = normalizeTasksV6(tHit ? tHit[1] : '');
-  if (legacyRole && LEGACY_ROLE_TO_TASK[legacyRole] && !tasks.includes(LEGACY_ROLE_TO_TASK[legacyRole])) {
-    tasks.push(LEGACY_ROLE_TO_TASK[legacyRole]);
-  }
-  tasks.sort((a, b) => TASK_LIST.indexOf(a) - TASK_LIST.indexOf(b));
-  const rest = raw
-    .replace(/\[👑主力\]\s*/g, '')
-    .replace(/\[印:[★◎◯▲△]\]\s*/g, '')
-    .replace(/\[角:[^\]]*\]\s*/g, '')
-    .replace(/\[任:[^\]]*\]\s*/g, '')
-    .replace(/｜\s*｜+/g, '｜')
-    .replace(/^｜+|｜+$/g, '')
-    .trim();
-  return { mark, tasks, rest };
-}
-
-export function buildCleanNoteV6(mark, tasks, rest = '') {
-  const parts = [];
-  const vm = normalizeMarkV6(mark);
-  const vt = normalizeTasksV6(tasks);
-  if (vm) parts.push(`[印:${vm}]`);
-  if (vt.length) parts.push(`[任:${vt.join(',')}]`);
-  if (rest) parts.push(String(rest).trim());
-  return parts.join(' ').trim();
-}
-
-export function getMarkV6(horseOrNote, localMarks = null) {
-  if (!horseOrNote) return '';
-  if (typeof horseOrNote === 'string') return parseNoteV6(horseOrNote).mark;
-  const parsed = parseNoteV6(horseOrNote.note);
-  if (parsed.mark) return parsed.mark;
-  if (localMarks) {
-    const k = `${normKey(horseOrNote.nameJp || horseOrNote.nameEn || horseOrNote.foalName)}_${Number(horseOrNote.birthYear) || 0}`;
-    if (localMarks[k]) return normalizeMarkV6(localMarks[k]);
-  }
-  return '';
-}
-
-export function getTasksFromNote(noteStr) {
-  return parseNoteV6(noteStr).tasks;
-}
-
-export function hasTaskInNote(noteStr, task) {
-  return getTasksFromNote(noteStr).includes(task);
-}
-
-export function setMarkV6InNote(noteStr, mark) {
-  const st = parseNoteV6(noteStr);
-  return buildCleanNoteV6(normalizeMarkV6(mark), st.tasks, st.rest);
-}
-
-export function setTasksInNote(noteStr, tasks) {
-  const st = parseNoteV6(noteStr);
-  return buildCleanNoteV6(st.mark, normalizeTasksV6(tasks), st.rest);
-}
-
-export function toggleTaskInNote(noteStr, task) {
-  const t = TASK_LIST.includes(task) ? task : (LEGACY_ROLE_TO_TASK[task] || '');
-  if (!t) return String(noteStr || '');
-  const st = parseNoteV6(noteStr);
-  const next = st.tasks.includes(t) ? st.tasks.filter((x) => x !== t) : [...st.tasks, t];
-  return buildCleanNoteV6(st.mark, next, st.rest);
-}
-
-export function isProtectedHorseV6(horse, localMarks = null) {
-  if (!horse) return false;
-  const mk = getMarkV6(horse, localMarks);
-  if (mk === '★' || mk === '◎') return true;
-  return getTasksFromNote(horse.note).length > 0;
-}
-
-export function isCullHorseV6(horse, localMarks = null) {
-  if (!horse) return false;
-  return getMarkV6(horse, localMarks) === '△';
-}
-
-// 向下相容舊角色 API（既有元件與測試不中斷）
-export const getRoleFromNote = (note) => {
-  const m = String(note || '').match(ROLE_RE);
-  if (m) return m[1];
-  const tasks = getTasksFromNote(note);
-  if (tasks.length) return tasks[0];
-  return '';
-};
+export const getRoleFromNote = (note) => ((String(note || '').match(ROLE_RE) || [])[1] || '');
 
 export function setRoleTagInNote(note, role) {
   const valid = ROLE_LIST.includes(String(role || '')) ? String(role || '') : '';
@@ -238,18 +136,12 @@ export function setRoleTagInNote(note, role) {
 export function normalizeMarkAndRoleArg(arg) {
   if (arg && typeof arg === 'object' && !Array.isArray(arg)) {
     const hm = Object.prototype.hasOwnProperty.call(arg, 'mark'), hr = Object.prototype.hasOwnProperty.call(arg, 'role');
-    const ht = Object.prototype.hasOwnProperty.call(arg, 'tasks');
     const ms = hm ? String(arg.mark || '') : '', rs = hr ? String(arg.role || '') : '';
-    return {
-      hasMark: hm, mark: MARK_SET.has(ms) ? normalizeMarkV6(ms) : '',
-      hasRole: hr, role: ROLE_LIST.includes(rs) ? rs : '',
-      hasTasks: ht, tasks: ht ? normalizeTasksV6(arg.tasks) : []
-    };
+    return { hasMark: hm, mark: MARK_SET.has(ms) ? ms : '', hasRole: hr, role: ROLE_LIST.includes(rs) ? rs : '' };
   }
   const raw = String(arg || '');
-  if (raw.startsWith('TASKS:')) return { hasMark: false, mark: '', hasRole: false, role: '', hasTasks: true, tasks: normalizeTasksV6(raw.slice(6)) };
-  if (raw.startsWith('ROLE:')) { const rs = raw.slice(5).trim(); return { hasMark: false, mark: '', hasRole: true, role: ROLE_LIST.includes(rs) ? rs : '', hasTasks: false, tasks: [] }; }
-  return { hasMark: true, mark: MARK_SET.has(raw) ? normalizeMarkV6(raw) : '', hasRole: false, role: '', hasTasks: false, tasks: [] };
+  if (raw.startsWith('ROLE:')) { const rs = raw.slice(5).trim(); return { hasMark: false, mark: '', hasRole: true, role: ROLE_LIST.includes(rs) ? rs : '' }; }
+  return { hasMark: true, mark: MARK_SET.has(raw) ? raw : '', hasRole: false, role: '' };
 }
 
 export function isOwnHomebredHorse(h, m01 = null, ctx = APP, mHit = null) {
@@ -336,7 +228,7 @@ export function evaluateFictionalHorse(horse, opts = {}, ctx = APP) {
   const fit3 = (Number(h.shun) || 0) + (Number(h.ji) || 0) + (Number(h.sho) || 0);
   const abilFactorCnt = countAbilityFactors(h), roleTag = getRoleFromNote(h.note), prof = opts.strategyProfile || loadStrategyProfile(ctx);
   const isMale = h.sex === '牡', isMare = h.sex === '牝';
-  const uniqueBms = Boolean(opts.isUniqueBms || h.isUniqueBms || roleTag === '獨苗' || hasTaskInNote(h.note, '建系'));
+  const uniqueBms = Boolean(opts.isUniqueBms || h.isUniqueBms || roleTag === '獨苗');
   const extSpec = Boolean(opts.isExtSpecialist || h.isExtSpecialist);
   const hasRareTrait = opts.hasRareTrait !== undefined ? Boolean(opts.hasRareTrait) : Boolean(cleanPlaceholder(h.uniqueTrait));
   const maxExp = Number(opts.maxExplosion !== undefined ? opts.maxExplosion : (h.maxExplosion || 0));
@@ -360,27 +252,11 @@ export function evaluateFictionalHorse(horse, opts = {}, ctx = APP) {
   if (maxExp >= 30) hold.push(`爆${maxExp}>=30`);
   if (hasRareTrait) hold.push('稀有固有');
   if (abilFactorCnt >= 2) hold.push(`雙能力因子(${abilFactorCnt})`);
-  if (uniqueBms) hold.push('空缺母父/建系');
+  if (uniqueBms) hold.push('空缺母父獨苗');
   if (extSpec) hold.push('外父專武');
   if (isMale && fit3 >= 20) hold.push(`公馬計${fit3}>=20`);
   if (hold.length) return mk('HOLD', 'SAFETY_NET', '🟡', '🟡保底', hold);
   return mk('REJECT', 'FALLBACK_REJECT', '🔴', '🔴淘汰', ['未達必留且無保底項']);
-}
-
-export function suggestV6TagsFromFictionalEval(horse, ev = null, opts = {}, ctx = APP) {
-  if (!horse) return { mark: '', tasks: [], reason: '無馬匹資料' };
-  const r = ev || evaluateFictionalHorse(horse, opts, ctx);
-  const coat = String(horse.coat || '');
-  if (/白毛|尾花/.test(coat)) return { mark: '◎', tasks: ['珍藏'], reason: `稀有毛色(${coat})→◎＋🎀珍藏` };
-  if (r.tier === 'KEEP') return { mark: '◎', tasks: [], reason: `🟢必留(${r.compactSummary})→◎重要戰力` };
-  if (r.tier === 'HOLD') {
-    const isSpec = r.abilFactorCnt >= 2 || Boolean(cleanPlaceholder(horse.uniqueTrait));
-    return isSpec
-      ? { mark: '◯', tasks: ['珍藏'], reason: `🟡保底(${r.reasons.join('/')})→◯＋🎀珍藏` }
-      : { mark: '◎', tasks: [], reason: `🟡保底(${r.reasons.join('/')})→◎戰力留用` };
-  }
-  if (r.tier === 'REJECT') return { mark: '△', tasks: [], reason: `🔴${r.reasons.join('/')}→△待清倉` };
-  return { mark: '', tasks: [], reason: '⚪待填面板・略過' };
 }
 
 export function suggestRoleFromFictionalEval(horse, ev = null, opts = {}, ctx = APP) {
@@ -402,13 +278,10 @@ export const formatCompactHoleSummary = (h, ev = null) => (ev || evaluateFiction
 export function shouldShowByFillyPolicy(h, ev = null, prof = null, ctx = APP) {
   if (!h || h.sex !== '牝') return { visible: true, reason: 'NOT_FILLY' };
   if (isHorseHistorical(h, null)) return { visible: true, reason: 'HISTORICAL' };
-  const mk = getMarkV6(h), tasks = getTasksFromNote(h.note), role = getRoleFromNote(h.note);
-  if (mk === '★' || mk === '◎' || tasks.length > 0 || PROTECTED_ROLES.includes(role)) {
-    return { visible: true, reason: 'MANUAL_KEEP' };
-  }
+  const note = String(h.note || ''), role = getRoleFromNote(note);
+  if (/\[印:[★◎]\]/.test(note) || PROTECTED_ROLES.includes(role)) return { visible: true, reason: 'MANUAL_KEEP' };
   const p = prof || loadStrategyProfile(ctx);
   if (p.homebredFillyPolicy === 'CULL_ALL') return { visible: false, reason: 'POLICY_CULL_ALL' };
-  const r = ev || evaluateFictionalHorse(h, { strategyProfile: p }, ctx);
-  const keep = r.tier === 'KEEP' || r.tier === 'HOLD' || r.tier === 'UNKNOWN';
+  const r = ev || evaluateFictionalHorse(h, { strategyProfile: p }, ctx), keep = r.tier === 'KEEP' || r.tier === 'HOLD' || r.tier === 'UNKNOWN';
   return { visible: keep, reason: keep ? `FICT_${r.tier}` : 'FICT_REJECT' };
 }

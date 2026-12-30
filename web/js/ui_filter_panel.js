@@ -1,6 +1,6 @@
 /**
  * WP10 2026 V6.0 — 共用 3 層多重排序列、PS5 風格絞り込み面板（含仔出上下限區間 0~10）、
- * 三合一祖先系統目標選擇器、入種馬庫雙軌快篩、🔮模擬未來確立、4階印記(★◎◯△)與 2–3 匹 PK 比較
+ * 三合一祖先系統目標選擇器、入種馬庫雙軌快篩、🔮模擬未來確立、5階印記(★◎◯▲△)與 2–3 匹 PK 比較
  */
 
 import { APP, gasCall, toast, openModalWithHistory, closeTopModal } from './api.js';
@@ -12,12 +12,11 @@ import {
 import { countAbilityFactors, mergeHorseWithMaster } from './engine_params.js';
 import {
   TRACK_COMBOS, DIST_CATEGORIES, SORT_FIELD_DEFS, SORT_PRESETS,
-  saveLocalMark, calcFit3Total,
+  getHorseMark, saveLocalMark, setMarkTagInNote, calcFit3Total,
   classifyTrackCombo, classifyDistCategory, calcHorseRareMetrics,
   calcRigidGeneScore, calcRelativeAge, classifyPurchaseWindow,
   matchAncestorOrSystem, isFutureStallionCandidate, saveSortSpec
 } from './engine_filter_sort.js';
-import { getMarkV6, setMarkV6InNote } from './engine_strategy.js';
 import { renderHorseCapabilityBlockHtml } from './ui_specs.js';
 import { stageMarkChange } from './engine_stage.js';
 
@@ -119,7 +118,7 @@ export function matchHorsePs5Filter(h, f, ctxObj = {}) {
     if (!hitAge) return false;
   }
 
-  if (f.marks.size > 0 && !f.marks.has(getMarkV6(h, localMarks))) return false;
+  if (f.marks.size > 0 && !f.marks.has(getHorseMark(h, localMarks))) return false;
   const kdVal = Number(h.subOutput || 0);
   if (f.minKodashi > 0 && kdVal < f.minKodashi) return false;
   if (f.maxKodashi !== null && f.maxKodashi !== undefined && kdVal > Number(f.maxKodashi)) return false;
@@ -315,7 +314,7 @@ export function renderPs5PanelHtml(f, opts = {}) {
         ${[['ALL', '因子不限', ''], ['2+', '💎雙因子(≥2)', '能力因子數 > 1'], ['1+', '有因子(≥1)', '能力因子數 ≥ 1']].map(([k, l, t]) => pill('active-blue', 'data-pfmin', k, l, f.factorMin === k, t)).join('')}
         ${CORE_ABILITY_FACTORS.map((fk) => pill('active', 'data-pfkey', fk, fk, f.factorKeys.has(fk))).join('')}
         <span class="muted" style="font-size:11px;margin-left:3px">印:</span>
-        ${['★', '◎', '◯', '△'].map((m) => pill('active', 'data-pmark', m, m, f.marks.has(m))).join('')}
+        ${['★', '◎', '◯', '▲', '△'].map((m) => pill('active', 'data-pmark', m, m, f.marks.has(m))).join('')}
       </div>
     </div>
 
@@ -446,13 +445,12 @@ export function bindPs5Panel(container, f, onChanged) {
 }
 
 export function renderMarkBarHtml(horse, localMarks = null, dataIdx = '') {
-  const cur = getMarkV6(horse, localMarks);
-  const tips = { '★': '★核心主力(W1)', '◎': '◎重要戰力(W2)', '◯': '◯觀察一般(W3)', '△': '△待清倉(W4)' };
-  return `<span class="mark-bar" title="V6.0 四階印記（★主力 ◎戰力 ◯觀察 △清倉・同步決定排程波次）">${['★', '◎', '◯', '△'].map((m) => `<button type="button" class="mark-btn ${cur === m ? 'on' : ''}" data-mk="${m}" data-mki="${escHtml(String(dataIdx))}" title="${tips[m]}">${m}</button>`).join('')}</span>`;
+  const cur = getHorseMark(horse, localMarks);
+  return `<span class="mark-bar" title="遊戲同款 5 級印記（★◎◯▲△・同角色內細部排序）">${['★', '◎', '◯', '▲', '△'].map((m) => `<button type="button" class="mark-btn ${cur === m ? 'on' : ''}" data-mk="${m}" data-mki="${escHtml(String(dataIdx))}">${m}</button>`).join('')}</span>`;
 }
 
 export async function applyHorseMarkChange(horse, clickedMark, isRanchOwned = false, opts = {}) {
-  const cur = getMarkV6(horse), next = cur === clickedMark ? '' : clickedMark;
+  const cur = getHorseMark(horse), next = cur === clickedMark ? '' : clickedMark;
   if (isRanchOwned && !opts.immediate) {
     stageMarkChange([{ nameJp: horse.nameJp, birthYear: horse.birthYear, note: horse.note }], next, { syncToActive: true }, APP);
     toast(next ? `★ 已暫存印記 ${next}：${horse.nameJp}（點下方確認更新寫入）` : `已暫存清除印記：${horse.nameJp}`, 1800);
@@ -469,14 +467,14 @@ export async function applyHorseMarkChange(horse, clickedMark, isRanchOwned = fa
         const hk = normKey(horse.nameJp), hy = Number(horse.birthYear) || 0;
         APP.activeHorses.forEach((a) => {
           if (normKey(a.nameJp) === hk && (!hy || Number(a.birthYear) === hy)) {
-            a.note = setMarkV6InNote(a.note, next);
+            a.note = setMarkTagInNote(a.note, next);
           }
         });
       }
       invalidateGraph(); APP.emit('all');
       toast(next ? `★ 已同步印記 ${next}：${horse.nameJp}` : `已清除印記：${horse.nameJp}`);
     } catch (err) {
-      horse.note = setMarkV6InNote(horse.note, next);
+      horse.note = setMarkTagInNote(horse.note, next);
       toast(`⚠️ 離線暫存印記 ${next || '無'}（${err.message}）`);
     }
   } else {

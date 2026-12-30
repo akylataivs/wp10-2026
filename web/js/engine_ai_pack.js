@@ -1,4 +1,4 @@
-// WP10 2026 V6.0 — Zero-DOM Founder 3+1 Macro Snapshot, M×N Matrix, AI War Room Packet, Safe JSON Validator (incl. tasks & wishAdd) & PS5 Cards
+// WP10 2026 V6.0.1 — Zero-DOM Founder 3+1 Macro Snapshot, M×N Matrix, AI War Room Packet, Safe JSON Validator & PS5 Cards
 import { APP } from './api.js';
 import { cleanPlaceholder, mergeHorseWithMaster } from './engine_params.js';
 import { normKey, compareGojuon, getHistoricalAlertsForYear, isAceHorse, classifyMasterSource } from './engine_dict.js';
@@ -6,12 +6,11 @@ import { buildGraphIndex, getSchedParam, getBannedRootList, getOutcrossSiresList
 import { calcBreedingV51 } from './engine_breeding.js';
 import {
   classifyPurchaseWindow, calcBroodmareRetireCountdown, buildMasterOffspringIndex,
-  findFutureHistoricalOffspring, calcFit3Total, calcRelativeAge
+  findFutureHistoricalOffspring, calcFit3Total, getHorseMark, calcRelativeAge
 } from './engine_filter_sort.js';
 import {
-  BRANCH_GOALS_PARAM_KEY, CHRONICLE_PARAM_KEY, ROLE_LIST, PROTECTED_ROLES, TASK_LIST,
-  loadStrategyProfile, upsertScheduleParam, getRoleFromNote,
-  getMarkV6, getTasksFromNote, hasTaskInNote, normalizeMarkV6, normalizeTasksV6, isProtectedHorseV6,
+  BRANCH_GOALS_PARAM_KEY, CHRONICLE_PARAM_KEY, ROLE_LIST, PROTECTED_ROLES,
+  loadStrategyProfile, upsertScheduleParam, getRoleFromNote, getMareRetireAgeThresholds,
   isHorseHistorical, isHistoricalMaxCapsule, evaluateFictionalHorse, formatCompactHoleSummary
 } from './engine_strategy.js';
 
@@ -113,11 +112,10 @@ export function buildMareMeritMap(ctx = APP) {
     if (!dk) return;
     let list = byDam.get(dk);
     if (!list) { list = []; byDam.set(dk, list); }
-    const mk = getMarkV6(c);
     list.push({
       nameJp: nm, birthYear: by, sex: c.sex === '牡' ? '牡' : '牝',
-      note: c.note || '', mark: mk, role: getRoleFromNote(c.note),
-      isElite: isAceHorse(c) || mk === '★' || getRoleFromNote(c.note) === '王牌'
+      note: c.note || '', role: getRoleFromNote(c.note),
+      isElite: isAceHorse(c) || getRoleFromNote(c.note) === '王牌'
     });
   };
   (ctx.ranch || []).forEach((h) => { if (h && ['在籍中', '現役中', '幼駒'].includes(h.ranchStatus)) addChild(h); });
@@ -144,7 +142,7 @@ export function buildMareMeritMap(ctx = APP) {
       const eliteKids = kids.filter((c) => c.isElite);
       const colts = eliteKids.filter((c) => c.sex === '牡').length;
       const fillies = eliteKids.filter((c) => c.sex === '牝').length;
-      const keptDaughterCount = kids.filter((c) => c.sex === '牝' && c.mark !== '△' && c.role !== '清倉').length;
+      const keptDaughterCount = kids.filter((c) => c.sex === '牝' && c.role !== '清倉').length;
       const total = eliteKids.length;
       const needsDaughter = total >= 2 && keptDaughterCount === 0;
       const names = eliteKids.map((c) => c.nameJp);
@@ -275,8 +273,8 @@ export function buildMxNMatrix(sires = [], mares = [], opts = {}, ctx = APP) {
     const futFoals = findFutureHistoricalOffspring(mHit || m, offIdx, gy);
     const sys = g.getSysOfHorse(m);
     const fit3 = calcFit3Total(effM);
-    const mark = getMarkV6(m);
-    const tasks = getTasksFromNote(m.note);
+    const mark = getHorseMark(m);
+    const role = getRoleFromNote(m.note);
 
     let bestOwn = null, bestExt = null, anyTriple = false, anyStripped = false;
     const cells = sireMeta.map((sm) => {
@@ -302,7 +300,7 @@ export function buildMxNMatrix(sires = [], mares = [], opts = {}, ctx = APP) {
     const facShort = cleanPlaceholder(effM.factorsRaw || (Array.isArray(effM.factors) ? effM.factors.join(' ') : '')).slice(0, 8);
     const tags = [];
     if (mark) tags.push(`印:${mark}`);
-    if (tasks.length) tags.push(`任:${tasks.join(',')}`);
+    if (role) tags.push(`角:${role}`);
     if (fictEv && fictEv.tier !== 'UNKNOWN') tags.push(fictEv.label);
     if (anyTriple) tags.push('三件套');
     if (outcrossSurpass) tags.push('外反超');
@@ -349,6 +347,7 @@ export function recordAIExport(entry, rowHashes = {}) {
 export function buildAICompactPacket(matrix, opts = {}, ctx = APP) {
   const prof = (matrix && matrix.profile) || loadStrategyProfile(ctx);
   const gy = (matrix && matrix.gameYear) || Number(ctx.gameYear) || 1972;
+  const ageTh = getMareRetireAgeThresholds(ctx);
   const mode = opts.mode === 'DIFF_ONLY' ? 'DIFF_ONLY' : 'FULL';
   const mt = MEETING_PROMPTS[opts.meetingType] || MEETING_PROMPTS.APR_BREED;
   const macro = opts.macro || buildFounderMacroSnapshot(ctx, { strategyProfile: prof, graph: opts.graph });
@@ -368,7 +367,7 @@ export function buildAICompactPacket(matrix, opts = {}, ctx = APP) {
   const sireCols = (matrix.sireMeta || []).map((s) => s.shortName);
   const hdr = [
     `--- # [${mt.prompt}]`,
-    `saveYear: ${gy} | platform: ${prof.platform}(fictional_no_edit) | histEdit: 79/S+ | fillyPolicy: ${prof.homebredFillyPolicy} | mode: ${mode}`,
+    `saveYear: ${gy} | platform: ${prof.platform}(fictional_no_edit) | histEdit: 79/S+ | fillyPolicy: ${prof.homebredFillyPolicy} | mareAlertAge: >=${ageTh.alertAge} | mode: ${mode}`,
     `ban: ${banRoots} | scoreRule: ${matrix.calcOpts.facilityMode}, stripMirage(疾風/稲妻)`,
     ...macro.lines,
     '---'
@@ -378,7 +377,7 @@ export function buildAICompactPacket(matrix, opts = {}, ctx = APP) {
   const mdSep = `|${Array(sireCols.length + 8).fill('---').join('|')}|`;
   const mdRows = targetRows.map((r) => {
     const agePart = r.retCd && r.retCd.age !== null
-      ? (r.retCd.isOwnRanch && r.retCd.age >= 20 ? `${r.retCd.age}歲/剩${r.retCd.seasonsLeft}季` : `${r.retCd.age}歲`)
+      ? (r.retCd.isOwnRanch && r.retCd.age >= ageTh.alertAge ? `${r.retCd.age}歲/剩${r.retCd.seasonsLeft}季` : `${r.retCd.age}歲`)
       : (r.isHist ? '-' : '架空');
     const scoreCells = r.cells.map((c) => c.res.forbidden ? '-' : `${c.res.explosion}${c.isSp2 ? '★' : ''}${c.res.hasBlockedST || c.res.hasFutureSTShift ? '🔴' : ''}`);
     const facState = [r.facShort, r.stateStr].filter(Boolean).join(' ');
@@ -426,7 +425,7 @@ export function parseAndValidateAIDecisionJson(rawText, ctx = APP) {
   };
   const validMarks = new Set(['', '★', '◎', '◯', '▲', '△']);
   const validRegs = new Set(['JP', 'US', 'EU']);
-  const assignments = [], roles = [], tasks = [], marks = [], regionMoves = [], wishAdd = [], unresolved = [];
+  const assignments = [], roles = [], marks = [], regionMoves = [], wishAdd = [], unresolved = [];
 
   (Array.isArray(parsed.assignments) ? parsed.assignments : []).forEach((it) => {
     if (!it || !it.dam || !it.sire) return;
@@ -437,15 +436,6 @@ export function parseAndValidateAIDecisionJson(rawText, ctx = APP) {
       damName: damObj.nameJp, sireName: String(it.sire).trim(),
       backupSire: String(it.backup || it.backupSire || '').trim(), exp: Number(it.exp) || 0
     });
-  });
-  (Array.isArray(parsed.tasks) ? parsed.tasks : []).forEach((it) => {
-    if (!it || !it.horse) return;
-    const h = findHorse(it.horse);
-    if (!h) { unresolved.push({ type: 'tasks', name: String(it.horse), reason: '01/05表查無此馬' }); return; }
-    const rawArr = Array.isArray(it.tasks) ? it.tasks : (it.task ? [it.task] : []);
-    const clean = normalizeTasksV6(rawArr);
-    if (rawArr.length && !clean.length) { unresolved.push({ type: 'tasks', name: String(it.horse), reason: `無效任務:${rawArr.join(',')}` }); return; }
-    tasks.push({ nameJp: h.nameJp, birthYear: Number(h.birthYear) || 0, tasks: clean });
   });
   (Array.isArray(parsed.roles) ? parsed.roles : []).forEach((it) => {
     if (!it || !it.horse) return;
@@ -459,7 +449,7 @@ export function parseAndValidateAIDecisionJson(rawText, ctx = APP) {
     const h = findHorse(it.horse), m = String(it.mark || '').trim();
     if (!h) { unresolved.push({ type: 'mark', name: String(it.horse), reason: '01/05表查無此馬' }); return; }
     if (!validMarks.has(m)) { unresolved.push({ type: 'mark', name: String(it.horse), reason: `無效印記:${m}` }); return; }
-    marks.push({ nameJp: h.nameJp, birthYear: Number(h.birthYear) || 0, mark: normalizeMarkV6(m) });
+    marks.push({ nameJp: h.nameJp, birthYear: Number(h.birthYear) || 0, mark: m });
   });
   (Array.isArray(parsed.regionMoves) ? parsed.regionMoves : []).forEach((it) => {
     if (!it || !it.horse) return;
@@ -487,15 +477,15 @@ export function parseAndValidateAIDecisionJson(rawText, ctx = APP) {
     const wk = `${normKey(mHit.nameJp)}_${Number(mHit.birthYear) || 0}`;
     if (seenWishKeys.has(wk)) return;
     seenWishKeys.add(wk);
-    wishAdd.push({ horse: mHit, nameJp: mHit.nameJp, birthYear: Number(mHit.birthYear) || 0, sex: mHit.sex || '牝', mark: normalizeMarkV6(mk), region: reg, note });
+    wishAdd.push({ horse: mHit, nameJp: mHit.nameJp, birthYear: Number(mHit.birthYear) || 0, sex: mHit.sex || '牝', mark: mk, region: reg, note });
   });
 
   const goalsDone = Array.isArray(parsed.goalsDone) ? parsed.goalsDone.map(String).filter(Boolean) : [];
   const chronicleAdd = String(parsed.chronicleAdd || '').trim();
-  const totalValidOps = assignments.length + tasks.length + roles.length + marks.length + regionMoves.length + wishAdd.length + goalsDone.length + (chronicleAdd ? 1 : 0);
+  const totalValidOps = assignments.length + roles.length + marks.length + regionMoves.length + wishAdd.length + goalsDone.length + (chronicleAdd ? 1 : 0);
   return {
     ok: true, year: Number(parsed.year) || Number(ctx.gameYear) || 1972,
-    assignments, tasks, roles, marks, regionMoves, wishAdd, goalsDone, chronicleAdd, unresolved, totalValidOps
+    assignments, roles, marks, regionMoves, wishAdd, goalsDone, chronicleAdd, unresolved, totalValidOps
   };
 }
 
@@ -533,15 +523,16 @@ export function buildPs5CardMayBreed(ctx = APP, assignMap = {}) {
 
 export function buildPs5CardDecRetire(ctx = APP) {
   const gy = Number(ctx.gameYear) || 1972, prof = loadStrategyProfile(ctx), macro = buildFounderMacroSnapshot(ctx, { strategyProfile: prof });
+  const ageTh = getMareRetireAgeThresholds(ctx);
   const doneLinked = new Set();
   macro.goals.filter((g) => g.done).forEach((g) => g.linkedHorses.forEach((nm) => doneLinked.add(normKey(nm))));
 
   const speedRetire3yo = [];
   (ctx.activeHorses || []).filter((h) => !String(h.role || '').includes('已退役')).forEach((h) => {
-    const isBuild = hasTaskInNote(h.note, '建系'), isDoneTool = doneLinked.has(normKey(h.nameJp));
+    const role = getRoleFromNote(h.note), isDoneTool = doneLinked.has(normKey(h.nameJp));
     const age = Number(h.age) || (calcRelativeAge(h.birthYear, gy) || 0);
-    if (h.sex === '牡' && (isBuild || isDoneTool) && age >= 3) {
-      speedRetire3yo.push({ horse: h, reason: isDoneTool ? '分家目標已打勾完工→速退清倉' : '3歲⚙️建系工具→速退墊支配率' });
+    if (h.sex === '牡' && (role === '建系' || isDoneTool) && age >= 3) {
+      speedRetire3yo.push({ horse: h, reason: isDoneTool ? '分家目標已打勾完工→速退清倉' : '3歲建系工具→速退墊支配率' });
     }
   });
 
@@ -549,17 +540,16 @@ export function buildPs5CardDecRetire(ctx = APP) {
   const cullCandidates = [];
   (ctx.ranch || []).forEach((h) => {
     if (['舊檔封存', '已退役售出'].includes(h.ranchStatus)) return;
-    const mk = getMarkV6(h), tasks = getTasksFromNote(h.note), role = getRoleFromNote(h.note);
+    const role = getRoleFromNote(h.note), mark = getHorseMark(h);
     const fictEv = String(h.editLocation || '') === '自家架空' ? evaluateFictionalHorse(h, { strategyProfile: prof }, ctx) : null;
     const retCd = (h.sex === '牝' && h.ranchStatus === '在籍中') ? calcBroodmareRetireCountdown(h, gy) : null;
     const merit = h.sex === '牝' ? meritMap.getForMare(h) : { total: 0 };
-    const hasTaskProtect = tasks.length > 0;
-    const isProtected = isProtectedHorseV6(h) || PROTECTED_ROLES.includes(role) || merit.total >= 2;
-    const isExplicitCull = (mk === '△' || role === '清倉') && !hasTaskProtect && merit.total < 2;
-    if (isExplicitCull || (!isProtected && (doneLinked.has(normKey(h.nameJp)) || (fictEv && fictEv.tier === 'REJECT'))) || (retCd && retCd.seasonsLeft === 0)) {
+    const isProtected = PROTECTED_ROLES.includes(role) || merit.total >= 2;
+    const isAged = Boolean(retCd && retCd.age !== null && retCd.age >= ageTh.alertAge);
+    if (role === '清倉' || (!isProtected && (mark === '△' || doneLinked.has(normKey(h.nameJp)) || (fictEv && fictEv.tier === 'REJECT') || isAged)) || (retCd && retCd.seasonsLeft === 0)) {
       cullCandidates.push({
         horse: h,
-        reason: doneLinked.has(normKey(h.nameJp)) ? '目標已達標清倉' : (retCd && retCd.seasonsLeft === 0 ? '23歲定年引退' : (fictEv && fictEv.tier === 'REJECT' ? `架空${fictEv.compactSummary}` : '標記△待清倉'))
+        reason: doneLinked.has(normKey(h.nameJp)) ? '目標已達標清倉' : (retCd && retCd.seasonsLeft === 0 ? '23歲定年引退' : (isAged && !isProtected ? `高齡換血(≥${ageTh.alertAge}歲)` : (fictEv && fictEv.tier === 'REJECT' ? `架空${fictEv.compactSummary}` : '標記清倉/△')))
       });
     }
   });
@@ -578,7 +568,7 @@ export function buildPs5CardDecRetire(ctx = APP) {
   }
 
   const lines = [
-    `【PS5 12/4週 速退清倉＆跨洲調度卡｜${gy}年】`,
+    `【PS5 12/4週 速退清倉＆跨洲調度卡｜${gy}年（高齡門檻≥${ageTh.alertAge}歲）】`,
     `三洲始祖種馬：JP ${macro.regSires.JP}/${target}｜US ${macro.regSires.US}/${target}｜EU ${macro.regSires.EU}/${target}`,
     `[1] 3歲速退／完工工具公馬 (${speedRetire3yo.length}匹)：` + (speedRetire3yo.map((x) => `${x.horse.nameJp}(${x.reason})`).join('、') || '無'),
     `[2] 建議清倉／定年名單 (${cullCandidates.length}匹)：` + (cullCandidates.map((x) => `${x.horse.nameJp}(${x.reason})`).join('、') || '無'),

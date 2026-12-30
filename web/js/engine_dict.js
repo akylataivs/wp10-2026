@@ -1,6 +1,6 @@
 /**
  * WP10 2026 V6.0 — Pure Zero-DOM Engine 0/3：engine_dict.js
- * isAceHorse 正式納入 V6.0 [印:★] 與 W1 手動覆寫（相容舊 [👑主力]/[角:王牌]）
+ * V6.0.1 雙軸還原：isAceHorse 認 [👑主力]/[角:王牌]/主力王牌/W1，★回歸同類細排本職
  */
 
 export function normKey(s) {
@@ -193,7 +193,7 @@ export function classifyMasterSource(h) {
 export function isAceHorse(horse) {
   if (!horse) return false;
   const n = String(horse.note || ''), r = String(horse.role || '').trim();
-  return /\[印:★\]|\[👑主力\]|\[角:王牌\]/.test(n) || r.includes('主力王牌') || r === 'W1';
+  return /\[👑主力\]|\[角:王牌\]/.test(n) || r.includes('主力王牌') || r === 'W1';
 }
 
 export function toggleAceTagInNote(noteStr, enable) {

@@ -1,6 +1,6 @@
 /**
- * WP10 2026 V6.0 — 分頁 5：🏆 19 槽零撞場現役排程＆52 週月尺甘特圖
- * 升級：印記★◎◯△＋任務⚙️建系 自動分波 ＋ 現役卡極簡波次覆寫下拉（自動/W1/W2/W3/W4/🌱養生）＋ 3任務貼紙一鍵切換，嚴守「已退役」保護。
+ * WP10 2026 V6.0.1 — 分頁 5：🏆 19 槽零撞場現役排程＆52 週月尺甘特圖
+ * 升級：8大角色自動分波(同波次內依★◎◯▲△細排) ＋ 現役卡極簡波次覆寫下拉（自動/W1/W2/W3/W4/🌱養生），保留「已退役」保護與 P0-6 防蒸發。
  */
 
 import { APP, gasCall, toast, openModalWithHistory, closeTopModal } from './api.js';
@@ -17,12 +17,12 @@ import {
   buildPs5RotationCopyText, detectScheduleCollisions, resolveCollisionsKeepLocked,
   buildTripleCrownTrophyWall, calcHallOfFameProgress
 } from './engine_schedule.js';
-import { loadLocalMarks } from './engine_filter_sort.js';
-import { MARK_RANK_V6, getMarkV6, isOwnHomebredHorse } from './engine_strategy.js';
+import { MARK_RANK, getHorseMark, loadLocalMarks } from './engine_filter_sort.js';
+import { isOwnHomebredHorse } from './engine_strategy.js';
 import { renderHorseCapabilityBlockHtml } from './ui_specs.js';
 import { stageRegionChange } from './engine_stage.js';
 import { renderMarkBarHtml, applyHorseMarkChange } from './ui_filter_panel.js';
-import { renderTaskPillsHtml, applyHorseTaskToggle } from './ui_strategy_bar.js';
+import { renderRoleSelectHtml, applyHorseRoleChange } from './ui_strategy_bar.js';
 import { openBrickScheduleModal, openActiveHorseModal } from './ui_schedule_modal.js';
 
 const SC = {
@@ -143,8 +143,8 @@ export function renderSchedule() {
   const localMarks = loadLocalMarks();
   const gy = Number(APP.gameYear) || 1972;
   const ageMismatchList = (APP.activeHorses || []).filter((h) => !isRetiredActiveHorse(h) && Number(h.birthYear) > 1800 && Number(h.age) !== (gy - Number(h.birthYear)));
-  if (SC.sortBy === 'mark') list.sort((a, b) => ((MARK_RANK_V6[getMarkV6(getRanchRecord(b.h) || b.h, localMarks)] || 0) - (MARK_RANK_V6[getMarkV6(getRanchRecord(a.h) || a.h, localMarks)] || 0)) || ((Number(b.h.birthYear) || 0) - (Number(a.h.birthYear) || 0)) || compareGojuon(a.h.nameJp, b.h.nameJp));
-  else if (SC.sortBy === 'wave') list.sort((a, b) => (resolveActiveHorseWave(a.h, getRanchRecord(a.h), APP).wave - resolveActiveHorseWave(b.h, getRanchRecord(b.h), APP).wave) || compareGojuon(a.h.nameJp, b.h.nameJp));
+  if (SC.sortBy === 'mark') list.sort((a, b) => ((MARK_RANK[getHorseMark(getRanchRecord(b.h) || b.h, localMarks)] || 0) - (MARK_RANK[getHorseMark(getRanchRecord(a.h) || a.h, localMarks)] || 0)) || ((Number(b.h.birthYear) || 0) - (Number(a.h.birthYear) || 0)) || compareGojuon(a.h.nameJp, b.h.nameJp));
+  else if (SC.sortBy === 'wave') list.sort((a, b) => { const wa = resolveActiveHorseWave(a.h, getRanchRecord(a.h), APP), wb = resolveActiveHorseWave(b.h, getRanchRecord(b.h), APP); return (wa.wave - wb.wave) || (wb.markRank - wa.markRank) || compareGojuon(a.h.nameJp, b.h.nameJp); });
   else if (SC.sortBy === 'year_desc') list.sort((a, b) => ((Number(b.h.birthYear) || 0) - (Number(a.h.birthYear) || 0)) || compareGojuon(a.h.nameJp, b.h.nameJp));
   else if (SC.sortBy === 'year_asc') list.sort((a, b) => ((Number(a.h.birthYear) || 0) - (Number(b.h.birthYear) || 0)) || compareGojuon(a.h.nameJp, b.h.nameJp));
   else if (SC.sortBy === 'gojuon') list.sort((a, b) => compareGojuon(a.h.nameJp, b.h.nameJp));
@@ -254,12 +254,12 @@ export function renderSchedule() {
     const isFocus = APP.pendingFocusActive && normKey(APP.pendingFocusActive) === normKey(h.nameJp);
     const waveCtrlHtml = wInfo.retired
       ? `<span class="badge b-muted">🎓${escHtml(h.role)}</span>`
-      : `<select class="reg-sel sc-wave-sel" data-idx="${idx}" title="排程波次覆寫（預設「自動」跟隨印記★◎◯△與⚙️建系；例外如★神母讓路可手動切 W2/W3 或 🌱養生）">${SCHEDULE_OVERRIDE_LIST.map((ov) => `<option value="${escHtml(ov)}" ${wInfo.overrideVal === ov ? 'selected' : ''}>${ov === '自動' ? escHtml(wInfo.label) : escHtml(ov)}</option>`).join('')}</select>`;
+      : `<select class="reg-sel sc-wave-sel" data-idx="${idx}" title="排程波次覆寫（預設「自動」依 8 大角色分波、同波依 ★◎◯▲△ 細排；例外如王牌神母讓路可手動選 W2/W3 或 🌱養生）">${SCHEDULE_OVERRIDE_LIST.map((ov) => `<option value="${escHtml(ov)}" ${wInfo.overrideVal === ov ? 'selected' : ''}>${ov === '自動' ? escHtml(wInfo.label) : escHtml(ov)}</option>`).join('')}</select>`;
     return `<div class="card ${h.locked ? 'locked-card' : (isAceHorse(h) || isAceHorse(m01) ? 'ace-card' : '')}" ${isFocus ? 'id="scFocusedCard"' : ''}>
       <div class="card-hd" style="margin-bottom:4px">
         <div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center">
           <strong style="font-size:15px">${formatHorseNameHtml(h, { owned: true, withTts: true }, APP)}</strong>
-          ${renderMarkBarHtml(m01 || h, localMarks, idx)} ${renderTaskPillsHtml(m01 || h, idx)} ${renderAceAndGenBadgesHtml(m01 || h, APP)} ${renderUmaBadgeHtml(h)}
+          ${renderMarkBarHtml(m01 || h, localMarks, idx)} ${renderRoleSelectHtml(m01 || h, idx)} ${renderAceAndGenBadgesHtml(m01 || h, APP)} ${renderUmaBadgeHtml(h)}
           <span class="badge b-sp">${h.age}歲${h.sex}</span>
           <select class="reg-sel sc-reg-sel" data-idx="${idx}" title="切換廄舍國別（同步 01 表，絕不覆蓋未存排程）">
             <option value="JP" ${(h.origin || 'JP') === 'JP' ? 'selected' : ''}>JP</option>
@@ -329,7 +329,7 @@ export function renderSchedule() {
   pane.querySelector('#scSaveBtn')?.addEventListener('click', doSaveAll);
   pane.querySelector('#scSyncAgeBtn')?.addEventListener('click', async () => { if (SC.dirty && !confirm('排程尚有未存草稿，同步現役將覆蓋未存排程，確定繼續？')) return; try { toast(`🔄 依 ${gy} 年同步現役...`); const r = await gasCall('syncActiveByYear', { gameYear: gy }); if (r.activeHorses) { APP.activeHorses = r.activeHorses; SC.dirty = false; } APP.emit('active'); toast(r.msg || '✅ 同步完成'); } catch (e) { toast('❌ ' + e.message); } });
   pane.querySelectorAll('.mark-btn').forEach((b) => b.addEventListener('click', async () => { const h = APP.activeHorses[Number(b.dataset.mki)]; if (!h) return; const m01 = getRanchRecord(h); await applyHorseMarkChange(m01 || h, b.dataset.mk, true); renderSchedule(); }));
-  pane.querySelectorAll('.v6-task-pill').forEach((b) => b.addEventListener('click', async () => { const h = APP.activeHorses[Number(b.dataset.tkey)]; if (!h) return; const m01 = getRanchRecord(h); await applyHorseTaskToggle(m01 || h, b.dataset.tk); renderSchedule(); }));
+  pane.querySelectorAll('.role-tag-sel').forEach((sel) => sel.addEventListener('change', async () => { const h = APP.activeHorses[Number(sel.dataset.rkey)]; if (!h) return; const m01 = getRanchRecord(h); await applyHorseRoleChange(m01 || h, sel.value); renderSchedule(); }));
   pane.querySelectorAll('.sc-wave-sel').forEach((sel) => sel.addEventListener('change', () => {
     const i = Number(sel.dataset.idx);
     if (!APP.activeHorses[i] || isRetiredActiveHorse(APP.activeHorses[i])) return;
@@ -370,6 +370,7 @@ export function renderSchedule() {
     toast(chk.checked ? `🔒 已鎖定 ${APP.activeHorses[i].nameJp} 排程（重排時絕不動）` : `🔓 已解鎖 ${APP.activeHorses[i].nameJp}`);
   }));
 
+  // P0-6 防蒸發：若本地排程尚未回寫，切換廄舍國別時僅暫存更新本地 origin（絕不於 !SC.dirty && r.activeHorses 之外覆蓋未存排程）
   pane.querySelectorAll('.sc-reg-sel').forEach((sel) => sel.addEventListener('change', () => {
     const h = APP.activeHorses[Number(sel.dataset.idx)];
     if (!h) return;

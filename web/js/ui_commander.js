@@ -12,7 +12,7 @@ import {
 } from './engine_graph.js';
 import { calcFleetDashboardStats, calcPotBottomStaggeredRetire } from './engine_schedule.js';
 import { classifyPurchaseWindow, calcBroodmareRetireCountdown, calcRelativeAge } from './engine_filter_sort.js';
-import { BRANCH_GOALS_PARAM_KEY, CHRONICLE_PARAM_KEY, upsertScheduleParam, loadStrategyProfile } from './engine_strategy.js';
+import { BRANCH_GOALS_PARAM_KEY, CHRONICLE_PARAM_KEY, upsertScheduleParam, loadStrategyProfile, getMareRetireAgeThresholds, evalMareAgeLevel } from './engine_strategy.js';
 import { buildFounderMacroSnapshot, loadBranchGoals, loadSaveChronicle, appendChronicleLine, buildPs5CardMarEdit, buildPs5CardMayBreed, buildPs5CardDecRetire } from './engine_ai_pack.js';
 import { getAssignMap, openBranchAnchorsModal } from './ui_strategy_bar.js';
 import { openAIDecisionImportModal } from './ui_ai_drawer.js';
@@ -42,7 +42,8 @@ export function renderCommander() {
   const editTargets = wishEnriched.filter((x) => x.pw.urgency === 'EDIT_NOW');
   const buyThisYear = wishEnriched.filter((x) => x.pw.buyNow);
   const due2yoFoals = ranch.filter((h) => h.ranchStatus === '幼駒' && (calcRelativeAge(h.birthYear, yr) ?? 0) >= 2);
-  const agedMares = ranch.filter((h) => h.sex === '牝' && h.ranchStatus === '在籍中' && calcBroodmareRetireCountdown(h, yr, g.lookupMasterExact(h)).level === 'danger');
+  const ageTh = getMareRetireAgeThresholds(APP);
+  const agedMares = ranch.filter((h) => h.sex === '牝' && h.ranchStatus === '在籍中' && evalMareAgeLevel(calcBroodmareRetireCountdown(h, yr, g.lookupMasterExact(h)), APP) === 'danger');
 
   const bossList = parseBossRadarEntries(APP.meta, yr);
   const retireAlerts = [];
@@ -99,7 +100,7 @@ export function renderCommander() {
       ${jumpCard('cmdJumpEdit', '🔥 本輪截止 Edit', editTargets.length, '匹', '點此直跳待買／PS5照抄 →', 'urgent-red', 'wish')}
       ${jumpCard('cmdJumpBuy', '🛒 今年到期可買', buyThisYear.length, '匹', '含純繁殖入庫・點此直跳 →', 'urgent-gold', 'wish')}
       ${jumpCard('cmdJumpFoal', '🔔 滿2歲待入廄', due2yoFoals.length, '匹', '點此直跳 01 幼駒命名 →', 'urgent-blue', 'foals01')}
-      ${jumpCard('cmdJumpAged', '⏳ 高齡將退母馬', agedMares.length, '匹', '≥20歲或剩≤1年・點此清理 →', 'urgent-red', 'mares')}
+      ${jumpCard('cmdJumpAged', '⏳ 高齡將退母馬', agedMares.length, '匹', '≥${ageTh.alertAge}歲或剩≤1年・點此清理 →', 'urgent-red', 'mares')}
     </div>
     <div class="grid-4">
       <div class="prog-box"><div class="muted">牧場在籍/現役/幼駒</div><div style="font-size:16px;font-weight:800">${ranch.filter((h) => ['在籍中', '現役中', '幼駒'].includes(h.ranchStatus)).length} <span class="muted" style="font-size:11px">匹</span></div></div>

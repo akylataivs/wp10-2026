@@ -1,15 +1,13 @@
-// WP10 2026 V6.0 — 憲法UI條、3+1錨點種馬點選設定彈窗、3任務貼紙(⚙️建系/🧪洗血/🎀珍藏)複選讀寫與BREED_ASSIGN_V1同步
+// WP10 2026 V5.9.5 — 憲法UI條、3+1錨點種馬點選設定彈窗、8角色[角:...]讀寫＋方案A(設王牌同步👑主力)與BREED_ASSIGN_V1同步
 import { APP, gasCall, toast, openModalWithHistory, closeTopModal } from './api.js';
-import { stageRoleChange, stageAceChange, stageParamChange, stageTasksChange, stageMarkChange } from './engine_stage.js';
+import { stageRoleChange, stageAceChange, stageParamChange } from './engine_stage.js';
 import { normKey, escHtml, invalidateGraph, getBannedRootList, getOutcrossSiresList, formatHorseName } from './engine_graph.js';
 import {
-  STRATEGY_PARAM_KEY, BREED_ASSIGN_PARAM_KEY, FACILITY_MODES, FILLY_POLICIES, DEFAULT_STRATEGY_PROFILE,
-  ROLE_LIST, ROLE_LABELS, ROLE_RANK, PROTECTED_ROLES, TASK_LIST, TASK_LABELS,
-  loadStrategyProfile, normalizeStrategyProfile, upsertScheduleParam, pruneAssignYears,
-  setRoleTagInNote, getRoleFromNote, getTasksFromNote, setTasksInNote, normalizeTasksV6,
-  shouldShowByFillyPolicy, evaluateFictionalHorse, suggestRoleFromFictionalEval
+  STRATEGY_PARAM_KEY, BREED_ASSIGN_PARAM_KEY, MARE_WARN_AGE_PARAM_KEY, MARE_ALERT_AGE_PARAM_KEY, FACILITY_MODES, FILLY_POLICIES, DEFAULT_STRATEGY_PROFILE, getMareRetireAgeThresholds,
+  ROLE_LIST, ROLE_LABELS, ROLE_RANK, PROTECTED_ROLES, loadStrategyProfile, normalizeStrategyProfile, upsertScheduleParam, pruneAssignYears,
+  setRoleTagInNote, getRoleFromNote, shouldShowByFillyPolicy, evaluateFictionalHorse, suggestRoleFromFictionalEval
 } from './engine_strategy.js';
-export { ROLE_LIST, ROLE_LABELS, ROLE_RANK, PROTECTED_ROLES, TASK_LIST, TASK_LABELS, loadStrategyProfile, getRoleFromNote, setRoleTagInNote, getTasksFromNote, suggestRoleFromFictionalEval };
+export { ROLE_LIST, ROLE_LABELS, ROLE_RANK, PROTECTED_ROLES, loadStrategyProfile, getRoleFromNote, setRoleTagInNote, suggestRoleFromFictionalEval };
 
 const ASSIGN_LS_PREFIX = 'wp10_v55_breed_assign_';
 const SYNC_HINT = '他機切換請重整頁面或點 ☁️ 全量重載';
@@ -110,7 +108,7 @@ function collectAnchorCandidates_(ctx = APP) {
       birthYear: Number(h.birthYear) || 0,
       region: h.region || 'JP',
       status: h.ranchStatus || '在籍中',
-      tasks: getTasksFromNote(h.note),
+      role: getRoleFromNote(h.note),
       isOutcross: false
     });
   });
@@ -121,7 +119,7 @@ function collectAnchorCandidates_(ctx = APP) {
       birthYear: Number(o.birthYear) || 0,
       region: o.region || 'JP',
       status: '08副系',
-      tasks: ['建系'],
+      role: '副系',
       isOutcross: true
     });
   });
@@ -138,6 +136,7 @@ export function openBranchAnchorsModal(onSaved = null) {
     draft[bk] = { region: b.region || 'JP', label: b.label || bk, anchors: Array.isArray(b.anchors) ? b.anchors.slice() : [] };
   });
   const candidates = collectAnchorCandidates_(APP);
+  const ageDraft = Object.assign({}, getMareRetireAgeThresholds(APP));
   const uiSt = { q: '', reg: 'ALL' };
 
   const hasAnchor = (bk, name) => draft[bk].anchors.some((x) => normKey(x) === normKey(name));
@@ -153,7 +152,7 @@ export function openBranchAnchorsModal(onSaved = null) {
     const filtered = candidates.filter((c) => {
       if (uiSt.reg === 'OUT' && !c.isOutcross) return false;
       if (['JP', 'US', 'EU'].includes(uiSt.reg) && c.region !== uiSt.reg) return false;
-      if (qLow && !`${c.nameJp} ${c.display} ${c.status} ${(c.tasks || []).join(',')}`.toLowerCase().includes(qLow)) return false;
+      if (qLow && !`${c.nameJp} ${c.display} ${c.status} ${c.role}`.toLowerCase().includes(qLow)) return false;
       return true;
     });
     const bCards = ['A', 'B', 'C', 'D'].map((bk) => {
@@ -174,6 +173,12 @@ export function openBranchAnchorsModal(onSaved = null) {
     </div>
     <div class="muted" style="font-size:11px;margin-bottom:6px">A/B/C 為三洲預定升親分家、D 為本家（不升親）；每條分家皆可加入多匹種馬，按矩陣「🌿3+1錨點」會一次勾選全部錨點＋始祖。</div>
     <div class="grid-2" style="margin-bottom:7px">${bCards}</div>
+    <div class="prog-box" style="padding:6px 8px;margin-bottom:7px;font-size:11.5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <strong>⏳ 母馬高齡換血門檻 (08表)：</strong>
+      <label class="chk-lbl">黃燈預警 ≥<input type="number" id="baWarnAge" value="${ageDraft.warnAge}" min="10" max="21" style="width:46px;padding:1px 4px">歲</label>
+      <label class="chk-lbl" style="color:var(--red)">紅燈換血 ≥<input type="number" id="baAlertAge" value="${ageDraft.alertAge}" min="12" max="22" style="width:46px;padding:1px 4px">歲</label>
+      <span class="muted" style="font-size:10.5px">（預設 14/17 歲・同步指揮中心、牧場、矩陣與12月清倉卡）</span>
+    </div>
     <div class="ctl-row" style="margin-bottom:6px;gap:5px">
       <span class="filter-lbl">➕ 手動補錄：</span>
       <select id="baManualBk" class="w-auto" style="padding:2px 5px;font-size:11.5px"><option value="A">A</option><option value="B">B</option><option value="C">C</option><option value="D">D</option></select>
@@ -182,13 +187,13 @@ export function openBranchAnchorsModal(onSaved = null) {
     </div>
     <div class="ctl-row" style="margin-bottom:5px;gap:5px">
       <span class="filter-lbl">⚡ 點選牧場公馬／08副系 (${filtered.length}/${candidates.length})：</span>
-      <input type="search" id="baSearch" value="${escHtml(uiSt.q)}" placeholder="搜馬名/任務..." style="width:140px;padding:2px 6px;font-size:11.5px">
+      <input type="search" id="baSearch" value="${escHtml(uiSt.q)}" placeholder="搜馬名/角色..." style="width:140px;padding:2px 6px;font-size:11.5px">
       <select id="baRegF" class="w-auto" style="padding:2px 5px;font-size:11.5px">${[['ALL', '全部'], ['JP', 'JP'], ['US', 'US'], ['EU', 'EU'], ['OUT', '08副系']].map(([v, l]) => `<option value="${v}" ${uiSt.reg === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
     </div>
     <div class="tbl-wrap" style="max-height:220px;overflow-y:auto"><table>
       <thead><tr><th>候選種馬</th><th>區/狀態</th><th style="text-align:center">指派分家 (點擊切換)</th></tr></thead>
       <tbody>${filtered.slice(0, 80).map((c) => `<tr>
-        <td><strong>${escHtml(c.display)}</strong>${c.birthYear ? ` <span class="muted" style="font-size:10.5px">(${String(c.birthYear).slice(-2)})</span>` : ''}${(c.tasks || []).map((t) => ` <span class="badge b-muted" style="font-size:9.5px">${escHtml(TASK_LABELS[t] || t)}</span>`).join('')}</td>
+        <td><strong>${escHtml(c.display)}</strong>${c.birthYear ? ` <span class="muted" style="font-size:10.5px">(${String(c.birthYear).slice(-2)})</span>` : ''}${c.role ? ` <span class="badge b-muted" style="font-size:9.5px">${escHtml(c.role)}</span>` : ''}</td>
         <td class="muted" style="font-size:11px;white-space:nowrap">${escHtml(c.region)}・${escHtml(c.status)}</td>
         <td style="text-align:center;white-space:nowrap">${['A', 'B', 'C', 'D'].map((bk) => {
           const on = hasAnchor(bk, c.nameJp);
@@ -207,6 +212,8 @@ export function openBranchAnchorsModal(onSaved = null) {
 
     body.querySelector('#baClose')?.addEventListener('click', () => closeTopModal(false));
     body.querySelector('#baCancel')?.addEventListener('click', () => closeTopModal(false));
+    body.querySelector('#baWarnAge')?.addEventListener('change', (e) => { ageDraft.warnAge = Math.max(10, Math.min(21, parseInt(e.target.value, 10) || 14)); });
+    body.querySelector('#baAlertAge')?.addEventListener('change', (e) => { ageDraft.alertAge = Math.max(12, Math.min(22, parseInt(e.target.value, 10) || 17)); });
     body.querySelectorAll('.ba-lbl').forEach((el) => el.addEventListener('input', (e) => { draft[e.target.dataset.bk].label = e.target.value; }));
     body.querySelectorAll('.ba-reg').forEach((el) => el.addEventListener('change', (e) => { draft[e.target.dataset.bk].region = e.target.value; }));
     body.querySelectorAll('.ba-rm').forEach((b) => b.addEventListener('click', () => { toggleAnchor(b.dataset.bk, b.dataset.nm); renderModal(); }));
@@ -232,6 +239,21 @@ export function openBranchAnchorsModal(onSaved = null) {
       renderModal();
     });
     const doSave = async (immediate) => {
+      const al = Math.max(12, Math.min(22, Number(ageDraft.alertAge) || 17));
+      const wn = Math.min(al, Math.max(10, Math.min(21, Number(ageDraft.warnAge) || 14)));
+      const curAge = getMareRetireAgeThresholds(APP);
+      if (wn !== curAge.warnAge || al !== curAge.alertAge) {
+        if (!immediate) {
+          stageParamChange(MARE_WARN_AGE_PARAM_KEY, String(wn), '牧場換血', '母馬高齡黃燈預警歲數(預設14)', 'strategy', `⏳ 母馬預警≥${wn}歲`, { silentEmit: true }, APP);
+          stageParamChange(MARE_ALERT_AGE_PARAM_KEY, String(al), '牧場換血', '母馬高齡紅燈換血歲數(預設17)', 'strategy', `⏳ 母馬換血≥${al}歲`, { silentEmit: true }, APP);
+        } else {
+          let sp = APP.scheduleParams;
+          const u1 = upsertScheduleParam(sp, MARE_WARN_AGE_PARAM_KEY, String(wn), '牧場換血', '母馬高齡黃燈預警歲數(預設14)');
+          if (u1.ok) sp = u1.params;
+          const u2 = upsertScheduleParam(sp, MARE_ALERT_AGE_PARAM_KEY, String(al), '牧場換血', '母馬高齡紅燈換血歲數(預設17)');
+          if (u2.ok) APP.scheduleParams = u2.params;
+        }
+      }
       const r = await saveStrategyProfileUpdate({ branches: draft }, { immediate });
       if (r && r.ok) { closeTopModal(false); if (onSaved) onSaved(); }
     };
@@ -241,40 +263,6 @@ export function openBranchAnchorsModal(onSaved = null) {
 
   renderModal();
   openModalWithHistory('editModal');
-}
-
-// ==================== V6.0 三任務貼紙複選 API ====================
-export function renderTaskPillsHtml(horse, key = '') {
-  const cur = getTasksFromNote(horse && horse.note);
-  return `<span class="v6-task-bar" style="display:inline-flex;gap:2px;align-items:center" title="V6.0 任務貼紙（可複選・三者皆受12月防誤清與防摺疊保護）">${TASK_LIST.map((t) => {
-    const on = cur.includes(t);
-    return `<button type="button" class="chip sm v6-task-pill ${on ? 'active' : ''}" data-tk="${escHtml(t)}" data-tkey="${escHtml(String(key))}" style="padding:1px 5px;font-size:10.5px;margin:0">${escHtml(TASK_LABELS[t])}</button>`;
-  }).join('')}</span>`;
-}
-
-export async function applyBatchTasksChange(items = [], tasks = [], opts = {}) {
-  if (!items.length) return { ok: false };
-  const vt = normalizeTasksV6(tasks);
-  if (!opts.immediate) {
-    stageTasksChange(items, vt, { syncToActive: true }, APP);
-    toast(vt.length ? `🏷️ 已暫存任務 [任:${vt.join(',')}]（${items.length}筆・點下方確認更新）` : `已暫存清除任務（${items.length}筆）`, 1800);
-    return { ok: true, staged: true, tasks: vt };
-  }
-  try {
-    const r = await gasCall('batchSetHorseMark', { items, mark: { tasks: vt }, syncToActive: true });
-    if (Array.isArray(r.ranch)) APP.ranch = r.ranch;
-    if (Array.isArray(r.activeHorses) && !APP.scheduleDirty) APP.activeHorses = r.activeHorses;
-    invalidateGraph(); APP.emit('all');
-    toast(vt.length ? `✅ 任務[任:${vt.join(',')}]已同步` : '✅ 已清除任務');
-    return { ok: true, res: r, tasks: vt };
-  } catch (e) { toast(`⚠️ 任務離線暫存(${e.message})`); return { ok: false, error: e.message }; }
-}
-
-export function applyHorseTaskToggle(horse, task, opts = {}) {
-  if (!horse || !horse.nameJp || !TASK_LIST.includes(task)) return Promise.resolve({ ok: false });
-  const cur = getTasksFromNote(horse.note);
-  const next = cur.includes(task) ? cur.filter((x) => x !== task) : [...cur, task];
-  return applyBatchTasksChange([{ nameJp: horse.nameJp, birthYear: Number(horse.birthYear) || 0, note: horse.note }], next, opts);
 }
 
 function patchLocalRole_(items, role) {
@@ -302,7 +290,9 @@ export async function applyBatchRoleChange(items = [], role = '', opts = {}) {
   if (!opts.immediate) {
     stageRoleChange(items, cr, { syncToActive: true }, APP);
     const aceSynced = (cr === '王牌' && opts.autoSyncAce !== false) ? syncAceForKingRole_(items, APP) : 0;
-    toast(cr ? `🏷️ 已暫存 [${cr}]（${items.length}筆・點下方確認更新）` : `已暫存清除（${items.length}筆）`, 2000);
+    toast(cr
+      ? `🏷️ 已暫存角色 [角:${cr}]${aceSynced ? `（同步點亮👑主力×${aceSynced}）` : ''}（${items.length}筆・點下方確認更新寫入）`
+      : `已暫存清除角色（${items.length}筆）`, 2000);
     return { ok: true, staged: true, aceSynced };
   }
   try {
@@ -311,15 +301,15 @@ export async function applyBatchRoleChange(items = [], role = '', opts = {}) {
     if (Array.isArray(r.activeHorses) && !APP.scheduleDirty) APP.activeHorses = r.activeHorses;
     else if (APP.scheduleDirty) patchLocalRole_(items, cr);
     invalidateGraph(); APP.emit('all');
-    toast(cr ? `✅ 已雙寫(${r.updated01 || r.updated05 || items.length}筆)` : '✅ 已清除');
+    toast(cr ? `✅ 角色[角:${cr}]已雙寫(${r.updated01 || r.updated05 || items.length}筆)` : '✅ 已清除[角:...]');
     return { ok: true, res: r };
-  } catch (e) { patchLocalRole_(items, cr); toast(`⚠️ 離線暫存(${e.message})`); return { ok: false, error: e.message }; }
+  } catch (e) { patchLocalRole_(items, cr); toast(`⚠️ 角色離線暫存(${e.message})`); return { ok: false, error: e.message }; }
 }
 export const applyHorseRoleChange = (h, role) => (!h || !h.nameJp) ? Promise.resolve({ ok: false }) : applyBatchRoleChange([{ nameJp: h.nameJp, birthYear: Number(h.birthYear) || 0 }], role);
 
 export function renderRoleSelectHtml(h, key) {
   const cur = getRoleFromNote(h && h.note);
-  return `<select class="reg-sel role-tag-sel" data-rkey="${escHtml(String(key))}" title="任務貼紙(自動轉換為三顆複選鈕)">${['', '建系', '洗血', '珍藏'].map((r) => `<option value="${escHtml(r)}" ${cur === r ? 'selected' : ''}>${r ? escHtml(TASK_LABELS[r] || r) : '任:無'}</option>`).join('')}</select>`;
+  return `<select class="reg-sel role-tag-sel" data-rkey="${escHtml(String(key))}" title="[角:...]8大角色(雙寫01/05・設👑王牌自動同步👑主力)">${ROLE_LIST.map((r) => `<option value="${escHtml(r)}" ${cur === r ? 'selected' : ''}>${r ? escHtml(ROLE_LABELS[r] || r) : '角:無'}</option>`).join('')}</select>`;
 }
 export function evaluateMyRanchFillyView(list, prof = null, ctx = APP) {
   const p = prof || loadStrategyProfile(ctx), visible = [], folded = [];
@@ -340,7 +330,7 @@ export function renderStrategyBarHtml() {
   const p = loadStrategyProfile(APP), banCnt = getBannedRootList(APP).length, ok08 = Array.isArray(APP.scheduleParams) && APP.scheduleParams.length > 0;
   const fL = { CURRENT: '現況實際(0/3/6)', NORM_3: '普通滿級(齊平+3)', NORM_6: '10傑滿配(全滿+6)' }, pL = { ELITE_ONLY: '只留菁英(摺疊淘汰)', CULL_ALL: '全數清倉(洗血用)' };
   const ancCnt = ['A', 'B', 'C', 'D'].reduce((s, bk) => s + ((p.branches && p.branches[bk] && p.branches[bk].anchors) ? p.branches[bk].anchors.length : 0), 0);
-  return `<div class="card strategy-bar" style="padding:7px 10px;margin-bottom:7px;border-color:rgba(99,102,241,0.45)"><div class="ctl-row" style="margin:0;gap:6px"><span class="badge b-purple">⚖️ ${escHtml(p.platform)}憲法</span><label class="chk-lbl">施設基準:<select class="w-auto sb-fac-sel" style="padding:2px 5px;font-size:11.5px">${FACILITY_MODES.map((m) => `<option value="${m}" ${p.facilityMode === m ? 'selected' : ''}>${fL[m]}</option>`).join('')}</select></label><label class="chk-lbl">自產母馬:<select class="w-auto sb-filly-sel" style="padding:2px 5px;font-size:11.5px">${FILLY_POLICIES.map((m) => `<option value="${m}" ${p.homebredFillyPolicy === m ? 'selected' : ''}>${pL[m]}</option>`).join('')}</select></label><span class="badge b-muted">⛔封殺:${banCnt}</span><span class="badge b-sp">建系:${escHtml(p.sireLineGoal.founder)}(${p.sireLineGoal.targetYear})</span><button type="button" class="btn sm gold sb-anchors-btn" style="padding:1px 7px;font-size:11px" title="點選設定始祖 3+1 (A/B/C/D) 錨點種馬">⚙️3+1錨點(${ancCnt})</button>${!ok08 ? '<span class="badge b-warn">⚠️08未載</span>' : ''}<span class="muted" style="font-size:10.5px;margin-left:auto">${SYNC_HINT}</span></div></div>`;
+  return `<div class="card strategy-bar" style="padding:7px 10px;margin-bottom:7px;border-color:rgba(99,102,241,0.45)"><div class="ctl-row" style="margin:0;gap:6px"><span class="badge b-purple">⚖️ ${escHtml(p.platform)}憲法</span><label class="chk-lbl">施設基準:<select class="w-auto sb-fac-sel" style="padding:2px 5px;font-size:11.5px">${FACILITY_MODES.map((m) => `<option value="${m}" ${p.facilityMode === m ? 'selected' : ''}>${fL[m]}</option>`).join('')}</select></label><label class="chk-lbl">自產母馬:<select class="w-auto sb-filly-sel" style="padding:2px 5px;font-size:11.5px">${FILLY_POLICIES.map((m) => `<option value="${m}" ${p.homebredFillyPolicy === m ? 'selected' : ''}>${pL[m]}</option>`).join('')}</select></label><span class="badge b-muted">⛔封殺:${banCnt}</span><span class="badge b-sp">建系:${escHtml(p.sireLineGoal.founder)}(${p.sireLineGoal.targetYear})</span><button type="button" class="btn sm gold sb-anchors-btn" style="padding:1px 7px;font-size:11px" title="點選設定始祖 3+1 錨點種馬與母馬高齡換血門檻(預設14/17歲)">⚙️3+1/高齡(${ancCnt})</button>${!ok08 ? '<span class="badge b-warn">⚠️08未載</span>' : ''}<span class="muted" style="font-size:10.5px;margin-left:auto">${SYNC_HINT}</span></div></div>`;
 }
 export function bindStrategyBar(c, onLocal) {
   if (!c) return;

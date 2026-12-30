@@ -1,12 +1,13 @@
 /**
- * WP10 2026 V6.0 — Pure Zero-DOM Engine 3/3：engine_schedule.js
- * 升級：05 表改採「印記★◎◯△＋任務⚙️建系 自動分波」＋ 極簡手動覆寫（自動/W1/W2/W3/W4/🌱養生），
- * 100% 保留「已退役」判斷與舊 6 種定位向下相容（確保既有回歸測試與未轉檔舊表零斷裂）。
+ * WP10 2026 V6.0.1 — Pure Zero-DOM Engine 3/3：engine_schedule.js
+ * 雙軸連動：8大角色決定波次(王牌→W1、備援/副系/獨苗/建系→W2、洗血/珍藏/未設→W3、清倉→W4)，
+ * 同波次內依 5 階印記(★◎◯▲△)細排搶賽優先序！保留 05 表極簡覆寫(自動/W1-W4/🌱養生)與「已退役」保護。
  */
 import { APP } from './api.js';
-import { normKey } from './engine_dict.js';
+import { normKey, isAceHorse } from './engine_dict.js';
 import { getSchedParam, calcFounderGeneration } from './engine_graph.js';
-import { getMarkV6, getTasksFromNote } from './engine_strategy.js';
+import { MARK_RANK, getHorseMark } from './engine_filter_sort.js';
+import { getRoleFromNote } from './engine_strategy.js';
 
 export const SCHEDULE_OVERRIDE_LIST = ['自動', 'W1', 'W2', 'W3', 'W4', '🌱養生'];
 
@@ -14,6 +15,11 @@ export const ROLE_WAVE = {
   'W1': 1, 'W2': 2, 'W3': 3, 'W4': 4, 'W5': 5, '🌱養生': 5,
   '👑主力王牌': 1, '🔥魔改異質種馬': 2, '💎魔改史實母馬': 3,
   '🛡️次等支線': 3, '💰賺錢提款': 4, '🌱育成養生': 5
+};
+
+const RANCH_ROLE_TO_WAVE = {
+  '王牌': 1, '備援': 2, '副系': 2, '獨苗': 2, '建系': 2,
+  '洗血': 3, '珍藏': 3, '清倉': 4
 };
 
 export function isRetiredActiveHorse(horse) {
@@ -27,30 +33,35 @@ function findRanchPair_(horse, ctx = APP) {
 }
 
 export function resolveActiveHorseWave(horse, ranchRecord = null, ctx = APP) {
-  if (!horse) return { wave: 3, manual: false, retired: false, label: 'W3', overrideVal: '自動' };
+  if (!horse) return { wave: 3, markRank: 0, manual: false, retired: false, label: 'W3', overrideVal: '自動' };
   const rawRole = String(horse.role || '').trim();
-  if (rawRole.includes('已退役')) return { wave: 9, manual: true, retired: true, label: '已退役', overrideVal: rawRole };
-  if (rawRole === 'W1') return { wave: 1, manual: true, retired: false, label: 'W1(手動)', overrideVal: 'W1' };
-  if (rawRole === 'W2') return { wave: 2, manual: true, retired: false, label: 'W2(手動)', overrideVal: 'W2' };
-  if (rawRole === 'W3') return { wave: 3, manual: true, retired: false, label: 'W3(手動)', overrideVal: 'W3' };
-  if (rawRole === 'W4') return { wave: 4, manual: true, retired: false, label: 'W4(手動)', overrideVal: 'W4' };
-  if (rawRole === '🌱養生' || rawRole === 'W5' || rawRole === '🌱育成養生') {
-    return { wave: 5, manual: true, retired: false, label: '🌱養生', overrideVal: '🌱養生' };
-  }
+  if (rawRole.includes('已退役')) return { wave: 9, markRank: 0, manual: true, retired: true, label: '已退役', overrideVal: rawRole };
 
   const m01 = ranchRecord || findRanchPair_(horse, ctx);
-  const mk = getMarkV6(m01) || getMarkV6(horse);
-  const tasks = [...new Set([...getTasksFromNote(m01 && m01.note), ...getTasksFromNote(horse.note)])];
-  if (mk === '★') return { wave: 1, manual: false, retired: false, label: '自動:W1(★)', overrideVal: '自動' };
-  if (mk === '◎') return { wave: 2, manual: false, retired: false, label: '自動:W2(◎)', overrideVal: '自動' };
-  if (tasks.includes('建系')) return { wave: 2, manual: false, retired: false, label: '自動:W2(⚙️建系)', overrideVal: '自動' };
-  if (mk === '△') return { wave: 4, manual: false, retired: false, label: '自動:W4(△)', overrideVal: '自動' };
-  if (mk === '◯' || tasks.length) return { wave: 3, manual: false, retired: false, label: '自動:W3', overrideVal: '自動' };
+  const mk = getHorseMark(m01) || getHorseMark(horse);
+  const markRank = MARK_RANK[mk] || 0;
+
+  if (rawRole === 'W1') return { wave: 1, markRank, manual: true, retired: false, label: 'W1(手動)', overrideVal: 'W1' };
+  if (rawRole === 'W2') return { wave: 2, markRank, manual: true, retired: false, label: 'W2(手動)', overrideVal: 'W2' };
+  if (rawRole === 'W3') return { wave: 3, markRank, manual: true, retired: false, label: 'W3(手動)', overrideVal: 'W3' };
+  if (rawRole === 'W4') return { wave: 4, markRank, manual: true, retired: false, label: 'W4(手動)', overrideVal: 'W4' };
+  if (rawRole === '🌱養生' || rawRole === 'W5' || rawRole === '🌱育成養生') {
+    return { wave: 5, markRank, manual: true, retired: false, label: '🌱養生', overrideVal: '🌱養生' };
+  }
+
+  const rTag = getRoleFromNote(m01 && m01.note) || getRoleFromNote(horse.note);
+  if (rTag && RANCH_ROLE_TO_WAVE[rTag]) {
+    const w = RANCH_ROLE_TO_WAVE[rTag];
+    return { wave: w, markRank, manual: false, retired: false, label: `自動:W${w}(${rTag})`, overrideVal: '自動' };
+  }
+  if (isAceHorse(m01) || String(horse.note || '').includes('[👑主力]')) {
+    return { wave: 1, markRank, manual: false, retired: false, label: '自動:W1(👑主力)', overrideVal: '自動' };
+  }
   if (rawRole && ROLE_WAVE[rawRole]) {
     const w = ROLE_WAVE[rawRole];
-    return { wave: w, manual: false, retired: false, label: `W${w}(${rawRole.slice(0, 4)})`, overrideVal: '自動' };
+    return { wave: w, markRank, manual: false, retired: false, label: `W${w}(${rawRole.slice(0, 4)})`, overrideVal: '自動' };
   }
-  return { wave: 3, manual: false, retired: false, label: '自動:W3', overrideVal: '自動' };
+  return { wave: 3, markRank, manual: false, retired: false, label: '自動:W3', overrideVal: '自動' };
 }
 
 export function parseWeekStr(str) {
@@ -218,9 +229,9 @@ export function autoScheduleFourWaves(activeHorses, races, opts = {}, ctx = APP)
   });
 
   const unlockedIdxs = activeHorses
-    .map((h, i) => ({ h, i, wave: resolveActiveHorseWave(h, null, ctx).wave }))
+    .map((h, i) => { const w = resolveActiveHorseWave(h, null, ctx); return { h, i, wave: w.wave, markRank: w.markRank }; })
     .filter(({ h }) => !h.locked && !isRetiredActiveHorse(h))
-    .sort((a, b) => a.wave - b.wave || Number(b.h.age) - Number(a.h.age));
+    .sort((a, b) => (a.wave - b.wave) || (b.markRank - a.markRank) || (Number(b.h.age) - Number(a.h.age)));
 
   const tryAdd = (idx, r) => {
     const h = activeHorses[idx];
@@ -301,9 +312,9 @@ export function autoSeatZeroCollisionFleet(activeHorses, races, templates, ctx =
   });
 
   const unlocked = activeHorses
-    .map((h, i) => ({ h, i, wave: resolveActiveHorseWave(h, null, ctx).wave }))
+    .map((h, i) => { const w = resolveActiveHorseWave(h, null, ctx); return { h, i, wave: w.wave, markRank: w.markRank }; })
     .filter(({ h }) => !h.locked && !isRetiredActiveHorse(h))
-    .sort((a, b) => a.wave - b.wave || Number(b.h.age) - Number(a.h.age));
+    .sort((a, b) => (a.wave - b.wave) || (b.markRank - a.markRank) || (Number(b.h.age) - Number(a.h.age)));
 
   let seated = 0;
   unlocked.forEach(({ h, wave }) => {
