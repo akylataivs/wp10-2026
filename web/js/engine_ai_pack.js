@@ -10,7 +10,7 @@ import {
 } from './engine_filter_sort.js';
 import {
   BRANCH_GOALS_PARAM_KEY, CHRONICLE_PARAM_KEY, ROLE_LIST, PROTECTED_ROLES,
-  loadStrategyProfile, upsertScheduleParam, getRoleFromNote, getMareRetireAgeThresholds,
+  loadStrategyProfile, upsertScheduleParam, getRoleFromNote, getMareRetireAgeThresholds, stripRanchPrefix,
   isHorseHistorical, isHistoricalMaxCapsule, evaluateFictionalHorse, formatCompactHoleSummary
 } from './engine_strategy.js';
 
@@ -86,13 +86,16 @@ function matchAnchorBranch_(horse, profile, g, ctx) {
   const hNames = new Set([normKey(horse.nameJp), normKey(horse.sireRaw)].filter(Boolean));
   const ped = g ? g.resolvePed3(horse) : null;
   if (ped) [ped.f, ped.ff].forEach((n) => { if (n && n.nameJp) hNames.add(normKey(n.nameJp)); });
+  let hasAnyAnchor = false;
   for (const bk of ['A', 'B', 'C']) {
     const anchors = (branches[bk] && branches[bk].anchors) || [];
+    if (anchors.length) hasAnyAnchor = true;
     if (anchors.some((a) => hNames.has(normKey(a)))) return bk;
   }
   const reg = horse.region || horse.origin || 'JP';
+  const minGen = hasAnyAnchor ? 2 : 1;
   for (const bk of ['A', 'B', 'C']) {
-    if (branches[bk] && branches[bk].region === reg && calcFounderGeneration(horse, ctx) >= 2) return bk;
+    if (branches[bk] && branches[bk].region === reg && calcFounderGeneration(horse, ctx) >= minGen) return bk;
   }
   return 'D';
 }
@@ -158,7 +161,7 @@ export function buildFounderMacroSnapshot(ctx = APP, opts = {}) {
   const g = opts.graph || buildGraphIndex(ctx);
   const prof = opts.strategyProfile || loadStrategyProfile(ctx);
   const gy = Number(ctx.gameYear) || 1972;
-  const founderName = (prof.sireLineGoal && prof.sireLineGoal.founder) || 'トキノミノル';
+  const founderName = (prof.sireLineGoal && prof.sireLineGoal.founder) || String(getSchedParam('ANCESTOR_FOUNDER_NAME', '', ctx) || '').trim();
   const founderKey = normKey(founderName);
   const sysList = ctx.systems || [];
   const fSys = sysList.find((s) => normKey(s.jp) === founderKey || normKey(s.key) === founderKey) || null;
@@ -259,7 +262,7 @@ export function buildMxNMatrix(sires = [], mares = [], opts = {}, ctx = APP) {
 
   const sireMeta = (sires || []).filter(Boolean).map((s) => {
     const isOwn = calcFounderGeneration(s, ctx) >= 0 || String(s.editLocation || '') === '自家架空';
-    const shortName = String(s.nameJp || s.nameEn || '?').replace(/^アキラ/, '').slice(0, 4);
+    const shortName = stripRanchPrefix(s.nameJp || s.nameEn || '?', ctx).slice(0, 4);
     return { sire: s, isOwn, shortName };
   });
 

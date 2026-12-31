@@ -20,7 +20,7 @@ const LANG_LABELS = { ps5: '🌐 實機', bilingual: '🔤 雙語', jp: '日文'
 export const APP = {
   version: 'V5.5.0 PWA',
   schemaVersion: 55,
-  gameYear: Number(lsGet('wp10_v5_year', '1972')),
+  gameYear: Number(lsGet('wp10_v5_year', '1968')),
   editWindow: lsGet('wp10_v5_win', ''),
   preset: lsGet('wp10_v5_preset', 'presetA'),
   langMode: lsGet('wp10_v5_lang', 'ps5'),
@@ -281,6 +281,9 @@ export async function idbGet(key) {
 export async function idbSet(key, val) {
   try { const db = await openIdb(); return await new Promise((res, rej) => { const tx = db.transaction(IDB_STORE, 'readwrite'); tx.objectStore(IDB_STORE).put(val, key); tx.oncomplete = () => res(true); tx.onerror = () => rej(tx.error); }); } catch { return false; }
 }
+export async function idbDelete(key) {
+  try { const db = await openIdb(); return await new Promise((res, rej) => { const tx = db.transaction(IDB_STORE, 'readwrite'); tx.objectStore(IDB_STORE).delete(key); tx.oncomplete = () => res(true); tx.onerror = () => rej(tx.error); }); } catch { return false; }
+}
 export async function idbClearAll() {
   try { const db = await openIdb(); return await new Promise((res, rej) => { const tx = db.transaction(IDB_STORE, 'readwrite'); tx.objectStore(IDB_STORE).clear(); tx.oncomplete = () => res(true); }); } catch { return false; }
 }
@@ -418,7 +421,7 @@ export function applyBootstrapPayload(data) {
   APP.masterFileInfo = data.masterFileInfo || null;
   if (!APP.editWindow) {
     const pWin = APP.scheduleParams.find((p) => p.key === 'DEFAULT_EDIT_WINDOW_MODE');
-    APP.editWindow = (pWin && pWin.value === 'BEFORE_APR') ? 'BEFORE_APR' : 'AFTER_APR';
+    APP.editWindow = (pWin && pWin.value === 'AFTER_APR') ? 'AFTER_APR' : 'BEFORE_APR';
     if (typeof document !== 'undefined') { const sel = document.getElementById('globalWindow'); if (sel) sel.value = APP.editWindow; }
   }
 }
@@ -640,7 +643,7 @@ function initShell() {
   const yr = document.getElementById('globalYear'), wn = document.getElementById('globalWindow'), pr = document.getElementById('globalPreset');
   const em = document.getElementById('globalEditMode');
   if (yr) yr.value = APP.gameYear;
-  if (wn) wn.value = APP.editWindow || 'AFTER_APR';
+  if (wn) wn.value = APP.editWindow || 'BEFORE_APR';
   if (pr) pr.value = APP.preset;
   if (em) em.checked = APP.editFlowMode;
   updateTopBadges();
@@ -684,7 +687,7 @@ function initShell() {
   }, { capture: true });
 
   const setGameYear = (ny) => {
-    APP.gameYear = Math.max(1968, Math.min(2045, Number(ny) || 1972));
+    APP.gameYear = Math.max(1968, Math.min(2045, Number(ny) || 1968));
     if (yr) yr.value = APP.gameYear;
     lsSet('wp10_v5_year', APP.gameYear);
     APP.emit('time');

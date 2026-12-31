@@ -198,6 +198,11 @@ export function renderHorseSpecsBarHtml(effH, opts = {}) {
       : ((spRaw.toUpperCase() === 'A+' || spRaw.toUpperCase() === 'A' || (isFinite(spNum) && spNum >= 70)) ? 'b-sp' : 'b-muted');
     pills.push(`<span class="badge ${spCls}">SP:${escHtml(spRaw)}</span>`);
   }
+  const kd = Number(h.subOutput) || 0;
+  if (kd > 0) {
+    const kdCls = kd >= 8 ? 'badge b-ace' : (kd >= 7 ? 'badge b-ok' : 'spec-chip');
+    pills.push(`<span class="${kdCls}" title="仔出（產駒能力遺傳基準值）">💎仔:${kd}</span>`);
+  }
   if (Number(h.stamina) > 0) pills.push(`<span class="spec-chip">ST:${Number(h.stamina)}</span>`);
   if (Number(h.subTotal) > 0) pills.push(`<span class="spec-chip">サ計:${Number(h.subTotal)}</span>`);
   const turf = cleanPlaceholder(h.turf), dirt = cleanPlaceholder(h.dirt);

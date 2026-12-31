@@ -160,7 +160,7 @@ if (APP && typeof APP.onChange === 'function') {
 }
 
 export function getBannedRootList(ctx = APP) {
-  const raw = String(getSchedParam('BANNED_HISTORICAL_HORSES', 'ノーザンテースト(1971)', ctx) || '');
+  const raw = String(getSchedParam('BANNED_HISTORICAL_HORSES', '', ctx) || '');
   if (!raw.trim()) return [];
   return raw.split(/[,，、\n]+/).map((s) => s.trim()).filter(Boolean).map((entry) => {
     const m = entry.match(/^([^\(（]+)[\(（]?(\d{4})?[\)）]?$/);
@@ -290,7 +290,7 @@ export function previewBanImpact(horse, ctx = APP) {
 
 export function calcFounderGeneration(horse, ctx = APP) {
   if (!horse) return -1;
-  const founder = normKey(getSchedParam('ANCESTOR_FOUNDER_NAME', 'トキノミノル', ctx));
+  const founder = normKey(getSchedParam('ANCESTOR_FOUNDER_NAME', '', ctx));
   if (!founder) return -1;
   const g = buildGraphIndex(ctx);
   let cur = horse;

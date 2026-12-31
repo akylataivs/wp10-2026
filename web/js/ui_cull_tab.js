@@ -14,7 +14,7 @@ import {
 } from './engine_filter_sort.js';
 import {
   ROLE_LIST, ROLE_LABELS, loadStrategyProfile, getRoleFromNote, getMareRetireAgeThresholds,
-  isHorseHistorical, isHistoricalMaxCapsule, evaluateFictionalHorse, formatCompactHoleSummary, isOwnHomebredHorse
+  isHorseHistorical, isHistoricalMaxCapsule, evaluateFictionalHorse, formatCompactHoleSummary, isOwnHomebredHorse, stripRanchPrefix
 } from './engine_strategy.js';
 import { buildRanchBloodlineInventory, collectBranchAnchorKeys, makeMatrixHorseKey } from './engine_matrix.js';
 import { buildMareMeritMap } from './engine_ai_pack.js';
@@ -222,7 +222,7 @@ export function buildCullAnalysisRows(opts = {}, ctx = APP) {
       if (ex >= 26) cnt26++;
       if (ex >= 28) cnt28++;
       const isSp2 = (res.breakdown || []).some((b) => b.includes('SP昇華Lv2') || b.includes('SP昇華Lv3'));
-      pairScores.push({ name: String(p.nameJp || '').replace(/^アキラ/, '').slice(0, 5), fullName: p.nameJp, exp: ex, isSp2, isTriple: Boolean(res.isQualityTriple) });
+      pairScores.push({ name: stripRanchPrefix(p.nameJp || '', ctx).slice(0, 5), fullName: p.nameJp, exp: ex, isSp2, isTriple: Boolean(res.isQualityTriple) });
     });
     pairScores.sort((a, b) => b.exp - a.exp);
     const avgExp = validCnt > 0 ? Number((sumExp / validCnt).toFixed(1)) : 0;
@@ -399,7 +399,7 @@ export function renderCullSubTab(container, opts = {}) {
     });
   }
 
-  const refNames = res.refPartners.slice(0, 6).map((p) => String(p.nameJp || '').replace(/^アキラ/, '').slice(0, 5)).join('、');
+  const refNames = res.refPartners.slice(0, 6).map((p) => stripRanchPrefix(p.nameJp || '', APP).slice(0, 5)).join('、');
   const S_BDG = 'font-size:10px;padding:1px 5px';
 
   container.innerHTML = `<div class="card" style="padding:9px 10px;margin-bottom:8px;border-color:rgba(248,113,113,0.4)">

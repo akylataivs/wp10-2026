@@ -1,9 +1,9 @@
-// WP10 2026 V5.9.4 — 獨立高階沙盤彈窗（🧪 F1 一代洗血模擬器 ＆ 🎯 單年度 5 月衝突排程初稿｜全雙語對齊）
-// 嚴格獨立成檔，絕不觸碰 35.20 KB 紅燈檔 ui_ranch_modal.js
+// WP10 2026 V6.0.4 — 獨立高階沙盤彈窗（🧪 F1 一代洗血模擬器 ＆ 🎯 單年度 5 月衝突排程初稿）
+// 徹底拔除寫死 5 匹外父與 10 匹上限：動態讀取 01 種馬／待買／08 副系 ＋ 2.1 萬筆全庫自由搜尋外父
 import { APP, toast, openModalWithHistory, closeTopModal } from './api.js';
-import { escHtml, normKey, buildGraphIndex, formatHorseName, formatHorseNameHtml, getOutcrossSiresList } from './engine_graph.js';
-import { resolveCoreBranchSires, getHorseMark } from './engine_filter_sort.js';
-import { loadStrategyProfile, getRoleFromNote } from './engine_strategy.js';
+import { escHtml, normKey, classifyMasterSource, buildGraphIndex, formatHorseName, formatHorseNameHtml, getOutcrossSiresList } from './engine_graph.js';
+import { resolveCoreBranchSires } from './engine_filter_sort.js';
+import { loadStrategyProfile, getRoleFromNote, stripRanchPrefix } from './engine_strategy.js';
 import {
   simulateWashoutDaughter, scanWashoutCandidates, formatWashoutPacketForAI, solveMayBreedingSchedule
 } from './engine_washout.js';
@@ -11,6 +11,7 @@ import { getAssignMap, saveBreedAssignYear } from './ui_strategy_bar.js';
 
 const SB = {
   tab: 'washout', extSireKey: '', mareKey: '__ALL__',
+  extSearch: '', customExtSire: null, focusExtSearch: false,
   assumeGreat: true, simEstablish: true, sim3C: false,
   solverAvoidST: true, solverAllowInb: false, quotaMap: {}, lastSolve: null
 };
@@ -20,41 +21,64 @@ const fmtOwned_ = (nameOrObj, owned = true) => {
   return fn.secondary ? `${fn.primary} (${fn.secondary})` : fn.primary;
 };
 
-function collectExtSires_(g) {
+export function collectDynamicWashoutSires(g, ctx = APP, customSire = null) {
   const out = [], seen = new Set();
-  const push = (s, tag) => {
+  const push = (s, tag, owned = false) => {
     if (!s || s.sex !== '牡') return;
-    const k = `${normKey(s.nameJp)}_${Number(s.birthYear) || 0}`;
+    const k = `${normKey(s.nameJp || s.nameEn)}_${Number(s.birthYear) || 0}`;
     if (!k || seen.has(k)) return;
     seen.add(k);
-    out.push({ key: k, sire: s, label: `${tag}${formatHorseName(s, { owned: false }, APP).primary} (${s.birthYear || '?'})` });
+    const disp = formatHorseName(s, { owned }, ctx).primary;
+    out.push({ key: k, sire: s, label: `${tag}${disp} (${s.birthYear || '?'})` });
   };
-  ['ニジンスキー', 'アローエクスプレス', 'ヘイロー', 'セクレタリアト', 'レイズアネイティヴ'].forEach((nm) => {
-    const hit = g.lookupHorse(nm);
-    if (hit) push(hit, '👑');
+  if (customSire) push(customSire, '🔍', false);
+  (ctx.ranch || []).filter((h) => h && h.sex === '牡' && ['在籍中', '現役中', '幼駒'].includes(h.ranchStatus)).forEach((h) => push(h, '🏠', true));
+  (ctx.ranch || []).filter((h) => h && h.sex === '牡' && ['待買清單', '🌟未來副系種馬'].includes(h.ranchStatus)).forEach((h) => push(h, '🛒', false));
+  getOutcrossSiresList(ctx).forEach((o) => {
+    const h = g ? g.lookupHorse(o.name) : null;
+    if (h) push(h, '🌟', false);
+    else if (o.name) push({ nameJp: o.name, birthYear: o.birthYear || 0, sex: '牡', region: o.region || 'US' }, '🌟', false);
   });
-  getOutcrossSiresList(APP).forEach((o) => { const h = g.lookupHorse(o.name); if (h) push(h, '🌟'); });
-  (APP.ranch || []).filter((h) => h.sex === '牡' && ['在籍中', '待買清單', '🌟未來副系種馬'].includes(h.ranchStatus)).forEach((h) => push(h, '🏠'));
   return out;
+}
+
+export function searchMasterStallions(query, master = [], limit = 12) {
+  const q = String(query || '').trim().toLowerCase();
+  if (q.length < 2) return [];
+  const hits = [];
+  for (let i = 0; i < (master || []).length; i++) {
+    const h = master[i];
+    if (!h || h.sex !== '牡') continue;
+    const src = classifyMasterSource(h);
+    if (src.isExternalAncestor || src.isRetireStub) continue;
+    if (String(h.nameJp || '').toLowerCase().includes(q) || String(h.nameEn || '').toLowerCase().includes(q)) {
+      hits.push(h);
+      if (hits.length >= limit) break;
+    }
+  }
+  return hits;
 }
 
 export function openWashoutSandboxModal(initialTab = 'washout', onApplied = null) {
   const body = document.getElementById('editModalBody');
   if (!body) return;
   SB.tab = initialTab === 'solver' ? 'solver' : 'washout';
-  const gy = Number(APP.gameYear) || 1972;
+  const gy = Number(APP.gameYear) || 1968;
   const g = buildGraphIndex(APP);
   const prof = loadStrategyProfile(APP);
   const branchSires = resolveCoreBranchSires(APP, g, prof);
-  const extPool = collectExtSires_(g);
-  if (!SB.extSireKey && extPool.length) SB.extSireKey = extPool[0].key;
   const ranchMares = (APP.ranch || []).filter((h) => h.sex === '牝' && h.ranchStatus === '在籍中');
-  const ranchSires = [
-    ...(APP.ranch || []).filter((h) => h.sex === '牡' && ['在籍中', '現役中', '幼駒'].includes(h.ranchStatus)),
-    ...extPool.slice(0, 5).map((x) => x.sire)
-  ].filter((v, i, a) => v && a.findIndex((x) => normKey(x.nameJp) === normKey(v.nameJp)) === i).slice(0, 10);
 
   const renderInner = () => {
+    const extPool = collectDynamicWashoutSires(g, APP, SB.customExtSire);
+    if ((!SB.extSireKey || !extPool.some((x) => x.key === SB.extSireKey)) && extPool.length) {
+      SB.extSireKey = extPool[0].key;
+    }
+    const ranchSires = [
+      ...(APP.ranch || []).filter((h) => h && h.sex === '牡' && ['在籍中', '現役中', '幼駒'].includes(h.ranchStatus)),
+      ...extPool.map((x) => x.sire)
+    ].filter((v, i, a) => v && a.findIndex((x) => normKey(x.nameJp) === normKey(v.nameJp)) === i);
+
     if (SB.tab === 'washout') {
       const extObj = (extPool.find((x) => x.key === SB.extSireKey) || extPool[0] || {}).sire || null;
       const targetMares = SB.mareKey === '__ALL__'
@@ -70,9 +94,10 @@ export function openWashoutSandboxModal(initialTab = 'washout', onApplied = null
           : targetMares.map((m) => simulateWashoutDaughter(extObj, m, branchSires, swOpts, APP)))
         : [];
       const bCols = branchSires.map((b) => b.label);
+      const masterHits = searchMasterStallions(SB.extSearch, APP.master || [], 12);
 
       body.innerHTML = `<div class="card-hd">
-        <div class="card-title">🧪 V5.7 高階沙盤（零誤差 F1 洗血 ＆ 單季 5 月排程初稿）</div>
+        <div class="card-title">🧪 高階沙盤（零誤差 F1 洗血 ＆ 單季 5 月排程初稿）</div>
         <button type="button" class="btn sm" id="sbClose">✕</button>
       </div>
       <div class="mode-tabs" style="margin-bottom:7px">
@@ -81,11 +106,13 @@ export function openWashoutSandboxModal(initialTab = 'washout', onApplied = null
       </div>
       <div class="ctl-row">
         <span class="filter-lbl">外系公馬：</span>
-        <select id="sbExtSel" class="w-auto">${extPool.map((x) => `<option value="${escHtml(x.key)}" ${SB.extSireKey === x.key ? 'selected' : ''}>${escHtml(x.label)}</option>`).join('')}</select>
+        <select id="sbExtSel" class="w-auto">${extPool.length ? extPool.map((x) => `<option value="${escHtml(x.key)}" ${SB.extSireKey === x.key ? 'selected' : ''}>${escHtml(x.label)}</option>`).join('') : '<option value="">(尚無牧場/08公馬，請從下方搜尋主庫)</option>'}</select>
+        <input type="search" id="sbExtSearch" value="${escHtml(SB.extSearch)}" placeholder="🔍 搜2.1萬筆任一公馬(日/英)..." style="width:185px;padding:3px 7px;font-size:11.5px">
         <span class="filter-lbl">牧場母馬：</span>
         <select id="sbMareSel" class="w-auto"><option value="__ALL__" ${SB.mareKey === '__ALL__' ? 'selected' : ''}>🔍 批次掃描全在籍母馬 (${ranchMares.length}匹)</option>${ranchMares.map((m) => { const mk = `${normKey(m.nameJp)}_${Number(m.birthYear) || 0}`; return `<option value="${escHtml(mk)}" ${SB.mareKey === mk ? 'selected' : ''}>${escHtml(fmtOwned_(m, true))} (仔${m.subOutput || 0})</option>`; }).join('')}</select>
         <button type="button" class="btn sm primary" id="sbCopyWash" style="margin-left:auto">📋 複製洗血試算給AI</button>
       </div>
+      ${masterHits.length ? `<div class="chip-bar" style="margin-bottom:5px"><span class="filter-lbl">🔍 主庫公馬命中：</span>${masterHits.map((s, hi) => `<button type="button" class="chip sm sb-pick-ext" data-hi="${hi}">⚡ ${escHtml(formatHorseName(s, { owned: false }, APP).primary)} (${s.birthYear || '?'}・仔${s.subOutput || 0})</button>`).join('')}</div>` : ''}
       <div class="ctl-row" style="margin-bottom:6px">
         <label class="chk-lbl"><input type="checkbox" id="sbSwGreat" ${SB.assumeGreat ? 'checked' : ''} class="w-auto">👑假設外父具大種／雙因子(母父◎+4)</label>
         <label class="chk-lbl"><input type="checkbox" id="sbSwEst" ${SB.simEstablish ? 'checked' : ''} class="w-auto">⚡模擬外父獨立立系(現況➜立系後)</label>
@@ -105,7 +132,7 @@ export function openWashoutSandboxModal(initialTab = 'washout', onApplied = null
             return `<td style="text-align:center;font-weight:800;color:${b.activeExplosion >= 30 ? 'var(--green)' : 'var(--accent)'}">✅${b.activeExplosion}${dStr}</td>`;
           }).join('')}
           <td style="text-align:center;font-weight:700">${r.avgReturnExp}</td>
-        </tr>`).join('') || '<tr><td colspan="8" class="muted">請選擇外系公馬與牧場母馬。</td></tr>'}</tbody>
+        </tr>`).join('') || '<tr><td colspan="8" class="muted">請選擇外系公馬（或從搜尋框點選主庫公馬）與牧場母馬。</td></tr>'}</tbody>
       </table></div>`;
 
       body.querySelector('#sbClose')?.addEventListener('click', () => closeTopModal(false));
@@ -115,6 +142,20 @@ export function openWashoutSandboxModal(initialTab = 'washout', onApplied = null
       body.querySelector('#sbSwGreat')?.addEventListener('change', (e) => { SB.assumeGreat = e.target.checked; renderInner(); });
       body.querySelector('#sbSwEst')?.addEventListener('change', (e) => { SB.simEstablish = e.target.checked; renderInner(); });
       body.querySelector('#sbSw3C')?.addEventListener('change', (e) => { SB.sim3C = e.target.checked; renderInner(); });
+      const sEl = body.querySelector('#sbExtSearch');
+      if (SB.focusExtSearch && sEl) { SB.focusExtSearch = false; sEl.focus(); sEl.setSelectionRange(sEl.value.length, sEl.value.length); }
+      let comp = false, tmr = null;
+      sEl?.addEventListener('compositionstart', () => { comp = true; });
+      sEl?.addEventListener('compositionend', () => { comp = false; SB.extSearch = sEl.value; SB.focusExtSearch = true; renderInner(); });
+      sEl?.addEventListener('input', () => { if (comp) return; clearTimeout(tmr); tmr = setTimeout(() => { SB.extSearch = sEl.value; SB.focusExtSearch = true; renderInner(); }, 180); });
+      body.querySelectorAll('.sb-pick-ext').forEach((b) => b.addEventListener('click', () => {
+        const hit = masterHits[Number(b.dataset.hi)]; if (!hit) return;
+        SB.customExtSire = hit;
+        SB.extSireKey = `${normKey(hit.nameJp || hit.nameEn)}_${Number(hit.birthYear) || 0}`;
+        SB.extSearch = '';
+        toast(`🔍 已載入外系公馬：${formatHorseName(hit, { owned: false }, APP).primary}`);
+        renderInner();
+      }));
       body.querySelector('#sbCopyWash')?.addEventListener('click', async () => {
         const txt = formatWashoutPacketForAI(results, {}, APP);
         await navigator.clipboard.writeText(txt).catch(() => {});
@@ -135,7 +176,7 @@ export function openWashoutSandboxModal(initialTab = 'washout', onApplied = null
     SB.lastSolve = solved;
 
     body.innerHTML = `<div class="card-hd">
-      <div class="card-title">🎯 ${gy} 年 5 月衝突排程初稿（SPFA 最小費用最大流・保留手動 🔒 鎖定）</div>
+      <div class="card-title">🎯 ${gy} 年 5 月衝突排程初稿（SPFA 最小費用最大流・全軍 ${ranchSires.length} 匹不截斷）</div>
       <button type="button" class="btn sm" id="sbClose">✕</button>
     </div>
     <div class="mode-tabs" style="margin-bottom:7px">
@@ -152,7 +193,7 @@ export function openWashoutSandboxModal(initialTab = 'washout', onApplied = null
     <div class="chip-bar" style="margin-bottom:6px">
       ${solved.sireSummary.map((s) => {
         const k = normKey(s.name);
-        return `<span class="spec-chip" style="gap:3px"><strong>${escHtml(s.name.replace(/^アキラ/, '').slice(0, 5))}</strong> ${s.total}/${s.maxQuota} <input type="number" class="sv-qmax" data-sk="${escHtml(k)}" value="${s.maxQuota}" min="0" max="30" style="width:40px;padding:1px 3px;font-size:10.5px" title="本年上限"></span>`;
+        return `<span class="spec-chip" style="gap:3px"><strong>${escHtml(stripRanchPrefix(s.name, APP).slice(0, 5))}</strong> ${s.total}/${s.maxQuota} <input type="number" class="sv-qmax" data-sk="${escHtml(k)}" value="${s.maxQuota}" min="0" max="30" style="width:40px;padding:1px 3px;font-size:10.5px" title="本年上限"></span>`;
       }).join('')}
     </div>
     <div class="tbl-wrap" style="max-height:330px;overflow-y:auto"><table>

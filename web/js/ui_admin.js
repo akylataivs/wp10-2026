@@ -6,13 +6,80 @@
  * 3. 🛠️ 修補＆診斷新增：「🔎 一鍵掃描同名／年代錯亂祖先」（點馬名直跳百科核對＋複製清單）與折疊抽屜「📦 舊封存紀錄檢視／還原／清空」
  */
 
-import { APP, gasCall, toast, switchTab, idbClearAll, loadMasterData, exportLocalSnapshotJson, syncHotSmart } from './api.js';
+import { APP, gasCall, toast, switchTab, idbDelete, idbClearAll, loadMasterData, exportLocalSnapshotJson, syncHotSmart } from './api.js';
 import {
   escHtml, compareGojuon, invalidateGraph,
   getBannedRootList, buildBannedDescendantSet
 } from './engine_graph.js';
 import { evalSystemPopularity, scanPedigreeAnomalies } from './engine_filter_sort.js';
 import { renderKanaAdminPanel } from './ui_kana_panel.js';
+import { STRATEGY_PARAM_KEY, BREED_ASSIGN_PARAM_KEY, BRANCH_GOALS_PARAM_KEY, CHRONICLE_PARAM_KEY, DEFAULT_STRATEGY_PROFILE, upsertScheduleParam } from './engine_strategy.js';
+
+
+const SAVE_RECORD_08_KEYS_ = [STRATEGY_PARAM_KEY, BREED_ASSIGN_PARAM_KEY, BRANCH_GOALS_PARAM_KEY, CHRONICLE_PARAM_KEY];
+
+export function buildResetScheduleParams(scheduleParams = [], opts = {}) {
+  if (!Array.isArray(scheduleParams) || !scheduleParams.length) return [];
+  let next = scheduleParams.map((p) => Object.assign({}, p));
+  const cleanProf = JSON.parse(JSON.stringify(DEFAULT_STRATEGY_PROFILE));
+  const patchKey = (k, val, cat, desc) => {
+    const idx = next.findIndex((p) => p && p.key === k);
+    if (idx >= 0) next[idx].value = val;
+    else {
+      const up = upsertScheduleParam(next, k, val, cat, desc);
+      if (up.ok) next = up.params;
+    }
+  };
+  patchKey(STRATEGY_PARAM_KEY, JSON.stringify(cleanProf), '戰略憲法', 'PS5憲法(重開新局已清空舊錨點)');
+  patchKey(BREED_ASSIGN_PARAM_KEY, '{}', '戰略憲法', '年度配種鎖定(近2季)');
+  patchKey(BRANCH_GOALS_PARAM_KEY, '[]', '始祖宏觀', '分家目標看板');
+  patchKey(CHRONICLE_PARAM_KEY, '[]', '始祖宏觀', '存檔編年史15行');
+  if (opts.clearBanned) {
+    const bi = next.findIndex((p) => p && p.key === 'BANNED_HISTORICAL_HORSES');
+    if (bi >= 0) next[bi].value = '';
+  }
+  return next;
+}
+
+export async function clearLocalBrowserMemory(opts = {}, ctx = APP) {
+  const removed = [];
+  const ls = typeof localStorage !== 'undefined' ? localStorage : null;
+  const rmKey = (k) => {
+    if (!ls || k === 'wp10_v5_api_cfg') return;
+    if (ls.getItem(k) !== null) { ls.removeItem(k); removed.push(k); }
+  };
+  const rmPrefix = (pfx) => {
+    if (!ls) return;
+    const ks = [];
+    for (let i = 0; i < ls.length; i++) { const k = ls.key(i); if (k && k.startsWith(pfx) && k !== 'wp10_v5_api_cfg') ks.push(k); }
+    ks.forEach(rmKey);
+  };
+  if (opts.lsYear !== false) {
+    rmKey('wp10_v5_year'); rmKey('wp10_v5_win');
+    if (ls) { ls.setItem('wp10_v5_year', '1968'); ls.setItem('wp10_v5_win', 'BEFORE_APR'); }
+    if (ctx) { ctx.gameYear = 1968; ctx.editWindow = 'BEFORE_APR'; }
+    if (typeof document !== 'undefined') {
+      const yEl = document.getElementById('globalYear'), wEl = document.getElementById('globalWindow');
+      if (yEl) yEl.value = 1968;
+      if (wEl) wEl.value = 'BEFORE_APR';
+    }
+  }
+  if (opts.lsMarks !== false) rmKey('wp10_v55_local_marks');
+  if (opts.lsAssign !== false) rmPrefix('wp10_v55_breed_assign_');
+  if (opts.lsAi !== false) { rmKey('wp10_v56_ai_export_logs'); rmKey('wp10_v56_ai_last_snapshot'); rmKey('wp10_v56_ai_sent_map'); }
+  if (opts.lsPs5 !== false) rmPrefix('wp10_v55_ps5_copy_chk_');
+  if (opts.lsMxSort !== false) {
+    ['wp10_v593_mx_pool', 'wp10_v594_mx_ysub', 'wp10_v594_mx_th', 'wp10_v595_mx_mth', 'wp10_v601_mx_bwish', 'wp10_v604_mx_flex_state', 'wp10_v604_mx_presets_v1'].forEach(rmKey);
+    rmPrefix('wp10_v55_sort_');
+  }
+  let idbCleared = false;
+  if (opts.idbSheets !== false) {
+    idbCleared = await idbDelete('sheets_snapshot');
+  }
+  if (ctx && typeof ctx.clearStagedOnReload === 'function') ctx.clearStagedOnReload();
+  if (ctx && typeof ctx.emit === 'function') { invalidateGraph(); ctx.emit('all'); }
+  return { removedCount: removed.length, removedKeys: removed, idbCleared };
+}
 
 const A = { sub: 'systems', sysQ: '', ancQ: '', ancYear: 'ALL', ancSort: 'sheet', scanRes: null };
 
@@ -151,6 +218,47 @@ export function renderAdmin() {
         `}
       </div>` : ''}
 
+      
+      <div class="reset-center-box">
+        <div class="card-hd" style="margin-bottom:6px">
+          <div class="card-title" style="color:var(--gold)">🧹 重新開局／記憶資料清除中心（免改 GAS）</div>
+          <span class="badge b-ok">🛡️ 永遠保留：GAS連線金鑰・2.1萬筆主庫・02/03/04/06/07原典表</span>
+        </div>
+        <div class="grid-2">
+          <div class="prog-box">
+            <div class="reset-layer-hd">① 清空本機瀏覽器記憶（不影響雲端試算表）</div>
+            <div style="display:flex;flex-direction:column;gap:4px;font-size:11.5px;margin:6px 0">
+              <label class="chk-lbl"><input type="checkbox" id="rcLsYear" checked class="w-auto">舊檔年份與時窗（重置為 <b>1968 年・3月前</b>）</label>
+              <label class="chk-lbl"><input type="checkbox" id="rcLsMarks" checked class="w-auto">本機印記 (wp10_v55_local_marks)</label>
+              <label class="chk-lbl"><input type="checkbox" id="rcLsAssign" checked class="w-auto">配種鎖本機快取 (wp10_v55_breed_assign_*)</label>
+              <label class="chk-lbl"><input type="checkbox" id="rcLsAi" checked class="w-auto">AI 戰情包歷程與差異快照</label>
+              <label class="chk-lbl"><input type="checkbox" id="rcLsPs5" checked class="w-auto">PS5 Edit 照抄打勾紀錄</label>
+              <label class="chk-lbl"><input type="checkbox" id="rcLsMxSort" checked class="w-auto">矩陣海選條件與多重排序記憶</label>
+              <label class="chk-lbl"><input type="checkbox" id="rcIdbSheets" checked class="w-auto">IndexedDB 舊試算表快照（保留 2.1 萬筆主庫）</label>
+            </div>
+            <button type="button" class="btn sm warn" id="adExecLocalReset">🧹 清空已勾選本機記憶</button>
+          </div>
+          <div class="prog-box reset-danger-box">
+            <div class="reset-layer-hd" style="color:var(--red)">② 清空雲端舊存檔（寫入試算表・需輸入確認字樣）</div>
+            <div style="display:flex;flex-direction:column;gap:5px;font-size:11.5px;margin:6px 0">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <label class="chk-lbl"><input type="checkbox" id="rcCl01" class="w-auto">01 牧場表 (${(APP.ranch || []).length}筆)</label>
+                <select id="rcCl01Mode" class="w-auto" style="padding:1px 5px;font-size:11px"><option value="ARCHIVE_ALL">先全轉「舊檔封存」</option><option value="DELETE_ALL">徹底全刪清空</option></select>
+              </div>
+              <label class="chk-lbl"><input type="checkbox" id="rcCl05" class="w-auto">05 現役賽馬表全清 (${(APP.activeHorses || []).length}筆)</label>
+              <label class="chk-lbl"><input type="checkbox" id="rcCl08" class="w-auto">08 表 4 顆存檔紀錄鍵（3+1錨點／配種鎖／目標／編年史）</label>
+              <label class="chk-lbl" style="margin-left:16px"><input type="checkbox" id="rcCl08Ban" class="w-auto">連同清空 08 表封殺清單 (BANNED_HISTORICAL_HORSES)</label>
+              <label class="chk-lbl"><input type="checkbox" id="rcCl09" class="w-auto">09 幼駒觀察庫全清 (${(APP.foals || []).length}筆・逐列刪除)</label>
+            </div>
+            <div class="ctl-row" style="margin:6px 0 0;gap:5px">
+              <input type="text" id="adResetConfirmTxt" class="reset-confirm-inp" placeholder="請輸入「重開新局」或 RESET 解鎖" style="flex:1;min-width:155px;padding:3px 7px;font-size:11.5px">
+              <button type="button" class="btn sm danger" id="adExecCloudReset" disabled>🔥 執行清空雲端舊檔</button>
+            </div>
+            <div id="adResetStatus" class="muted" style="font-size:11px;margin-top:4px"></div>
+          </div>
+        </div>
+      </div>
+
       <details class="acc" style="margin-top:9px">
         <summary>📦 舊封存紀錄檢視／還原／清空（共 ${archivedList.length} 筆・已移出我的牧場主介面）</summary>
         <div style="margin-top:7px">
@@ -267,6 +375,83 @@ export function renderAdmin() {
     });
     pane.querySelector('#adHotNow')?.addEventListener('click', () => syncHotSmart(false));
     pane.querySelector('#adBackup')?.addEventListener('click', () => exportLocalSnapshotJson());
+    pane.querySelector('#adExecLocalReset')?.addEventListener('click', async () => {
+      const opts = {
+        lsYear: pane.querySelector('#rcLsYear')?.checked,
+        lsMarks: pane.querySelector('#rcLsMarks')?.checked,
+        lsAssign: pane.querySelector('#rcLsAssign')?.checked,
+        lsAi: pane.querySelector('#rcLsAi')?.checked,
+        lsPs5: pane.querySelector('#rcLsPs5')?.checked,
+        lsMxSort: pane.querySelector('#rcLsMxSort')?.checked,
+        idbSheets: pane.querySelector('#rcIdbSheets')?.checked
+      };
+      const res = await clearLocalBrowserMemory(opts, APP);
+      toast(`🧹 本機記憶已清除（清理 ${res.removedCount} 項鍵值${res.idbCleared ? '＋舊表快照' : ''}；已保留連線金鑰與2.1萬筆主庫）`, 3800);
+      renderAdmin();
+    });
+    const confInp = pane.querySelector('#adResetConfirmTxt');
+    const cloudBtn = pane.querySelector('#adExecCloudReset');
+    const syncConfirm = () => {
+      if (!confInp || !cloudBtn) return;
+      const v = confInp.value.trim().toUpperCase();
+      cloudBtn.disabled = !(v === '重開新局' || v === 'RESET');
+    };
+    confInp?.addEventListener('input', syncConfirm);
+    cloudBtn?.addEventListener('click', async () => {
+      const do01 = pane.querySelector('#rcCl01')?.checked;
+      const mode01 = pane.querySelector('#rcCl01Mode')?.value || 'ARCHIVE_ALL';
+      const do05 = pane.querySelector('#rcCl05')?.checked;
+      const do08 = pane.querySelector('#rcCl08')?.checked;
+      const do08Ban = pane.querySelector('#rcCl08Ban')?.checked;
+      const do09 = pane.querySelector('#rcCl09')?.checked;
+      if (!do01 && !do05 && !do08 && !do09) return toast('請至少勾選一項雲端舊存檔');
+      if (!confirm('確定執行清空所勾選的雲端舊存檔？（02/03/04/06/07 原典表完全不動）')) return;
+      cloudBtn.disabled = true;
+      const stEl = pane.querySelector('#adResetStatus');
+      const doneNotes = [];
+      try {
+        if (do01) {
+          if (stEl) stEl.textContent = '⏳ 正在處理 01 牧場表...';
+          const nextRanch = mode01 === 'DELETE_ALL' ? [] : (APP.ranch || []).map((h) => Object.assign({}, h, { ranchStatus: '舊檔封存' }));
+          await gasCall('saveRanch', { ranchList: nextRanch, force: true });
+          APP.ranch = nextRanch;
+          doneNotes.push(mode01 === 'DELETE_ALL' ? '01全清' : '01轉封存');
+        }
+        if (do05) {
+          if (stEl) stEl.textContent = '⏳ 正在清空 05 現役表...';
+          await gasCall('saveActive', { activeList: [], force: true });
+          APP.activeHorses = []; APP.scheduleDirty = false;
+          doneNotes.push('05全清');
+        }
+        if (do08) {
+          if (stEl) stEl.textContent = '⏳ 正在重置 08 表存檔紀錄鍵...';
+          const nextSp = buildResetScheduleParams(APP.scheduleParams || [], { clearBanned: Boolean(do08Ban) });
+          if (nextSp.length) {
+            const r = await gasCall('saveParams', { scheduleParams: nextSp });
+            APP.scheduleParams = Array.isArray(r.scheduleParams) ? r.scheduleParams : nextSp;
+            doneNotes.push(do08Ban ? '08存檔鍵+封殺清空' : '08存檔鍵重置');
+          }
+        }
+        if (do09) {
+          const foalsDesc = (APP.foals || []).slice().sort((a, b) => (Number(b.rowIndex) || 0) - (Number(a.rowIndex) || 0));
+          for (let i = 0; i < foalsDesc.length; i++) {
+            if (stEl) stEl.textContent = `⏳ 正在清空 09 幼駒表 (${i + 1}/${foalsDesc.length})...`;
+            await gasCall('deleteFoal', { rowIndex: foalsDesc[i].rowIndex, foal: foalsDesc[i] });
+          }
+          APP.foals = [];
+          doneNotes.push(`09清空${foalsDesc.length}筆`);
+        }
+        await idbDelete('sheets_snapshot');
+        invalidateGraph(); APP.emit('all');
+        if (confInp) confInp.value = '';
+        toast(`✅ 雲端舊存檔清理完成（${doneNotes.join('・')}）！`, 4200);
+        renderAdmin();
+      } catch (e) {
+        if (stEl) stEl.textContent = '❌ 清理中斷：' + e.message;
+        toast('❌ 雲端清理失敗：' + e.message, 5000);
+        syncConfirm();
+      }
+    });
     pane.querySelector('#adReloadGz')?.addEventListener('click', async () => { await idbClearAll(); await loadMasterData(true); toast('✅ 已重載主庫'); });
   }
 }

@@ -6,7 +6,7 @@ import { normKey, compareGojuon } from './engine_dict.js';
 import { buildGraphIndex, predictEstablishTrait, parseCoatInfo } from './engine_graph.js';
 import { calcBreedingV51 } from './engine_breeding.js';
 import { calcBroodmareRetireCountdown, resolveCoreBranchSires } from './engine_filter_sort.js';
-import { loadStrategyProfile } from './engine_strategy.js';
+import { loadStrategyProfile, stripRanchPrefix } from './engine_strategy.js';
 
 function inferWashoutCoat_(sire, mare, ctx) {
   const sc = parseCoatInfo(sire && sire.coat, ctx, sire);
@@ -123,7 +123,7 @@ export function simulateWashoutDaughter(extSire, mare, targetBranchSires = null,
   const facilityMode = opts.facilityMode || prof.facilityMode || 'NORM_3';
 
   const branchEntries = (Array.isArray(targetBranchSires) && targetBranchSires.length)
-    ? targetBranchSires.map((it) => (it && it.sire ? it : { sire: it, label: String((it && it.nameJp) || '?').replace(/^アキラ/, '').slice(0, 4) }))
+    ? targetBranchSires.map((it) => (it && it.sire ? it : { sire: it, label: stripRanchPrefix((it && it.nameJp) || '?', ctx).slice(0, 4) }))
     : resolveCoreBranchSires(ctx, g, prof);
 
   const f1Res = calcBreedingV51(extSire, mare, { graph: g, preset: ctx.preset || 'presetA', facilityMode, strategyProfile: prof }, ctx);

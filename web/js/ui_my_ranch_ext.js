@@ -12,7 +12,7 @@ import {
   ROLE_LIST, ROLE_LABELS, ROLE_RANK, loadStrategyProfile, getRoleFromNote,
   evaluateFictionalHorse, suggestRoleFromFictionalEval, isOwnHomebredHorse
 } from './engine_strategy.js';
-import { applyBatchRoleChange } from './ui_strategy_bar.js';
+import { applyBatchRoleChange, saveStrategyProfileUpdate } from './ui_strategy_bar.js';
 import { buildMareMeritMap } from './engine_ai_pack.js';
 import { formatAgeBadgeSpec, getEffectiveRole, renderCullSubTab } from './ui_cull_tab.js';
 
@@ -346,6 +346,61 @@ function syncActiveCardWaveBadge_(card, act, m01) {
   }
 }
 
+
+const ABCD_META_ = [
+  ['A', 'JP親#1 (A分家)'],
+  ['B', 'US親#2 (B分家)'],
+  ['C', 'EU親#3 (C分家)'],
+  ['D', '本家不升親 (D)']
+];
+
+export function toggleHorseBranchAnchor(horseName, branchKey, ctx = APP) {
+  const nm = String(horseName || '').trim(), nk = normKey(nm);
+  if (!nk || !['A', 'B', 'C', 'D'].includes(branchKey)) return null;
+  const prof = loadStrategyProfile(ctx);
+  const nextBranches = {};
+  ['A', 'B', 'C', 'D'].forEach((bk) => {
+    const b = (prof.branches && prof.branches[bk]) || { region: bk === 'A' ? 'JP' : (bk === 'B' ? 'US' : (bk === 'C' ? 'EU' : 'ALL')), label: bk, anchors: [] };
+    nextBranches[bk] = { region: b.region, label: b.label, anchors: Array.isArray(b.anchors) ? b.anchors.slice() : [] };
+  });
+  const list = nextBranches[branchKey].anchors;
+  const had = list.some((x) => normKey(x) === nk);
+  nextBranches[branchKey].anchors = had ? list.filter((x) => normKey(x) !== nk) : [...list, nm];
+  return { branches: nextBranches, added: !had, branchKey, horseName: nm };
+}
+
+function syncStallionAbcdBar_(card, horse, prof) {
+  if (!card || !horse || horse.sex !== '牡' || !horse.nameJp) return;
+  const actions = card.querySelector('.hc-actions');
+  if (!actions) return;
+  const nk = normKey(horse.nameJp);
+  const activeFlags = ABCD_META_.map(([bk]) => {
+    const arr = (prof && prof.branches && prof.branches[bk] && prof.branches[bk].anchors) || [];
+    return arr.some((x) => normKey(x) === nk) ? '1' : '0';
+  }).join('');
+  let bar = actions.querySelector('.abcd-bar');
+  if (!bar) {
+    bar = document.createElement('span');
+    bar.className = 'abcd-bar';
+    bar.innerHTML = `<span class="abcd-lbl" title="一鍵點亮 3+1 分家錨點（暫存至待存條寫入 08 表）">3+1:</span>${ABCD_META_.map(([bk, tip]) => `<button type="button" class="abcd-btn abcd-${bk.toLowerCase()}" data-bk="${bk}" title="點亮/取消 ${escHtml(tip)}">${bk}</button>`).join('')}`;
+    bar.querySelectorAll('.abcd-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const res = toggleHorseBranchAnchor(horse.nameJp, btn.dataset.bk, APP);
+        if (!res) return;
+        await saveStrategyProfileUpdate({ branches: res.branches });
+      });
+    });
+    actions.appendChild(bar);
+  }
+  if (bar.dataset.abcdSig !== activeFlags) {
+    bar.dataset.abcdSig = activeFlags;
+    bar.querySelectorAll('.abcd-btn').forEach((btn, i) => {
+      const wantOn = activeFlags[i] === '1';
+      if (btn.classList.contains('on') !== wantOn) btn.classList.toggle('on', wantOn);
+    });
+  }
+}
+
 function applyMyRanchExtToDom_(pane) {
   if (!pane) return;
   mountCullTabBtn_(pane);
@@ -399,6 +454,9 @@ function applyMyRanchExtToDom_(pane) {
     }
     if (cat === 'active' && act) {
       syncActiveCardWaveBadge_(card, act, m01);
+    }
+    if (h && h.sex === '牡' && (cat === 'stallions' || cat === 'active' || cat === 'foals01')) {
+      syncStallionAbcdBar_(card, h, prof);
     }
     if (h && cat === 'mares') {
       const retCd = calcBroodmareRetireCountdown(h, Number(APP.gameYear) || 1972, g.lookupMasterExact(h));

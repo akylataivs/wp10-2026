@@ -13,7 +13,7 @@ import { normKey, compareGojuon, classifyMasterSource, isAceHorse } from './engi
 import { countAbilityFactors, cleanPlaceholder, mergeHorseWithMaster } from './engine_params.js';
 import { isClassicalFakeYear1930, buildGraphIndex } from './engine_pedigree.js';
 import { parseCoatInfo } from './engine_graph.js';
-import { isHorseHistorical, getRoleFromNote, setRoleTagInNote, ROLE_LIST, ROLE_LABELS, loadStrategyProfile, shouldShowByFillyPolicy } from './engine_strategy.js';
+import { isHorseHistorical, getRoleFromNote, setRoleTagInNote, ROLE_LIST, ROLE_LABELS, loadStrategyProfile, shouldShowByFillyPolicy, stripRanchPrefix } from './engine_strategy.js';
 export { getRoleFromNote, setRoleTagInNote, ROLE_LIST, ROLE_LABELS };
 export const MARK_LIST = ['', '★', '◎', '◯', '▲', '△'];
 export const MARK_RANK = { '★': 5, '◎': 4, '◯': 3, '▲': 2, '△': 1, '': 0 };
@@ -580,7 +580,7 @@ export function resolveCoreBranchSires(ctx = APP, g = null, profile = null) {
     const nk = normKey(s.nameJp || s.nameEn);
     if (!nk || seen.has(nk)) return;
     seen.add(nk);
-    out.push({ sire: s, label: tag || String(s.nameJp || s.nameEn).replace(/^アキラ/, '').slice(0, 4) });
+    out.push({ sire: s, label: tag || stripRanchPrefix(s.nameJp || s.nameEn, ctx).slice(0, 4) });
   };
   if (prof && prof.branches) {
     ['A', 'B', 'C'].forEach((bk) => {
@@ -588,7 +588,7 @@ export function resolveCoreBranchSires(ctx = APP, g = null, profile = null) {
       const anc = b && Array.isArray(b.anchors) && b.anchors[0];
       if (!anc) return;
       const hit = ranch.find((h) => normKey(h.nameJp) === normKey(anc)) || graph.lookupHorse(anc);
-      if (hit) pushSire(hit, `${bk}:${String(anc).replace(/^アキラ/, '').slice(0, 3)}`);
+      if (hit) pushSire(hit, `${bk}:${stripRanchPrefix(anc, ctx).slice(0, 3)}`);
     });
   }
   ranch.filter((h) => h.sex === '牡' && ['在籍中', '現役中', '幼駒'].includes(h.ranchStatus)).forEach((h) => {

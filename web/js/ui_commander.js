@@ -12,7 +12,7 @@ import {
 } from './engine_graph.js';
 import { calcFleetDashboardStats, calcPotBottomStaggeredRetire } from './engine_schedule.js';
 import { classifyPurchaseWindow, calcBroodmareRetireCountdown, calcRelativeAge } from './engine_filter_sort.js';
-import { BRANCH_GOALS_PARAM_KEY, CHRONICLE_PARAM_KEY, upsertScheduleParam, loadStrategyProfile, getMareRetireAgeThresholds, evalMareAgeLevel } from './engine_strategy.js';
+import { BRANCH_GOALS_PARAM_KEY, CHRONICLE_PARAM_KEY, upsertScheduleParam, loadStrategyProfile, getMareRetireAgeThresholds, evalMareAgeLevel, stripRanchPrefix } from './engine_strategy.js';
 import { buildFounderMacroSnapshot, loadBranchGoals, loadSaveChronicle, appendChronicleLine, buildPs5CardMarEdit, buildPs5CardMayBreed, buildPs5CardDecRetire } from './engine_ai_pack.js';
 import { getAssignMap, openBranchAnchorsModal } from './ui_strategy_bar.js';
 import { openAIDecisionImportModal } from './ui_ai_drawer.js';
@@ -150,7 +150,7 @@ export function renderCommander() {
         ${['A', 'B', 'C', 'D'].map((bk) => {
           const b = macro.branches[bk];
           const ancs = (prof.branches && prof.branches[bk] && prof.branches[bk].anchors) || [];
-          const ancShort = ancs.map((n) => String(n).replace(/^アキラ/, '').slice(0, 5)).join('・') || '未設';
+          const ancShort = ancs.map((n) => stripRanchPrefix(n, APP).slice(0, 5)).join('・') || '未設';
           return `<div class="prog-box" style="padding:5px 7px" title="${escHtml(ancs.join('、') || '尚未指派錨點種馬')}"><div style="font-size:11px;font-weight:700">${bk}:${escHtml(b.label)}</div><div style="font-size:13px;font-weight:800;color:var(--accent)">種${b.sires} <span class="muted" style="font-size:11px">+預${b.prospects}</span></div><div class="muted" style="font-size:9.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">⚓${escHtml(ancShort)}</div></div>`;
         }).join('')}
       </div>

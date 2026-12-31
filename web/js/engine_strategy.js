@@ -33,14 +33,22 @@ const defProfile = () => ({
   version: 1, platform: 'PS5', fictionalEditable: false,
   historicalEditPreset: { enabled: true, sp: '79', allSubParams: 'S+' },
   facilityMode: 'NORM_3', homebredFillyPolicy: 'ELITE_ONLY',
-  sireLineGoal: { founder: 'トキノミノル', targetYear: 1975 },
+  sireLineGoal: { founder: '', targetYear: 0 },
   branches: {
-    A: { region: 'JP', label: 'JP親#1', anchors: ['アキラディーゼル'] },
-    B: { region: 'US', label: 'US親#2', anchors: ['アキラボイス'] },
-    C: { region: 'EU', label: 'EU親#3', anchors: ['アキラエルベス'] },
-    D: { region: 'ALL', label: '本家(不升親)', anchors: ['トキノミノル'] }
+    A: { region: 'JP', label: 'JP親#1', anchors: [] },
+    B: { region: 'US', label: 'US親#2', anchors: [] },
+    C: { region: 'EU', label: 'EU親#3', anchors: [] },
+    D: { region: 'ALL', label: '本家(不升親)', anchors: [] }
   }
 });
+
+export function stripRanchPrefix(name, ctx = APP) {
+  const s = String(name || '').trim();
+  if (!s) return '';
+  const pfx = String(getSchedParam('RANCH_PREFIX_MAIN', '', ctx) || '').trim();
+  if (pfx && s.startsWith(pfx) && s.length > pfx.length) return s.slice(pfx.length);
+  return s;
+}
 export const DEFAULT_STRATEGY_PROFILE = Object.freeze(defProfile());
 export const hasExplicitStrategyProfile = (ctx = APP) =>
   (ctx && Array.isArray(ctx.scheduleParams) ? ctx.scheduleParams : []).some((p) => p && p.key === STRATEGY_PARAM_KEY && String(p.value || '').trim() !== '');
@@ -81,8 +89,8 @@ export function normalizeStrategyProfile(raw) {
   if (FILLY_POLICIES.includes(raw.homebredFillyPolicy)) o.homebredFillyPolicy = raw.homebredFillyPolicy;
   const sg = raw.sireLineGoal;
   if (sg && typeof sg === 'object') {
-    if (sg.founder) o.sireLineGoal.founder = String(sg.founder).trim();
-    const ty = Number(sg.targetYear); if (ty > 1968 && ty <= 2050) o.sireLineGoal.targetYear = ty;
+    if (typeof sg.founder === 'string') o.sireLineGoal.founder = sg.founder.trim();
+    const ty = Number(sg.targetYear); if (ty === 0 || (ty >= 1968 && ty <= 2050)) o.sireLineGoal.targetYear = ty;
   }
   if (raw.branches && typeof raw.branches === 'object') {
     ['A', 'B', 'C', 'D'].forEach((k) => {
@@ -116,7 +124,7 @@ export function upsertScheduleParam(sp, key, value, category = '戰略憲法', d
 }
 
 export function pruneAssignYears(map, gameYear = APP.gameYear) {
-  const gy = Number(gameYear) || 1972, keep = new Set([String(gy), String(gy + 1)]), out = {};
+  const gy = Number(gameYear) || 1968, keep = new Set([String(gy), String(gy + 1)]), out = {};
   if (!map || typeof map !== 'object') return out;
   Object.keys(map).forEach((yk) => { if (keep.has(String(yk)) && map[yk] && typeof map[yk] === 'object') out[String(yk)] = Object.assign({}, map[yk]); });
   return out;
@@ -148,13 +156,13 @@ export function isOwnHomebredHorse(h, m01 = null, ctx = APP, mHit = null) {
   if (!h) return false;
   const src = m01 || h;
   const nm = normKey(src.nameJp || h.nameJp || h.foalName || '');
-  const founder = normKey(getSchedParam('ANCESTOR_FOUNDER_NAME', 'トキノミノル', ctx));
+  const founder = normKey(getSchedParam('ANCESTOR_FOUNDER_NAME', '', ctx));
   if (founder && nm === founder) return false;
   const el = String(src.editLocation || h.editLocation || '').trim();
   if (el === '自家架空') return true;
   if (el === '競走馬Edit' || el === '繁殖牝馬Edit' || el === '史實無改') return false;
   if (isHorseHistorical(src, mHit)) return false;
-  const pfx = String(getSchedParam('RANCH_PREFIX_MAIN', 'アキラ', ctx) || 'アキラ').trim();
+  const pfx = String(getSchedParam('RANCH_PREFIX_MAIN', '', ctx) || '').trim();
   const raw = String(src.nameJp || h.nameJp || h.foalName || '').trim();
   if (pfx && raw.startsWith(pfx)) return true;
   const note = `${src.note || ''} ${h.note || ''}`;
@@ -232,7 +240,9 @@ export function evaluateFictionalHorse(horse, opts = {}, ctx = APP) {
   const extSpec = Boolean(opts.isExtSpecialist || h.isExtSpecialist);
   const hasRareTrait = opts.hasRareTrait !== undefined ? Boolean(opts.hasRareTrait) : Boolean(cleanPlaceholder(h.uniqueTrait));
   const maxExp = Number(opts.maxExplosion !== undefined ? opts.maxExplosion : (h.maxExplosion || 0));
-  const isFounderBuildTool = Boolean(isMale && prof.sireLineGoal && h.sireRaw && normKey(h.sireRaw) === normKey(prof.sireLineGoal.founder) && Number(h.birthYear) > 1800 && (Number(h.birthYear) + 3) < Number(prof.sireLineGoal.targetYear));
+  const fGoalName = (prof.sireLineGoal && prof.sireLineGoal.founder) || String(getSchedParam('ANCESTOR_FOUNDER_NAME', '', ctx) || '').trim();
+  const fGoalYear = Number(prof.sireLineGoal && prof.sireLineGoal.targetYear) || (fGoalName ? 1975 : 0);
+  const isFounderBuildTool = Boolean(isMale && fGoalName && fGoalYear > 1968 && h.sireRaw && normKey(h.sireRaw) === normKey(fGoalName) && Number(h.birthYear) > 1800 && (Number(h.birthYear) + 3) < fGoalYear);
   if (spRank < 0 && !subs.length) return { tier: 'UNKNOWN', stage: 'NO_DATA', light: '⚪', label: '⚪待填面板', spRaw: '', cntE: 0, cntDp: 0, cntCp: 0, fit3, abilFactorCnt, holes: [], reasons: ['尚無原生能力資料'], isFounderBuildTool, compactSummary: '待填' };
   const cntE = subs.filter((x) => x.rank <= 5).length, cntDp = subs.filter((x) => x.rank <= 7).length, cntCp = subs.filter((x) => x.rank <= 9).length;
   const holes = subs.filter((x) => x.rank <= 9).sort((a, b) => a.rank - b.rank).map((x) => `${x.short}${x.grade}`);
