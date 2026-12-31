@@ -306,7 +306,9 @@ export function buildMax79EditPatch(horse, opts = {}, ctx = APP) {
   if (!horse) return { ok: false, reason: '無馬匹資料', horse: null };
   const mHit = (opts && opts.masterHit) || null;
   const allowHomebred = Boolean(opts && opts.allowHomebred);
-  if (!allowHomebred && isOwnHomebredHorse(horse, null, ctx, mHit)) {
+  const isExplicitHomebred = String(horse.editLocation || '').trim() === '自家架空';
+  const hasMasterSrc = Array.isArray(horse.sources) && horse.sources.some((x) => /日本馬|海外馬|繁殖|超級|SH/i.test(String(x || '')));
+  if (!allowHomebred && (isExplicitHomebred || (!hasMasterSrc && isOwnHomebredHorse(horse, null, ctx, mHit)))) {
     return { ok: false, reason: 'PS5自家架空馬不可Edit', horse: null };
   }
   const src = classifyMasterSource(mHit || horse);

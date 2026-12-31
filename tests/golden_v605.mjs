@@ -166,9 +166,9 @@ export function runV605Tests(test) {
     assert.equal(rBrood.horse.editLocation, '繁殖牝馬Edit');
     assert.equal(rBrood.addedPotBottom, false);
 
-    // 2. 未退役競技幼駒 -> 79/全S+ 並自動補鍋底
+    // 2. 未退役競技幼駒 -> 79/全S+ 並自動補鍋底（同時驗證純帶 sources:['日本馬'] 與帶 masterHit）
     const raceFoal = { nameJp: '未來入庫馬70', birthYear: 1968, sex: '牝', ranchStatus: '幼駒', growth: '早熟', retireRaceYear: 1972, sources: ['日本馬'] };
-    const rFoal = ES.buildMax79EditPatch(raceFoal, { gameYear: 1968 }, ctx);
+    const rFoal = ES.buildMax79EditPatch(raceFoal, { masterHit: ctx.master[4], gameYear: 1968 }, ctx);
     assert.equal(rFoal.ok, true);
     assert.equal(rFoal.horse.spGrade, '79');
     assert.equal(rFoal.horse.growth, '早熟鍋底', 'Non-retired racehorse foal must append 鍋底');
