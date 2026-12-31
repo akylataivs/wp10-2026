@@ -50,6 +50,11 @@ export function runV542Tests(test, MOCK_CTX) {
     assert.equal(EP.countAbilityFactors({ factors: ['SP', 'スピ', 'スピ'] }), 2);
 
     const ctxBase = Object.assign({}, MOCK_CTX, {
+      systems: [
+        ...MOCK_CTX.systems,
+        { jp: '母父SP單因', key: 'SingleFacBms', kind: '子', parentJp: 'ナスルーラ', sysType: 'SP', status: '確立', worldPct: 1.0, blocked: false },
+        { jp: '母父SP雙因', key: 'DoubleFacBms', kind: '子', parentJp: 'ナスルーラ', sysType: 'SP', status: '確立', worldPct: 1.0, blocked: false }
+      ],
       ranch: [
         ...MOCK_CTX.ranch,
         { nameJp: '非確立單因種馬', birthYear: 1966, sex: '牡', sireRaw: 'セフト', damRaw: '', factorsRaw: 'SP スピ', region: 'JP' },
@@ -71,7 +76,7 @@ export function runV542Tests(test, MOCK_CTX) {
     const rVitSingle = calcBreedingV51({ nameJp: '純架空單因父', birthYear: 1966, sex: '牡', sireRaw: '', damRaw: '', factorsRaw: 'SP スピ', region: 'JP' }, damClean, {}, ctxBase);
     const rVitDouble = calcBreedingV51({ nameJp: '純架空雙因父', birthYear: 1966, sex: '牡', sireRaw: '', damRaw: '', factorsRaw: 'SP スピ 根性', region: 'JP' }, damClean, {}, ctxBase);
     assert.ok(!rVitSingle.breakdown.some((b) => b.includes('活力源化')), 'SP + 1 ability factor must NEVER trigger 活力源化');
-    assert.ok(rVitDouble.breakdown.some((b) => b.includes('活力源化 (+1)')), 'SP + 2 ability factors must trigger 活力源化 (+1)');
+    assert.ok(!rVitDouble.breakdown.some((b) => b.includes('活力源化')), 'V6.0.5: unestablished sire self must NOT trigger 活力源化');
   });
 
   test('V542-03 3 格因子解析與組裝（禁去重、別名轉正、SP系相容與 extra 完整附回）', () => {

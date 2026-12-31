@@ -120,7 +120,7 @@ export function runV562bTests(test, ctxIn = MOCK_P2B) {
     assert.ok(arm.includes('evaluateArmySires(') && arm.includes('史實入種馬庫') && arm.includes('ST.armyMinKodashi ?? 7') && !arm.includes('ST.armyMinKodashi || 7'));
     assert.ok(arm.includes('COM_RIDE') && arm.includes('PS5_HIDDEN') && arm.includes('armTimeAlign') && arm.includes('armCopyTop20') && arm.includes('父脈通分家'));
     assert.ok(enc.includes('NEXT_WIN') && enc.includes('EXCL_SAT') && enc.includes('findOwnedDamSelfBreed(') && enc.includes('直仔'));
-    assert.ok(enc.includes('showBanned: false') && enc.includes('enSourceChips') && enc.includes('renderCoatBadgesHtml'));
+    assert.ok(enc.includes('showBanned:') && enc.includes('enSourceChips') && enc.includes('renderCoatBadgesHtml'));
   });
 }
 

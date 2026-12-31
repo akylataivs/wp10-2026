@@ -11,7 +11,7 @@ import {
   parseBossRadarEntries, buildMasterHexPayload, predictEstablishTrait
 } from './engine_graph.js';
 import { calcFleetDashboardStats, calcPotBottomStaggeredRetire } from './engine_schedule.js';
-import { classifyPurchaseWindow, calcBroodmareRetireCountdown, calcRelativeAge } from './engine_filter_sort.js';
+import { classifyPurchaseWindow, resolveBoughtRanchStatus, calcBroodmareRetireCountdown, calcRelativeAge } from './engine_filter_sort.js';
 import { BRANCH_GOALS_PARAM_KEY, CHRONICLE_PARAM_KEY, upsertScheduleParam, loadStrategyProfile, getMareRetireAgeThresholds, evalMareAgeLevel, stripRanchPrefix } from './engine_strategy.js';
 import { buildFounderMacroSnapshot, loadBranchGoals, loadSaveChronicle, appendChronicleLine, buildPs5CardMarEdit, buildPs5CardMayBreed, buildPs5CardDecRetire } from './engine_ai_pack.js';
 import { getAssignMap, openBranchAnchorsModal } from './ui_strategy_bar.js';
@@ -270,7 +270,7 @@ export function renderCommander() {
     const t = APP.ranch.find((h) => h.nameJp === nm && Number(h.birthYear) === by); if (!t) return;
     const mHit = g.lookupMasterExact(t), minEditY = isBeforeApr ? yr : yr + 1;
     const applyMax = Boolean(APP.editFlowMode) && (by >= minEditY || String(t.editLocation || '').includes('Edit')) && !isBrood;
-    const patch = Object.assign({ ranchStatus: isBrood ? '在籍中' : '幼駒' }, buildMasterHexPayload(mHit || t, applyMax));
+    const patch = Object.assign({ ranchStatus: isBrood ? '在籍中' : resolveBoughtRanchStatus(mHit || t, yr) }, buildMasterHexPayload(mHit || t, applyMax));
     stageRanchUpsert(Object.assign({}, t, patch), { nameJp: nm, birthYear: by }, 'buy', APP);
     toast(`✅ 已暫存購入 ${nm} → ${patch.ranchStatus}（點下方確認更新）`, 2000);
   }));

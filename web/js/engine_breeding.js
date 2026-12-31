@@ -81,14 +81,103 @@ function getEffectiveSys(obj, g, simMap) {
  }
  return g.getSysOfHorse(obj);
 }
-function isEstablishedAncestor(obj, g, simMap) {
- if (!obj || obj._yearConflict) return false;
- if (matchSimSys(obj, simMap, g)) return true;
+function getDirectEstablishedSys(obj, g, simMap) {
+ if (!obj || obj._yearConflict) return null;
+ const sim = matchSimSys(obj, simMap, g);
+ if (sim) return sim;
+ const rawKeys = [normKey(obj.nameJp), normKey(obj.nameEn)].filter(Boolean);
+ for (const k of rawKeys) {
+  const cands = typeof g.getAliasKeys === 'function' ? g.getAliasKeys(k) : [k];
+  for (const ck of cands) {
+   const hit = g.sysByKey.get(ck);
+   if (hit && !String(hit.status || '').includes('未確立')) return hit;
+  }
+ }
+ return null;
+}
+function classifyStallionFactorTier(obj, g, simMap) {
+ if (!obj || obj._yearConflict || obj.sex === '牝') return '';
+ const dir = getDirectEstablishedSys(obj, g, simMap);
  const tier = String(obj.stallionFactorTier || '');
- if (tier.includes('世界') || tier.includes('大種') || tier.includes('名種')) return true;
- const direct = g.sysByKey.get(normKey(obj.nameJp)) || g.sysByKey.get(normKey(obj.nameEn));
- if (direct) return true;
- return countAllFactors(obj) >= 2 && (obj.sex !== '牝');
+ if (tier.includes('世界') || tier.includes('大種')) return 'GREAT';
+ if (dir) {
+  if (dir.isParent || dir.isWorld || (dir._simulated && dir._doubleFactor)) return 'GREAT';
+  return 'FAMOUS';
+ }
+ if (tier.includes('名種')) return 'FAMOUS';
+ return '';
+}
+function isPopularSys(sys) {
+ if (!sys) return false;
+ if (/流行/.test(String(sys.status || ''))) return true;
+ return Number(sys.worldPct || 0) >= 10 || Number(sys.jpPct || 0) >= 10 || Number(sys.usPct || 0) >= 10 || Number(sys.euPct || 0) >= 10;
+}
+function isOneQuarterOutcross(anc4, g, simMap) {
+ if (!Array.isArray(anc4) || anc4.length !== 4) return false;
+ const counts = new Map();
+ for (let i = 0; i < 4; i++) {
+  const a = anc4[i];
+  if (!a || a._yearConflict) return false;
+  const sys = getEffectiveSys(a, g, simMap);
+  if (!sys) return false;
+  const pk = normKey(g.getParentSysName(sys));
+  if (!pk) return false;
+  counts.set(pk, (counts.get(pk) || 0) + 1);
+ }
+ if (counts.size !== 2) return false;
+ const vals = [...counts.values()].sort((a, b) => a - b);
+ return vals[0] === 1 && vals[1] === 3;
+}
+function evalLinebreed(sireSys, smfSys, damSys, dmfSys, g) {
+ const sireRoots = [sireSys, smfSys].filter(Boolean);
+ const damRoots = [damSys, dmfSys].filter(Boolean);
+ if (!sireRoots.length || !damRoots.length) return { bonus: 0, label: '' };
+ // 1. 子系統ラインブリード（同子系統且父側與母側皆命中）
+ const subMap = new Map();
+ const addSub = (s, side) => {
+  if (!s || s.isParent || s.isWorld) return;
+  const k = normKey(s.jp || s.key);
+  if (!k) return;
+  if (!subMap.has(k)) subMap.set(k, { sys: s, sCnt: 0, dCnt: 0 });
+  const rec = subMap.get(k);
+  if (side === 0) rec.sCnt++; else rec.dCnt++;
+ };
+ sireRoots.forEach((s) => addSub(s, 0));
+ damRoots.forEach((s) => addSub(s, 1));
+ let bestSub = null;
+ subMap.forEach((rec) => {
+  if (rec.sCnt >= 1 && rec.dCnt >= 1) {
+   const tot = rec.sCnt + rec.dCnt;
+   const isExp = rec.sys.sysType === 'SP' || rec.sys.sysType === 'ST';
+   const pts = isExp ? (tot >= 4 ? 9 : (tot === 3 ? 7 : 5)) : (tot >= 4 ? 4 : (tot === 3 ? 3 : 2));
+   if (!bestSub || pts > bestSub.bonus) bestSub = { bonus: pts, label: `子系統ラインブリード${tot}本 (+${pts})` };
+  }
+ });
+ if (bestSub) return bestSub;
+ // 2. 親系統ラインブリード（同親系統且父側與母側皆命中）
+ const parMap = new Map();
+ const addPar = (s, side) => {
+  if (!s) return;
+  const pName = g.getParentSysName(s);
+  const k = normKey(pName);
+  if (!k) return;
+  if (!parMap.has(k)) parMap.set(k, { pName, sysType: s.sysType || '無', sCnt: 0, dCnt: 0 });
+  const rec = parMap.get(k);
+  if (side === 0) rec.sCnt++; else rec.dCnt++;
+  if (s.sysType === 'SP' || s.sysType === 'ST') rec.sysType = s.sysType;
+ };
+ sireRoots.forEach((s) => addPar(s, 0));
+ damRoots.forEach((s) => addPar(s, 1));
+ let bestPar = null;
+ parMap.forEach((rec) => {
+  if (rec.sCnt >= 1 && rec.dCnt >= 1) {
+   const tot = rec.sCnt + rec.dCnt;
+   const isExp = rec.sysType === 'SP' || rec.sysType === 'ST';
+   const pts = isExp ? (tot >= 4 ? 5 : (tot === 3 ? 4 : 3)) : (tot >= 4 ? 3 : (tot === 3 ? 2 : 0));
+   if (pts > 0 && (!bestPar || pts > bestPar.bonus)) bestPar = { bonus: pts, label: `親系統ラインブリード${tot}本 (+${pts})` };
+  }
+ });
+ return bestPar || { bonus: 0, label: '' };
 }
 function checkNicksMatch(sireSys, targetSys, g) {
  if (!sireSys || !targetSys || !sireSys.nicksTargets) return false;
@@ -304,15 +393,16 @@ export function calcBreedingV51(sire, dam, opts = {}, ctx = APP) {
  if (inb.commonNames.length === 0) {
   const v = Number(getBreedParam('OUTCROSS_BONUS', preset, 1, ctx));
   explosion += v; breakdown.push(`完全異系0% (+${v})`);
- } else if (isMiracleBlood && allowMiracle) {
-  const baseM = Number(getBreedParam('MIRACLE_BASE_BONUS', preset, 3, ctx));
-  const spAdd = inb.commonSpFactors * Number(getBreedParam('INBRED_SP_FACTOR', preset, 3, ctx));
-  explosion += baseM + spAdd;
+ } else if (isMiracleBlood) {
   const patTxt = inb.miraclePatterns.join('/');
-  breakdown.push(`奇跡の血量${patTxt} 18.75% (+${baseM}${spAdd > 0 ? `, スピ+${spAdd}` : ''})`);
+  const mirPts = 6;
+  explosion += mirPts;
+  breakdown.push(`奇跡の血量${patTxt} 18.75% (+${mirPts})`);
+  if (!allowMiracle) {
+   warnings.push(`⚠️ 近親 ${inbredPct}% [✨奇跡${patTxt}]（危險度${inbredDanger}・共通:${inb.commonNames.slice(0, 2).join('/')}）`);
+  }
  } else {
-  const patHint = isMiracleBlood ? ` [✨奇跡${inb.miraclePatterns.join('/')}]` : '';
-  warnings.push(`⚠️ 近親 ${inbredPct}%${patHint}（危險度${inbredDanger}・共通:${inb.commonNames.slice(0, 2).join('/')}）`);
+  warnings.push(`⚠️ 近親 ${inbredPct}%（危險度${inbredDanger}・共通:${inb.commonNames.slice(0, 2).join('/')}）`);
  }
  if (inb.hasFullSiblingInbreed) {
   adviceBadges.push('🧬 全きょうだいインブリード候補');
@@ -322,12 +412,19 @@ export function calcBreedingV51(sire, dam, opts = {}, ctx = APP) {
  const gen3HasST = sysTypesAll.includes('ST');
  const shiftWarn = g.getShiftWarn(dam);
  const hasFutureSTShift = Boolean(shiftWarn && shiftWarn.includes('轉 ST'));
- if (!sireHasBlockedST && !hasBlockedST && sireGen1Sys && sireGen1Sys.sysType === 'SP' && damGen1Sys && damGen1Sys.sysType === 'SP') {
+ const sireSpLine = Boolean(!sireHasBlockedST && sireGen1Sys && sireGen1Sys.sysType === 'SP');
+ const damSpLine = Boolean(!hasBlockedST && damGen1Sys && damGen1Sys.sysType === 'SP');
+ const sireSpLv1 = sireSpLine || countSpFactors(effSire) >= 1;
+ const damSpLv1 = damSpLine || countSpFactors(effDam) >= 1;
+ if (sireSpLine && damSpLine) {
   const gen2AllSP = [sffSys, smfSys, dffSys, dmfSys].every((s) => s && s.sysType === 'SP');
   const gen3AllSP = gen2AllSP && missingGen3Slots === 0 && gen3Anc8.every((a) => { const s = getEffectiveSys(a, g, simMap); return s && s.sysType === 'SP'; });
   if (gen3AllSP) { explosion += 5; breakdown.push('SP昇華Lv3 (+5)'); }
   else if (gen2AllSP) { const v = Number(getBreedParam('SP_SUBL_LV2', preset, 3, ctx)); explosion += v; breakdown.push(`SP昇華Lv2 (+${v})`); }
   else { const v = Number(getBreedParam('SP_SUBL_LV1', preset, 1, ctx)); explosion += v; breakdown.push(`SP昇華Lv1 (+${v})`); }
+ } else if (sireSpLv1 && damSpLv1) {
+  const v = Number(getBreedParam('SP_SUBL_LV1', preset, 1, ctx));
+  explosion += v; breakdown.push(`SP昇華Lv1 (+${v})`);
  }
  if (hasBlockedST) warnings.push('🔴 母系父系為 ST／黑名單（中斷 SP 昇華）');
  if (shiftWarn) { if (hasFutureSTShift) warnings.push(shiftWarn); else adviceBadges.push(shiftWarn); }
@@ -335,26 +432,56 @@ export function calcBreedingV51(sire, dam, opts = {}, ctx = APP) {
   const v = Number(getBreedParam('TRIPLE_CROWN', preset, 4, ctx));
   explosion += v; breakdown.push(`3冠配合(雙三冠) (+${v})`);
  }
- const sireSideAnc = [effSire, sPed.f, sPed.ff, sPed.mf, sPed.g3Objs[0], sPed.g3Objs[2], sPed.g3Objs[4], sPed.g3Objs[6]];
+ // V6.0.5: 活力源化大種／名種牡馬因子（排除父馬本尊、大種/名種分計、雙側皆須≥1、近親減半）
+ const sireSideAnc = [sPed.f, sPed.ff, sPed.mf, sPed.g3Objs[0], sPed.g3Objs[2], sPed.g3Objs[4], sPed.g3Objs[6]];
  const damSideAnc = [dPed.f, dPed.ff, dPed.mf, dPed.g3Objs[0], dPed.g3Objs[2], dPed.g3Objs[4], dPed.g3Objs[6]];
- let sireEst = 0, damEst = 0;
- sireSideAnc.forEach((a) => { if (isEstablishedAncestor(a, g, simMap)) sireEst++; });
- damSideAnc.forEach((a) => { if (isEstablishedAncestor(a, g, simMap)) damEst++; });
- const vitalitySourceBonus = Math.min(8, sireEst + damEst);
- if (vitalitySourceBonus > 0) {
-  explosion += vitalitySourceBonus; subparaBonus += Math.round(vitalitySourceBonus * 0.5);
-  breakdown.push(`活力源化 (+${vitalitySourceBonus})`);
+ let sGreat = 0, dGreat = 0, sFamous = 0, dFamous = 0;
+ sireSideAnc.forEach((a) => {
+  const t = classifyStallionFactorTier(a, g, simMap);
+  if (t === 'GREAT') sGreat++; else if (t === 'FAMOUS') sFamous++;
+ });
+ damSideAnc.forEach((a) => {
+  const t = classifyStallionFactorTier(a, g, simMap);
+  if (t === 'GREAT') dGreat++; else if (t === 'FAMOUS') dFamous++;
+ });
+ const isInbHalf = inb.commonNames.length > 0;
+ const vitGreat = (sGreat > 0 && dGreat > 0) ? Math.min(8, isInbHalf ? Math.max(1, Math.floor((sGreat + dGreat) / 2)) : (sGreat + dGreat)) : 0;
+ const vitFamous = (sFamous > 0 && dFamous > 0) ? Math.min(8, isInbHalf ? Math.max(1, Math.floor((sFamous + dFamous) / 2)) : (sFamous + dFamous)) : 0;
+ const vitalitySourceBonus = vitGreat + vitFamous;
+ if (vitGreat > 0) {
+  explosion += vitGreat; subparaBonus += Math.round(vitGreat * 0.5);
+  breakdown.push(`活力源化大種牡馬因子 (+${vitGreat})`);
  }
+ if (vitFamous > 0) {
+  explosion += vitFamous; subparaBonus += Math.round(vitFamous * 0.5);
+  breakdown.push(`活力源化名種牡馬因子 (+${vitFamous})`);
+ }
+ // V6.0.5: 母父○／◎（嚴格只看母父本尊直立系統或顯式種牡馬因子，狀態含零細/流行皆認列）
  const damSireObj = dPed.f;
- const damSireSys = damGen1Sys;
- if (damSireSys && (damSireSys.status.includes('確立') || damSireSys.isParent || damSireSys.isWorld || damSireSys._simulated)) {
-  const simDbl = Boolean(damSireSys._simulated && damSireSys._doubleFactor);
-  const isGood2 = simDbl || countAllFactors(damSireObj) >= 2 || (damSireObj && String(damSireObj.stallionFactorTier || '').includes('大種'));
+ const directDamSireSys = getDirectEstablishedSys(damSireObj, g, simMap);
+ const dsTier = String((damSireObj && damSireObj.stallionFactorTier) || '');
+ if (directDamSireSys || dsTier.includes('世界') || dsTier.includes('大種') || dsTier.includes('名種')) {
+  const simDbl = Boolean(directDamSireSys && directDamSireSys._simulated && directDamSireSys._doubleFactor);
+  const isParentDirect = Boolean(directDamSireSys && (directDamSireSys.isParent || directDamSireSys.isWorld));
+  const isGood2 = simDbl || isParentDirect || countAllFactors(damSireObj) >= 2 || dsTier.includes('大種') || dsTier.includes('世界');
   let dsVal = isGood2 ? 4 : Number(getBreedParam('DAMS_SIRE_GOOD', preset, 2, ctx));
   if (isGood2 && dsVal < 4) dsVal = 4;
-  const worldAdd = damSireSys.isWorld ? 1 : 0;
+  const worldAdd = ((directDamSireSys && directDamSireSys.isWorld) || dsTier.includes('世界')) ? 1 : 0;
   explosion += dsVal + worldAdd;
-  breakdown.push(`母父${isGood2 ? '◎' : '○'}${damSireSys._simulated ? '(模擬確立)' : ''} (+${dsVal}${worldAdd ? '+世界1' : ''})`);
+  breakdown.push(`母父${isGood2 ? '◎' : '○'}${directDamSireSys && directDamSireSys._simulated ? '(模擬確立)' : ''} (+${dsVal}${worldAdd ? '+世界1' : ''})`);
+ }
+ // V6.0.5: 1/4 異系配合 (+2)
+ if (!forbidden && (isOneQuarterOutcross([sPed.ff, sPed.fm, sPed.mf, sPed.mm], g, simMap) || isOneQuarterOutcross([dPed.ff, dPed.fm, dPed.mf, dPed.mm], g, simMap))) {
+  explosion += 2;
+  breakdown.push('1/4異系配合 (+2)');
+ }
+ // V6.0.5: 親／子系統ラインブリード
+ if (!forbidden) {
+  const lb = evalLinebreed(sireGen1Sys, smfSys, damGen1Sys, dmfSys, g);
+  if (lb.bonus > 0) {
+   explosion += lb.bonus;
+   breakdown.push(lb.label);
+  }
  }
  const nicksEval = evalNicks4Gen(sireGen1Sys, dPed, damGen1Sys, g, preset, ctx, simMap);
  if (nicksEval.totalBonus > 0) {
@@ -363,16 +490,33 @@ export function calcBreedingV51(sire, dam, opts = {}, ctx = APP) {
   const nkLbl = nicksEval.chainLen > 0 ? `${nicksEval.label}ニックス` : 'ニックス(二次)';
   breakdown.push(`${nkLbl} (+${nicksEval.totalBonus})`);
  }
+ // V6.0.5: 一般活力補完不加爆發（放進提示）；僅 3 代前 8 格全異系才給完全型 (+3)
  const damLineSys = [damGen1Sys, getEffectiveSys(dPed.mf, g, simMap), getEffectiveSys(dPed.mm, g, simMap), getEffectiveSys(dPed.g3Objs[6], g, simMap)];
  const damLineKeys = new Set(damLineSys.filter(Boolean).map((s) => g.getParentSysName(s)));
  const hasComplete = (inb.commonNames.length === 0 && damLineKeys.size >= 3 && bloodCount >= 7);
- if (hasComplete) { explosion += 3; breakdown.push('血脈完全補完 (+3)'); }
+ const hasFullComplete = (inb.commonNames.length === 0 && missingGen3Slots === 0 && bloodCount >= 8);
+ if (hasFullComplete) { explosion += 3; breakdown.push('完全型活力補完 (+3)'); }
+ else if (hasComplete) { adviceBadges.push('⚡ 異系血脈型活力補完 (不計爆)'); }
  const isQualityTriple = Boolean(!forbidden && nicksEval.totalBonus > 0 && hasComplete && bloodCount >= 7 && !hasBlockedST && !sireHasBlockedST && !hasFutureSTShift);
  if (isQualityTriple) adviceBadges.push('🔥三件套滿貫 (ニックス+完全補完+活性≥7)');
+ // V6.0.5: ボトムライン活性配合（父零細＋母系底線 3 代皆流行或有因子）
  const sireRare = Boolean(sireGen1Sys && sireGen1Sys.isRare);
- const damRare = Boolean(damGen1Sys && damGen1Sys.isRare);
- if (sireRare && damRare) { explosion += 5; breakdown.push('底線活性(雙零細) (+5)'); }
- else if (sireRare || damRare) { explosion += 3; breakdown.push('底線活性(零細) (+3)'); }
+ if (sireRare) {
+  const btmNodes = [effDam, dPed.m, dPed.mm];
+  const btmCheck = btmNodes.map((n) => {
+   if (!n || n._yearConflict) return { ok: false, pop: false, fac: false };
+   const pop = isPopularSys(getEffectiveSys(n, g, simMap));
+   const fac = countAllFactors(n) >= 1;
+   return { ok: pop || fac, pop, fac };
+  });
+  if (btmCheck.every((x) => x.ok)) {
+   const popCnt = btmCheck.filter((x) => x.pop).length;
+   const facCnt = btmCheck.filter((x) => x.fac).length;
+   if (popCnt === 3 && facCnt >= 2) { explosion += 10; breakdown.push('ボトムライン活性Lv3 (+10)'); }
+   else if (popCnt >= 2) { explosion += 6; breakdown.push('ボトムライン活性Lv2 (+6)'); }
+   else { explosion += 3; breakdown.push('ボトムライン活性Lv1 (+3)'); }
+  }
+ }
  const perLv = Number(getBreedParam('FACILITY_LV_PER', preset, 1, ctx));
  const facEval = resolveFacilityBonus(effSire, opts, perLv, sProfile, ctx);
  if (facEval.bonus > 0) { explosion += facEval.bonus; breakdown.push(facEval.label); }

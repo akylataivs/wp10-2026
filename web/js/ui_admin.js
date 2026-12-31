@@ -251,7 +251,7 @@ export function renderAdmin() {
               <label class="chk-lbl"><input type="checkbox" id="rcCl09" class="w-auto">09 幼駒觀察庫全清 (${(APP.foals || []).length}筆・逐列刪除)</label>
             </div>
             <div class="ctl-row" style="margin:6px 0 0;gap:5px">
-              <input type="text" id="adResetConfirmTxt" class="reset-confirm-inp" placeholder="請輸入「重開新局」或 RESET 解鎖" style="flex:1;min-width:155px;padding:3px 7px;font-size:11.5px">
+              <input type="text" id="adResetConfirmTxt" class="reset-confirm-inp" placeholder="請輸入「重新開局」或 RESET 解鎖" style="flex:1;min-width:155px;padding:3px 7px;font-size:11.5px">
               <button type="button" class="btn sm danger" id="adExecCloudReset" disabled>🔥 執行清空雲端舊檔</button>
             </div>
             <div id="adResetStatus" class="muted" style="font-size:11px;margin-top:4px"></div>
@@ -394,7 +394,7 @@ export function renderAdmin() {
     const syncConfirm = () => {
       if (!confInp || !cloudBtn) return;
       const v = confInp.value.trim().toUpperCase();
-      cloudBtn.disabled = !(v === '重開新局' || v === 'RESET');
+      cloudBtn.disabled = !(v === '重新開局' || v === '重開新局' || v === 'RESET');
     };
     confInp?.addEventListener('input', syncConfirm);
     cloudBtn?.addEventListener('click', async () => {

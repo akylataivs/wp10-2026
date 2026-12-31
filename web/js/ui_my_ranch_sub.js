@@ -17,7 +17,7 @@ import {
 } from './engine_graph.js';
 import { formatParentName } from './engine_pedigree.js';
 import {
-  classifyPurchaseWindow, formatAgeBadgeText, calcHorseRareMetrics,
+  classifyPurchaseWindow, resolveBoughtRanchStatus, formatAgeBadgeText, calcHorseRareMetrics,
   calcRigidGeneScore, findFutureHistoricalOffspring
 } from './engine_filter_sort.js';
 import { renderHorseCapabilityBlockHtml } from './ui_specs.js';
@@ -178,7 +178,7 @@ export function renderWishSubTab(ctx) {
     const hexPatch = buildMasterHexPayload(mHit || h, applyMax), srcH = mHit || h;
     const estDist = (!Number(h.minDist) || !Number(h.maxDist)) ? estimateDistRangeFromStamina(srcH.stamina) : null;
     const updated = Object.assign({}, h, {
-      ranchStatus: isBrood ? '在籍中' : '幼駒',
+      ranchStatus: isBrood ? '在籍中' : resolveBoughtRanchStatus(mHit || h, gy),
       minDist: Number(h.minDist) || (estDist ? estDist.minDist : 0), maxDist: Number(h.maxDist) || (estDist ? estDist.maxDist : 0),
       temper: normalizeTemper(h.temper || srcH.temper || ''), runningStyle: normalizeRunningStyle(h.runningStyle || srcH.runningStyle || '')
     }, hexPatch);

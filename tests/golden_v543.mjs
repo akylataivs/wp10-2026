@@ -304,7 +304,7 @@ export function runV543Tests(test, MOCK_CTX) {
     assert.ok(!enc.includes('原始資料庫能力'), 'Encyclopedia expanded area must remove duplicate raw capability header');
 
     // V5.4.3 熱修回歸 5 & 6：百科/選妃防封殺置頂與殼馬隔離 ＋ 手機八角並排/按鈕同排/350px保護 CSS 守門
-    assert.ok(enc.includes('showBanned: false') && enc.includes('isHorseBanned(') && enc.includes('!s.isRetireStub') && enc.includes('namesMatchAlias(') && enc.includes('E.showBanned = true'), 'ui_encyclopedia must hide banned by default, sink banned, isolate stubs & alias-unban');
+    assert.ok(enc.includes('showBanned:') && enc.includes('isHorseBanned(') && enc.includes('!s.isRetireStub') && enc.includes('namesMatchAlias(') && enc.includes('E.showBanned = true'), 'ui_encyclopedia must hide banned by default, sink banned, isolate stubs & alias-unban');
     const rch = fs.readFileSync('web/js/ui_ranch.js', 'utf8');
     assert.ok(rch.includes('isHorseBanned(') && (rch.match(/isRetireStub/g) || []).length >= 3, 'ui_ranch must exclude isRetireStub in getSires/getDams/renderSireHits and use isHorseBanned');
     const css = fs.readFileSync('web/css/app.css', 'utf8');

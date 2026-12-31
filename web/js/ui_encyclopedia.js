@@ -18,23 +18,21 @@ import {
 import { formatParentName } from './engine_pedigree.js';
 import {
   loadSavedSortSpec, createMultiComparator, extractSortFieldValue, loadLocalMarks,
-  calcHorseRareMetrics, calcRigidGeneScore, classifyPurchaseWindow, formatAgeBadgeText,
+  calcHorseRareMetrics, calcRigidGeneScore, classifyPurchaseWindow, resolveBoughtRanchStatus, formatAgeBadgeText,
   buildMasterOffspringIndex, getHorseMark, setMarkTagInNote, isFutureStallionCandidate,
-  getCoreSaturatedParentLines, isHorseInSaturatedLines, findOwnedDamSelfBreed,
-  getExactIntakeYear, hasIntakeRangeFilter
+  getCoreSaturatedParentLines, isHorseInSaturatedLines, findOwnedDamSelfBreed
 } from './engine_filter_sort.js';
 import { renderHorseCapabilityBlockHtml } from './ui_specs.js';
 import { stageRanchUpsert, stageParamChange } from './engine_stage.js';
 import {
   createDefaultPs5Filter, resetPs5Filter, countActivePs5Filters, matchHorsePs5Filter,
   renderSort3BarHtml, bindSort3Bar, renderPs5PanelHtml, bindPs5Panel,
-  renderMarkBarHtml, applyHorseMarkChange, toggleCompareHorse, isHorseInCompare, openCompareModal,
-  renderIntakeRangeBarHtml, bindIntakeRangeBar, applyIntakeYearAutoWiden
+  renderMarkBarHtml, applyHorseMarkChange, toggleCompareHorse, isHorseInCompare, openCompareModal
 } from './ui_filter_panel.js';
 
 const E = {
-  q: '', region: 'ALL', yMin: 1972, yMax: 1973, yearInit: false, lastYr: 0, exactYear: 'ALL',
-  flags: new Set(), hideOwnedOrWish: false, showBanned: false, sortBy: 'rigid',
+  q: '', region: 'ALL', yMin: 1940, yMax: 2035, yearInit: false, lastYr: 0, exactYear: 'ALL',
+  flags: new Set(), hideOwnedOrWish: false, showBanned: true, sortBy: 'rigid',
   sortLevels: loadSavedSortSpec('encyc', [{ key: 'rigid', dir: 'desc' }, { key: 'kodashi', dir: 'desc' }, { key: 'fit3', dir: 'desc' }]),
   ps5: createDefaultPs5Filter(), advOpen: false, displayLimit: 80, expKey: '', gen4Map: {}
 };
@@ -43,9 +41,9 @@ let _shellMounted = false, _offIdxCache = null, _offIdxRef = null;
 const getOffIdx = () => (_offIdxCache && _offIdxRef === APP.master) ? _offIdxCache : (_offIdxRef = APP.master, _offIdxCache = buildMasterOffspringIndex(APP.master || []));
 
 function syncDefaultYearToGame(force = false) {
-  const gy = Number(APP.gameYear) || 1972;
-  if (!force && E.yearInit && E.lastYr === gy) return;
-  E.yearInit = true; E.lastYr = gy; E.yMin = gy; E.yMax = gy + 1; E.exactYear = 'ALL'; E.ps5.ageChips.clear();
+  const gy = Number(APP.gameYear) || 1968;
+  if (!force && E.yearInit) return;
+  E.yearInit = true; E.lastYr = gy; E.yMin = 1940; E.yMax = 2035; E.exactYear = 'ALL'; E.ps5.ageChips.clear();
 }
 
 function mountEncycShell(pane) {
@@ -71,7 +69,6 @@ function mountEncycShell(pane) {
           <input type="number" id="enYMax" value="${E.yMax}" style="width:68px" title="出生年迄">
           <select id="enExactYear" class="w-auto" title="快速鎖定單一生年"><option value="ALL">單年</option>${Array.from({ length: 76 }, (_, k) => 2030 - k).map((y) => `<option value="${y}">${y}年</option>`).join('')}</select>
         </div>
-        <span id="enIntakeBar"></span>
         <label class="chk-lbl"><input type="checkbox" id="enHideOwn" ${E.hideOwnedOrWish ? 'checked' : ''} class="w-auto">隱藏已在籍/待買</label>
         <label class="chk-lbl"><input type="checkbox" id="enShowBan" ${E.showBanned ? 'checked' : ''} class="w-auto">👁️顯示已封殺</label>
         <button type="button" class="btn sm primary" id="enToggleAdv">🎛️ PS5絞り込み</button>
@@ -96,9 +93,9 @@ function mountEncycShell(pane) {
   pane.querySelector('#enToggleAdv').addEventListener('click', () => { E.advOpen = !E.advOpen; renderEncycBody(pane); });
   pane.querySelector('#enOpenPk').addEventListener('click', () => openCompareModal());
   pane.querySelector('#enResetAll').addEventListener('click', () => {
-    E.q = ''; E.region = 'ALL'; E.flags.clear(); E.hideOwnedOrWish = false; E.showBanned = false; E.displayLimit = 80;
+    E.q = ''; E.region = 'ALL'; E.flags.clear(); E.hideOwnedOrWish = false; E.showBanned = true; E.displayLimit = 80;
     resetPs5Filter(E.ps5); syncDefaultYearToGame(true); inp.value = '';
-    renderEncycBody(pane); toast(`↺ 已重設篩選並對齊 ${APP.gameYear} 年`);
+    renderEncycBody(pane); toast('↺ 已重設為全年代不限制');
   });
   _shellMounted = true;
 }
@@ -174,16 +171,6 @@ function renderEncycBody(pane) {
   sortBox.innerHTML = renderSort3BarHtml('encyc', E.sortLevels, false);
   bindSort3Bar(sortBox, 'encyc', E.sortLevels, () => { E.displayLimit = 80; renderEncycBody(pane); });
 
-  const inBar = pane.querySelector('#enIntakeBar');
-  if (inBar) {
-    inBar.innerHTML = renderIntakeRangeBarHtml(E.ps5, 'en');
-    bindIntakeRangeBar(inBar, E.ps5, () => {
-      applyIntakeYearAutoWiden(E, E.ps5, gy, 'yMin', 'yMax');
-      E.displayLimit = 80;
-      renderEncycBody(pane);
-    });
-  }
-
   const advCnt = countActivePs5Filters(E.ps5, false);
   const tog = pane.querySelector('#enToggleAdv');
   if (tog) tog.textContent = `🎛️ PS5絞り込み${advCnt ? ` (${advCnt}項)` : ''} ${E.advOpen ? '▲' : '▼'}`;
@@ -192,7 +179,6 @@ function renderEncycBody(pane) {
   if (E.advOpen) {
     advBox.innerHTML = renderPs5PanelHtml(E.ps5, { isBreed: false });
     bindPs5Panel(advBox, E.ps5, () => {
-      applyIntakeYearAutoWiden(E, E.ps5, gy, 'yMin', 'yMax');
       if (E.ps5.sources.has('BROOD') && E.yMin >= gy && E.exactYear === 'ALL') E.yMin = Math.max(1955, gy - 10);
       E.displayLimit = 80;
       renderEncycBody(pane);
@@ -214,7 +200,7 @@ function renderEncycBody(pane) {
     if (E.hideOwnedOrWish && getRanchHit(h)) return false;
     if (E.region !== 'ALL' && pw.src.region !== E.region) return false;
     if (E.exactYear !== 'ALL') { if (by !== Number(E.exactYear)) return false; }
-    else if (E.ps5.ageChips.size === 0 && !qLow && !(hasIntakeRangeFilter(E.ps5) && E.yMin >= gy && E.yMax <= gy + 1) && by && (by < E.yMin || by > E.yMax)) return false;
+    else if (E.ps5.ageChips.size === 0 && !qLow && by && (by < E.yMin || by > E.yMax)) return false;
     if (E.ps5.factorMin === '2+' && countAbilityFactors(h) < 2) return false;
     if (!matchHorsePs5Filter(h, E.ps5, filterCtx)) return false;
     if (E.flags.has('EXCL_SAT') && isHorseInSaturatedLines(h, satLines.keys, graph)) return false;
@@ -299,7 +285,6 @@ function renderEncycBody(pane) {
         ${h.sex === '牡' ? renderTraitTransitionHtml(h, APP) : ''}
         ${renderCoatBadgesHtml(h.coat, true, APP, h)}
         <span class="badge ${pw.src.isBroodmareOnly ? 'b-warn' : pw.src.isSuperHorse ? 'b-ace' : 'b-purple'}">${escHtml(pw.sourceLabel)}</span>
-        ${(() => { const iy = getExactIntakeYear(h); return iy ? `<span class="badge ${iy <= gy ? 'b-ok' : 'b-purple'}" title="主庫有效競退年+1 精準入庫年">📥${iy}入庫</span>` : ''; })()}
       </div>
       ${renderHorseCapabilityBlockHtml(effH)}
       ${sw ? `<div style="color:var(--gold);font-size:11px">${escHtml(sw)}</div>` : ''}
@@ -334,7 +319,7 @@ function renderEncycBody(pane) {
       sireRaw: h.sireRaw || '', damRaw: h.damRaw || '', subOutput: Number(h.subOutput) || 0,
       shun: Number(h.shun) || 0, ji: Number(h.ji) || 0, sho: Number(h.sho) || 0,
       factorsRaw: Array.isArray(h.factors) ? h.factors.join(' ') : '',
-      ranchStatus: isBuyNow ? (src.isBroodmareOnly ? '在籍中' : '幼駒') : '待買清單',
+      ranchStatus: isBuyNow ? resolveBoughtRanchStatus(h, gy, src) : '待買清單',
       editLocation: !APP.editFlowMode ? '史實無改' : (src.isBroodmareOnly ? '繁殖牝馬Edit' : '競走馬Edit'),
       region: src.region || inferRegionFromCountry(h.birthCountry || h.country),
       turf: h.turf || '', dirt: h.dirt || '',

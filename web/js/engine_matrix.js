@@ -1,17 +1,17 @@
-// WP10 2026 V6.0.5 — Pure Zero-DOM M×N Matrix Pro Engine
+// WP10 2026 V6.0.4 — Pure Zero-DOM M×N Matrix Pro Engine (+彈性海選5源/可調預篩/年底轉繁標籤)
+// 8大角色×5階印記雙軸｜精簡11鈕＋更多快選｜血統盤點預設僅計已持有且已出生(排除待買/未出生，可選含待買)｜全量庫雙軌仔出｜可調母馬高齡門檻
 import { APP } from './api.js';
 import { cleanPlaceholder, mergeHorseWithMaster, countAbilityFactors, estimateDistRangeFromStamina, normalizeTemper, normalizeRunningStyle } from './engine_params.js';
 import { normKey, compareGojuon, isAceHorse, classifyMasterSource } from './engine_dict.js';
 import { isHorseBanned, normalizeCoatName, inferRegionFromCountry, buildMasterHexPayload, formatHorseName } from './engine_graph.js';
 import {
-  classifyPurchaseWindow, calcFit3Total, getHorseMark, isRetireRaceYearValid,
-  setMarkTagInNote, calcHorseRareMetrics, findFutureHistoricalOffspring, MARK_RANK,
-  getExactIntakeYear, hasIntakeRangeFilter
+  classifyPurchaseWindow, resolveBoughtRanchStatus, calcFit3Total, getHorseMark, isRetireRaceYearValid,
+  setMarkTagInNote, calcHorseRareMetrics, findFutureHistoricalOffspring, MARK_RANK
 } from './engine_filter_sort.js';
 import { normalizeFlexFilter, evalFlexMareMatch, rankAndCapMasterMares } from './engine_matrix_presets.js';
 import {
   loadStrategyProfile, getRoleFromNote, ROLE_RANK, PROTECTED_ROLES,
-  evaluateFictionalHorse, getMareRetireAgeThresholds, applyPotBottomGrowth
+  evaluateFictionalHorse, getMareRetireAgeThresholds
 } from './engine_strategy.js';
 import { buildFounderMacroSnapshot, buildMareMeritMap, MEETING_PROMPTS } from './engine_ai_pack.js';
 
@@ -25,13 +25,15 @@ export const MATRIX_POOLS = [
 export const MATRIX_SORTS = [
   ['max', '🏆 最高爆發(單公專武)'], ['avg', '📊 平均爆發(百搭神母)'], ['cnt26', '🎯 高分達標數(≥26)'],
   ['buy', '💎 綜合採購分(含稀缺+固有)'], ['blood_rare', '🧬 血統稀缺優先(空缺→偏多)'], ['role_mark', '🏷️ 角色→★細排'],
-  ['kodashi', '💎 仔出'], ['fit3', '⚡ 瞬消持'], ['age', '🎂 年齡'], ['intake_year', '📥 精準入庫年']
+  ['kodashi', '💎 仔出'], ['fit3', '⚡ 瞬消持'], ['age', '🎂 年齡']
 ];
+// V6.0.1 主列精簡 11 鈕（1 排清爽）
 export const MATRIX_PRESETS = [
   ['ROLE_ACE', '👑王牌'], ['ROLE_BACKUP', '🛡️備援'], ['ROLE_SUBLINE', '🌟副系'], ['BRANCH_3P1', '🌿3+1錨點'],
   ['OWNED', '🏠全在籍'], ['YOUNG', '🏇現役幼駒'], ['OUTCROSS', '🌟08副系'],
   ['REG_JP', 'JP'], ['REG_US', 'US'], ['REG_EU', 'EU'], ['CLEAR', '🧹全清']
 ];
+// 其餘快選全數收納於「＋更多快選...」下拉，功能一顆不減
 export const MATRIX_PRESETS_MORE = [
   ['ROLE_SOLE', '🧬獨苗'], ['ROLE_LINE', '⚙️建系'], ['ROLE_CULL', '❌清倉'],
   ['ROLE_WASH', '🧪洗血'], ['ROLE_TREASURE', '🎀珍藏'],
@@ -136,6 +138,10 @@ export function formatBloodStockText(baseCount, addedCount = 0) {
   return `🔴偏多(${numStr})`;
 }
 
+/**
+ * 牧場母馬親系統血統盤點（預設僅計「已持有且已出生」：在籍中/現役中/幼駒且生年<=遊戲年，排除 [角:清倉] 與待買清單；
+ * 若 opts.includeWish === true 才併入待買清單供模擬檢視）
+ */
 export function buildRanchBloodlineInventory(g, ctx = APP, opts = {}) {
   const includeWish = Boolean(opts && opts.includeWish);
   const gy = Number(opts && opts.gameYear ? opts.gameYear : (ctx && ctx.gameYear)) || 1972;
@@ -380,7 +386,6 @@ export function resolveMatrixMarePool(opts = {}, ctx = APP) {
     const yMin = Number(opts.yearMin) || gy, yMax = Number(opts.yearMax) || (gy + 1);
     const exactY = opts.exactYear && opts.exactYear !== 'ALL' ? Number(opts.exactYear) : 0;
     const hasAgeChips = opts.ps5 && opts.ps5.ageChips && opts.ps5.ageChips.size > 0;
-    const hasInF = hasIntakeRangeFilter(opts.ps5);
     list = master.filter((h) => {
       if (!h || h.sex !== '牝') return false;
       const src = classifyMasterSource(h);
@@ -389,10 +394,12 @@ export function resolveMatrixMarePool(opts = {}, ctx = APP) {
       if (opts.hideOwnedOrWish && ranchLookup.getStatus(h)) return false;
       if (opts.regionFilter && opts.regionFilter !== 'ALL' && src.region !== opts.regionFilter) return false;
       const by = Number(h.birthYear || 0);
+      const hasMq = Boolean(String(opts.mareQuery || '').trim());
       if (pool === 'year_buy_both') {
         const pw = classifyPurchaseWindow(h, gy, ew);
+        if (!hasMq) {
         if (opts.flexFilter) {
-          if (!evalFlexMareMatch(h, src, pw, opts.flexFilter, { gy, editTargetYear, hasIntakeFilter: hasInF })) return false;
+          if (!evalFlexMareMatch(h, src, pw, opts.flexFilter, { gy, editTargetYear })) return false;
         } else {
           const ageNow = pw.age;
           const isEdit1Y = pw.canEdit && by === editTargetYear;
@@ -407,15 +414,16 @@ export function resolveMatrixMarePool(opts = {}, ctx = APP) {
           else inWindow = isEdit1Y || isBroodNew;
           if (!inWindow) return false;
         }
-        if (opts.buyThresholds && opts.useThresholds !== false) {
+        }
+        if (!hasMq && opts.buyThresholds && opts.useThresholds !== false) {
           const elig = evalMareBuyEligibility(h, src, buyTh, ctx);
           if (!elig.pass) return false;
           if (elig.isSpecial) specialMap.set(makeMatrixHorseKey(h), elig);
         }
         return true;
       }
-      if (exactY > 0 && by !== exactY) return false;
-      if (exactY <= 0 && !hasAgeChips && !(hasInF && yMin >= gy && yMax <= gy + 1) && by > 1800 && (by < yMin || by > yMax)) return false;
+      if (!hasMq && exactY > 0 && by !== exactY) return false;
+      if (!hasMq && exactY <= 0 && !hasAgeChips && by > 1800 && (by < yMin || by > yMax)) return false;
       if (opts.applyThresholdsInMaster && opts.buyThresholds) {
         const elig = evalMareBuyEligibility(h, src, buyTh, ctx);
         if (!elig.pass) return false;
@@ -443,6 +451,13 @@ export function resolveMatrixMarePool(opts = {}, ctx = APP) {
   }
   if (opts.onlyFutureFoal && opts.offspringIdx) {
     list = list.filter((h) => findFutureHistoricalOffspring(h, opts.offspringIdx, gy).length > 0);
+  }
+  const mq = String(opts.mareQuery || '').trim().toLowerCase();
+  if (mq) {
+    list = list.filter((h) => {
+      const fn = formatHorseName(h, { owned: !isMasterPool }, ctx);
+      return [h.nameJp, h.nameEn, fn.meta.en, h.sireRaw, h.damRaw, h.note].some((x) => String(x || '').toLowerCase().includes(mq));
+    });
   }
 
   const totalBeforeCap = list.length;
@@ -591,7 +606,7 @@ export function enrichMatrixStats(matrix, opts = {}, ctx = APP) {
     return Object.assign({}, r, {
       tags: rowTags, maxExp: effMax, avgExp, validCnt, cnt26, cnt28, cnt29, bestSireIdx, buyScore,
       bloodInfo: bInfo, bloodBonus, meritInfo, specialInfo, worldRare: Boolean(rare.isRare), ped3RareCount: Number(rare.ped3RareCount || 0),
-      pw, sourceKind, sourceBadge, intakeBadge, intakeClass, intakeTitle, exactIntakeYear: getExactIntakeYear(effM), inRanchStatus: ranchLookup.getStatus(r.mare),
+      pw, sourceKind, sourceBadge, intakeBadge, intakeClass, intakeTitle, inRanchStatus: ranchLookup.getStatus(r.mare),
       region: r.mare.region || src.region || 'JP'
     });
   });
@@ -629,7 +644,6 @@ export function sortMatrixRows(rows = [], sortBy = 'max', sortDir = 'desc') {
     if (sortBy === 'kodashi') return Number(r.kodashi || 0);
     if (sortBy === 'fit3') return Number(r.fit3 || 0);
     if (sortBy === 'age') return r.retCd && r.retCd.age !== null ? Number(r.retCd.age) : 99;
-    if (sortBy === 'intake_year') return r.exactIntakeYear != null ? Number(r.exactIntakeYear) : (sortDir === 'asc' ? 9999 : -9999);
     return Number(r.maxExp || 0);
   };
 
@@ -689,28 +703,25 @@ export function buildProcurementReviewPacket(matrix, opts = {}, ctx = APP) {
 
 export function buildMasterWishPayload(horse, opts = {}, ctx = APP) {
   const gy = Number(ctx.gameYear) || 1972;
-  const isDirectBuy = Boolean(opts.isDirectBuy), forceMax = Boolean(opts.forceMax79);
+  const isDirectBuy = Boolean(opts.isDirectBuy);
   const pw = classifyPurchaseWindow(horse, gy, ctx.editWindow || 'BEFORE_APR');
   const src = pw.src || {};
-  const rr = Number(horse.retireRaceYear || horse.retireYear) || 0;
-  const isRet = Boolean(src.isBroodmareOnly || (rr > 1800 && isRetireRaceYearValid(horse.birthYear, rr) && rr < gy));
-  const applyMax = isDirectBuy && (forceMax || (Boolean(ctx.editFlowMode) && !src.isBroodmareOnly && pw.canEdit));
+  const applyMax = isDirectBuy && Boolean(ctx.editFlowMode) && !src.isBroodmareOnly && pw.canEdit;
   const estDist = (!Number(horse.minDist) || !Number(horse.maxDist)) ? estimateDistRangeFromStamina(horse.stamina) : null;
-  const baseNote = String(opts.note || (forceMax ? 'V6.0.5矩陣買入魔改79/S+' : (isDirectBuy ? 'V6.0.1矩陣直接買入' : 'V6.0.1矩陣加入待買'))).trim();
+  const baseNote = String(opts.note || (isDirectBuy ? 'V6.0.1矩陣直接買入' : 'V6.0.1矩陣加入待買')).trim();
   const mark = opts.mark !== undefined ? opts.mark : getHorseMark(horse, opts.localMarks || null);
-  const growth = (applyMax && !isRet) ? applyPotBottomGrowth(horse.growth) : (horse.growth || '');
   return Object.assign({
     nameJp: horse.nameJp, birthYear: Number(horse.birthYear) || gy, sex: horse.sex || '牝',
     sireRaw: horse.sireRaw || '', damRaw: horse.damRaw || '', subOutput: Number(horse.subOutput) || 0,
     shun: Number(horse.shun) || 0, ji: Number(horse.ji) || 0, sho: Number(horse.sho) || 0,
     factorsRaw: Array.isArray(horse.factors) ? horse.factors.join(' ') : String(horse.factorsRaw || ''),
-    ranchStatus: isDirectBuy ? (isRet ? '在籍中' : '幼駒') : '待買清單',
-    editLocation: (applyMax || ctx.editFlowMode) ? (src.isBroodmareOnly ? '繁殖牝馬Edit' : '競走馬Edit') : '史實無改',
+    ranchStatus: isDirectBuy ? resolveBoughtRanchStatus(horse, gy, src) : '待買清單',
+    editLocation: !ctx.editFlowMode ? '史實無改' : (src.isBroodmareOnly ? '繁殖牝馬Edit' : '競走馬Edit'),
     region: opts.region || src.region || inferRegionFromCountry(horse.birthCountry || horse.country),
     turf: horse.turf || '', dirt: horse.dirt || '',
     minDist: Number(horse.minDist) || (estDist ? estDist.minDist : 0),
     maxDist: Number(horse.maxDist) || (estDist ? estDist.maxDist : 0),
-    growth, temper: normalizeTemper(horse.temper || ''),
+    growth: horse.growth || '', temper: normalizeTemper(horse.temper || ''),
     runningStyle: normalizeRunningStyle(horse.runningStyle || ''),
     uniqueTrait: horse.uniqueTrait || '',
     coat: normalizeCoatName(horse.coat, horse),

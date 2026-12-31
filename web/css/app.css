@@ -279,3 +279,4 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .reset-layer-hd { font-size: 12px; font-weight: 800; color: var(--accent); padding-bottom: 4px; border-bottom: 1px dashed rgba(56,189,248,0.28); }
 .reset-danger-box { border-color: rgba(248,113,113,0.45); background: rgba(153,27,27,0.12); }
 .reset-confirm-inp { border-color: rgba(248,113,113,0.5) !important; }
+.btn:disabled { opacity: 0.42; filter: grayscale(0.5); cursor: not-allowed; pointer-events: none; }
