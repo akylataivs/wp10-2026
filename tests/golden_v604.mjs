@@ -32,7 +32,7 @@ const mkCtx604 = (gameYear = 1972, editWindow = 'AFTER_APR') => ({
   master: [
     { id: 9901, nameJp: '在役純繁65', nameEn: 'BroodAct65', birthYear: 1965, sex: '牝', birthCountry: '米国', sireRaw: 'ナスルーラ', subOutput: 8, retireRaceYear: 1968, retireBreedYear: 1984, sources: ['繁殖史實馬'] },
     { id: 9902, nameJp: '今年純繁68', nameEn: 'BroodNew68', birthYear: 1968, sex: '牝', birthCountry: '米国', sireRaw: 'トムフール', subOutput: 9, retireRaceYear: 1971, retireBreedYear: 1986, sources: ['繁殖史實馬'] },
-    { id: 9903, nameJp: '競退轉繁66', nameEn: 'RaceRet66', birthYear: 1966, sex: '牝', birthCountry: '日本', sireRaw: 'ナスルーラ', subOutput: 8, retireRaceYear: 1970, retireBreedYear: 1985, sources: ['日本馬'] },
+    { id: 9903, nameJp: '競退轉繁66', nameEn: 'RaceRet66', birthYear: 1966, sex: '牝', birthCountry: '日本', sireRaw: 'ナスルーラ', speed: 70, subOutput: 8, retireRaceYear: 1970, retireBreedYear: 1985, sources: ['日本馬'] },
     { id: 9904, nameJp: '年底轉繁68', nameEn: 'Retiring72', birthYear: 1968, sex: '牝', birthCountry: '米国', sireRaw: 'トムフール', subOutput: 9, retireRaceYear: 1972, retireBreedYear: 1987, sources: ['海外馬'] },
     { id: 9905, nameJp: '空競退競技69', nameEn: 'NoRR69', birthYear: 1969, sex: '牝', birthCountry: '日本', sireRaw: 'ナスルーラ', subOutput: 9, retireRaceYear: 0, retireBreedYear: 0, sources: ['日本馬'] },
     { id: 9906, nameJp: '本輪可Edit73', nameEn: 'Edit73', birthYear: 1973, sex: '牝', birthCountry: '米国', sireRaw: 'トムフール', subOutput: 10, sources: ['海外馬'] },
@@ -78,6 +78,7 @@ export function runV604Tests(test) {
       flexFilter: { sources: { broodActive: false, broodNew: false, raceRetired: false, raceRetiringNow: true, editFoal: false } }
     }, ctx);
     assert.deepEqual(rNow.mares.map((m) => m.nameJp), ['年底轉繁68'], 'Only rr===gy matches raceRetiringNow');
+    assert.equal(MX.resolveMatrixMarePool({ marePool: 'year_buy_both', graph: g, flexFilter: { sources: { broodActive: false, broodNew: false, raceRetired: true, raceRetiringNow: false, editFoal: false } } }, Object.assign({}, ctx, { master: [{ id: 9999, nameJp: '無速日競66', birthYear: 1966, sex: '牝', birthCountry: '日本', sireRaw: 'ナスルーラ', subOutput: 8, retireRaceYear: 1970, sources: ['日本馬'] }] })).mares.length, 1, '1966 racehorse tagged 日本馬 must never be misclassified as pure broodmare');
   });
 
   test('V604-03 絕對生年(ABS)與相對生年(REL)＋繁退餘命(0剔除已繁退 / N留餘命)＋競退年區間', () => {

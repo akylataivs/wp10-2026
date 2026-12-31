@@ -2,6 +2,7 @@
 // 職責：清爽種馬選鈕(無截斷中文)、雙層收合彈性海選條(快選/5源/生年/餘命/競退/預篩)、快選管理/AI匯入彈窗與矩陣熱力表
 import { APP } from './api.js';
 import { escHtml } from './engine_dict.js';
+import { stripRanchPrefix } from './engine_strategy.js';
 import { formatHorseName, formatHorseNameHtml } from './engine_graph.js';
 import {
   MAX_MATRIX_SIRES, MATRIX_POOLS, MATRIX_SORTS, MATRIX_PRESETS, MATRIX_PRESETS_MORE,
@@ -288,7 +289,7 @@ ${(matrix.sireMeta || []).map((sm, si) => {
     const bCls = !bi ? 'b-muted' : (bi.count === 0 ? 'b-ok' : (bi.count === 1 ? 'b-sp' : (bi.count >= 4 ? 'b-danger' : 'b-muted')));
     const cdTxt = formatMareAgeMeta(r.retCd, ctx);
     const asg = !isMasterPool ? assignMap[r.rowKey] : null;
-    const asgShort = asg ? String(asg.sireName || '').replace(/^アキラ/, '').slice(0, 5) : '';
+    const asgShort = asg ? stripRanchPrefix(asg.sireName || '', ctx).slice(0, 5) : '';
     const nameHtml = formatHorseNameHtml(r.mare, { owned: !isMasterPool, withTts: true }, ctx);
     const bTip = bi ? `牧場同親系統(${bi.parentName})已持有母馬數${bi.wishRefCount ? `（另待買${bi.wishRefCount}匹不扣分）` : ''}；勾選列會即時+1` : '';
     return `<tr>

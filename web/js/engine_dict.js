@@ -176,7 +176,7 @@ export function classifyMasterSource(h) {
   const isBroodmareOnly = !isExternalAncestor && Boolean(
     (h && (h.broodmareOnly || h.isBroodmareOnly)) ||
     (hasBroodTag && !hasRaceTag) ||
-    (h && !h.speed && !h.spGrade && h.sex === '牝' && Number(h.birthYear || 0) <= 1966)
+    (!hasRaceTag && h && !h.speed && !h.spGrade && h.sex === '牝' && Number(h.birthYear || 0) <= 1966)
   );
   const isRetireStub = !isExternalAncestor && !isSuperHorse && !isBroodmareOnly && !hasRaceTag && !hasBroodTag && Boolean(
     h && !(Number(h.speed || 0) > 0) && !_hasCoreVal(h.spGrade || h.speedGrade) &&
