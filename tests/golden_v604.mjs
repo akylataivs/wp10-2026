@@ -186,6 +186,18 @@ export function runV604Tests(test) {
     assert.ok(html.includes('アキラエルベス(69)') && !html.includes('阿奇拉'));
   });
 
+  test('V604-11 矩陣母馬列新增「何時入庫」徽章（競退+1／純繁入庫／無競退年估算）', () => {
+    const ctx = mkCtx604(1968, 'BEFORE_APR'), g = buildGraphIndex(ctx, true);
+    const race66 = { id: 9903, nameJp: '競退轉繁66', birthYear: 1966, sex: '牝', birthCountry: '日本', speed: 70, subOutput: 8, retireRaceYear: 1970, sources: ['日本馬'] };
+    const brood65 = { id: 9901, nameJp: '在役純繁65', birthYear: 1965, sex: '牝', birthCountry: '米国', subOutput: 8, retireRaceYear: 1968, retireBreedYear: 1984, sources: ['繁殖史實馬'] };
+    const noRr66 = { id: 9998, nameJp: '無競退66', birthYear: 1966, sex: '牝', birthCountry: '日本', speed: 68, subOutput: 7, sources: ['日本馬'] };
+    const raw = AI.buildMxNMatrix([ctx.ranch[0]], [race66, brood65, noRr66], { graph: g }, ctx);
+    const enr = MX.enrichMatrixStats(raw, { graph: g, isMasterPool: true }, ctx);
+    assert.ok(enr.rows[0].intakeBadge.includes('1971'));
+    assert.ok(enr.rows[1].intakeBadge.includes('1969'));
+    assert.ok(enr.rows[2].intakeBadge.includes('1970'));
+  });
+
   test('V604-10 UI 雙層海選條、08表快選暫存、預篩橘字提醒與 V592-V601 舊契約全數共存', () => {
     const ui = fs.readFileSync('web/js/ui_ai_drawer.js', 'utf8');
     const mv = fs.readFileSync('web/js/engine_matrix_view.js', 'utf8');

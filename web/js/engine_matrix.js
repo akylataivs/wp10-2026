@@ -541,6 +541,53 @@ export function enrichMatrixStats(matrix, opts = {}, ctx = APP) {
       sourceBadge = r.mare.ranchStatus === '在籍中' ? '🏠在籍' : (r.mare.ranchStatus === '待買清單' ? '🛒待買' : `🌱${r.mare.ranchStatus}`);
     }
 
+    let intakeBadge = '', intakeClass = 'b-muted', intakeTitle = '';
+    const rrNum = Number(effM && (effM.retireRaceYear || effM.retireYear)) || 0;
+    const rrValid = rrNum > 1800 && isRetireRaceYearValid(effM && effM.birthYear, rrNum);
+    const byNum = Number(effM && effM.birthYear) || 0;
+    if (opts.isMasterPool || !r.mare.ranchStatus) {
+      if (src.isBroodmareOnly) {
+        const bYr = Number(pw.buyYear) || 0;
+        if (bYr > 1800 && bYr <= gy) {
+          intakeBadge = bYr === gy ? `📥${bYr}入庫(今)` : `📥${bYr}入庫`;
+          intakeClass = 'b-ok';
+          intakeTitle = `純繁殖母馬：${bYr} 年起可入庫`;
+        } else if (bYr > gy) {
+          intakeBadge = `📥${bYr}入庫`;
+          intakeClass = 'b-warn';
+          intakeTitle = `純繁殖母馬：預計 ${bYr} 年入庫（尚餘 ${bYr - gy} 年）`;
+        } else {
+          intakeBadge = '📥入庫年未詳';
+          intakeTitle = '主庫缺少有效競退/入庫年';
+        }
+      } else if (rrValid) {
+        const bYr = rrNum + 1;
+        if (bYr <= gy) {
+          intakeBadge = `📥${bYr}退可入`;
+          intakeClass = 'b-ok';
+          intakeTitle = `競退年 ${rrNum} → ${bYr} 年起可轉繁入庫`;
+        } else {
+          intakeBadge = `📥${bYr}入庫`;
+          intakeClass = 'b-purple';
+          intakeTitle = `預計 ${rrNum} 競退 → ${bYr} 年入庫`;
+        }
+      } else if (byNum > 1800) {
+        const estBuy = byNum + 4;
+        if (estBuy <= gy) {
+          intakeBadge = `📥~${estBuy}可入`;
+          intakeClass = 'b-ok';
+          intakeTitle = `無競退年，依生年 ${byNum} 估約 ${estBuy} 年可入庫`;
+        } else {
+          intakeBadge = `📥~${estBuy}入`;
+          intakeClass = 'b-muted';
+          intakeTitle = `無競退年，依生年 ${byNum} 估約 ${estBuy} 年入庫`;
+        }
+      } else {
+        intakeBadge = '📥入庫年未詳';
+        intakeTitle = '主庫缺少生年與競退年';
+      }
+    }
+
     const rowTags = [...(r.tags || [])];
     if (sourceKind === 'RACE_RETIRING') rowTags.unshift('⏳年底轉繁');
     if (specialInfo && specialInfo.specialLabel) rowTags.unshift(specialInfo.specialLabel);
@@ -549,7 +596,7 @@ export function enrichMatrixStats(matrix, opts = {}, ctx = APP) {
     return Object.assign({}, r, {
       tags: rowTags, maxExp: effMax, avgExp, validCnt, cnt26, cnt28, cnt29, bestSireIdx, buyScore,
       bloodInfo: bInfo, bloodBonus, meritInfo, specialInfo, worldRare: Boolean(rare.isRare), ped3RareCount: Number(rare.ped3RareCount || 0),
-      pw, sourceKind, sourceBadge, inRanchStatus: ranchLookup.getStatus(r.mare),
+      pw, sourceKind, sourceBadge, intakeBadge, intakeClass, intakeTitle, inRanchStatus: ranchLookup.getStatus(r.mare),
       region: r.mare.region || src.region || 'JP'
     });
   });
