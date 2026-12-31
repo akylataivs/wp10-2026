@@ -68,20 +68,22 @@ export function renderMasterPs5BarHtml(opts = {}) {
 
 export function renderMatrixFilterBarHtml(opts = {}) {
   const {
-    sysFilter, onlyScarceBlood, onlyFutureFoal, sim3C, estKijun,
-    sortBy, sortLabel, sortDir, displayLimit, checkedSize, bloodInv, intakeBarHtml = ''
+    sysFilter = 'NO_ST', onlyScarceBlood = false, onlyFutureFoal = false, sim3C = false, estKijun = false,
+    sortBy = 'max', sortLabel = '', sortDir = 'desc', displayLimit = 40, checkedSize = 0,
+    bloodInv = null, intakeBarHtml = '', isMasterPool = false
   } = opts;
+  const sortKey = String(sortBy || 'max');
   return `<div class="ctl-row" style="margin-top:5px;margin-bottom:0">
 <select id="mxSysF" class="w-auto">${optHtml([['ALL', '系統不限'], ['NO_ST', '🧬排除ST黑名單'], ['PURE_SP', '⚡僅純SP母系']], sysFilter)}</select>
 <label class="chk-lbl" style="color:var(--green)"><input type="checkbox" id="mxOnlyScarce" ${onlyScarceBlood ? 'checked' : ''} class="w-auto">🧬僅稀缺血統</label>
 <label class="chk-lbl" style="color:var(--gold)"><input type="checkbox" id="mxOnlyFutFoal" ${onlyFutureFoal ? 'checked' : ''} class="w-auto">🎁會生史實駒</label>
 <label class="chk-lbl"><input type="checkbox" id="mxSim3C" ${sim3C ? 'checked' : ''} class="w-auto">父3冠</label>
 <label class="chk-lbl"><input type="checkbox" id="mxEstKj" ${estKijun ? 'checked' : ''} class="w-auto">基準+2</label>
-<span class="filter-lbl">📊排序：</span><select id="mxSortBy" class="w-auto">${optHtml([...MATRIX_SORTS, ...(sortBy.startsWith('sire:') ? [[sortBy, `👆${sortLabel}`]] : [])], sortBy)}</select>
+<span class="filter-lbl">📊排序：</span><select id="mxSortBy" class="w-auto">${optHtml([...MATRIX_SORTS, ...(sortKey.startsWith('sire:') ? [[sortKey, `👆${sortLabel}`]] : [])], sortKey)}</select>
 <button type="button" class="btn sm" id="mxSortDir">${sortDir === 'desc' ? '↓高→低' : '↑低→高'}</button>
 <select id="mxDispLim" class="w-auto">${optHtml([40, 80, 120, 240, 360].map((n) => [n, `前${n}列`]), displayLimit)}</select>
 <button type="button" class="btn sm" id="mxChkTop20">☑勾前20</button>
-${checkedSize ? `<button type="button" class="btn sm danger" id="mxChkClear">✕清勾(${checkedSize})</button>` : ''}
+${isMasterPool && checkedSize ? `<button type="button" class="btn sm gold" id="mxBatchBuyMax" title="將勾選母馬直接買入並魔改79/S+（純繁保原成長型、未退役競技幼駒補鍋底）">⚡勾選買入79/S+(${checkedSize})</button>` : ''}${checkedSize ? `<button type="button" class="btn sm danger" id="mxChkClear">✕清勾(${checkedSize})</button>` : ''}
 ${intakeBarHtml}<button type="button" class="btn sm" id="mxResetAll">↺重設</button>
 </div>${renderBloodlineStripHtml(bloodInv)}`;
 }
@@ -254,7 +256,7 @@ ${futTxt ? `<div style="margin-top:4px;color:var(--gold)">🛡️ 未來史實�
 </div>
 <div class="ctl-row" style="margin-top:8px;justify-content:flex-end">
 ${canLock ? `<button type="button" class="btn sm ${sameLock ? 'warn' : 'success'}" id="mxDetLock">${sameLock ? '↩️ 取消今年配對' : '✅ 鎖定今年配這對'}</button>` : ''}
-${isMasterPool ? '<button type="button" class="btn sm success" id="mxDetWish">＋待買</button><button type="button" class="btn sm gold" id="mxDetBuy">✅直買</button>' : ''}
+${isMasterPool ? '<button type="button" class="btn sm success" id="mxDetWish">＋待買</button><button type="button" class="btn sm" id="mxDetBuy">✅直買</button><button type="button" class="btn sm gold" id="mxDetBuyMax" title="直接買入並魔改79/S+（純繁保原成長型、未退役競技幼駒補鍋底）">⚡買入79/S+</button>' : ''}
 <button type="button" class="btn sm" id="mxDetDone">關閉</button>
 </div>`;
 }
@@ -305,7 +307,7 @@ ${r.cells.map((c, ci) => {
       return `<td class="mx-cell-det" data-ri="${ri}" data-ci="${ci}" style="${S_CTR};cursor:pointer;font-weight:${ex >= 26 ? '800' : '500'};color:${col};${isLockedCell ? 'outline:2px solid var(--green);outline-offset:-2px;border-radius:4px;' : ''}" title="${escHtml(c.res.breakdown.join(' / '))}">${isLockedCell ? '🔒' : ''}${ex}${c.isSp2 ? '★' : ''}${c.res.isQualityTriple ? '🔥' : ''}${bad ? '🔴' : ''}</td>`;
     }).join('')}
 <td style="font-size:10.5px;white-space:nowrap;font-weight:700;color:${r.outcrossSurpass ? 'var(--gold)' : 'var(--text)'}">${escHtml(r.topCode)}</td>
-<td style="font-size:10.5px"><div>${escHtml(r.tags.join('、') || '-')}</div>${isMasterPool && !r.inRanchStatus ? `<button type="button" class="btn sm success mx-add-wish" data-ri="${ri}" style="margin-top:2px;padding:1px 5px;font-size:10px">＋待買</button>` : ''}</td>
+<td style="font-size:10.5px"><div>${escHtml(r.tags.join('、') || '-')}</div>${isMasterPool && (!r.inRanchStatus || r.inRanchStatus === '待買清單') ? `<div style="display:flex;gap:3px;flex-wrap:wrap;margin-top:2px">${!r.inRanchStatus ? `<button type="button" class="btn sm success mx-add-wish" data-ri="${ri}" style="padding:1px 5px;font-size:10px">＋待買</button>` : ''}<button type="button" class="btn sm gold mx-buy-max" data-ri="${ri}" style="padding:1px 5px;font-size:10px" title="直接買入並魔改79/S+（純繁保原成長型、未退役競技幼駒補鍋底）">⚡買入79/S+</button></div>` : ''}</td>
 </tr>`;
   }).join('') || `<tr><td colspan="${sireCnt + 6}" class="muted">目前母馬池無符合條件對象。</td></tr>`}</tbody>
 ${shownRows.length && matrix.sireStats && matrix.sireStats.length ? `<tfoot><tr style="background:rgba(56,189,248,0.08);font-size:10.5px;font-weight:700">

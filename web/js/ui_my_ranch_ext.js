@@ -10,8 +10,10 @@ import { resolveActiveHorseWave } from './engine_schedule.js';
 import { MARK_RANK, getHorseMark, loadLocalMarks, calcBroodmareRetireCountdown } from './engine_filter_sort.js';
 import {
   ROLE_LIST, ROLE_LABELS, ROLE_RANK, loadStrategyProfile, getRoleFromNote,
-  evaluateFictionalHorse, suggestRoleFromFictionalEval, isOwnHomebredHorse
+  evaluateFictionalHorse, suggestRoleFromFictionalEval, isOwnHomebredHorse,
+  isHistoricalMaxCapsule, buildMax79EditPatch
 } from './engine_strategy.js';
+import { stageRanchUpsert } from './engine_stage.js';
 import { applyBatchRoleChange, saveStrategyProfileUpdate } from './ui_strategy_bar.js';
 import { buildMareMeritMap } from './engine_ai_pack.js';
 import { formatAgeBadgeSpec, getEffectiveRole, renderCullSubTab } from './ui_cull_tab.js';
@@ -85,9 +87,10 @@ export function buildSystemRoleSuggestions(horses = [], ctx = APP, opts = {}) {
     if (!includeAssigned && !sug.role) return;
     const isDiff = Boolean(sug.role && curRole !== sug.role);
     if (onlyDiff && !isDiff) return;
+    const isMax79 = !isOwn && isHistoricalMaxCapsule(eff, mHit, prof, ctx);
     out.push({
-      horse: h, nameJp: h.nameJp, birthYear: Number(h.birthYear) || 0, sex: h.sex || '牝',
-      isOwn, curRole, effectiveRole: getEffectiveRole(h),
+      horse: h, masterHit: mHit, nameJp: h.nameJp, birthYear: Number(h.birthYear) || 0, sex: h.sex || '牝',
+      isOwn, isMax79, curRole, effectiveRole: getEffectiveRole(h),
       evalRes: ev, suggestedRole: sug.role || '', reason: sug.reason, isDiff
     });
   });
@@ -98,20 +101,20 @@ function openSuggestRolesModal_(pane) {
   const body = document.getElementById('editModalBody');
   if (!body) return;
   const cat = getActiveMyRanchCat_(pane);
-  const ranch = APP.ranch || [];
-  let pool = [];
-  if (cat === 'stallions') pool = ranch.filter((h) => h.sex === '牡' && h.ranchStatus === '在籍中');
-  else if (cat === 'mares') pool = ranch.filter((h) => h.sex === '牝' && h.ranchStatus === '在籍中');
-  else if (cat === 'foals01') pool = ranch.filter((h) => h.ranchStatus === '幼駒');
-  else if (cat === 'active') {
-    pool = (APP.activeHorses || []).filter((a) => !String(a.role || '').includes('已退役')).map((a) => {
-      return ranch.find((r) => normKey(r.nameJp) === normKey(a.nameJp) && Number(r.birthYear) === Number(a.birthYear)) || a;
-    });
-  } else {
-    pool = ranch.filter((h) => ['在籍中', '現役中', '幼駒'].includes(h.ranchStatus));
-  }
+  const getPool = () => {
+    const ranch = APP.ranch || [];
+    if (cat === 'stallions') return ranch.filter((h) => h.sex === '牡' && h.ranchStatus === '在籍中');
+    if (cat === 'mares') return ranch.filter((h) => h.sex === '牝' && h.ranchStatus === '在籍中');
+    if (cat === 'foals01') return ranch.filter((h) => h.ranchStatus === '幼駒');
+    if (cat === 'active') {
+      return (APP.activeHorses || []).filter((a) => !String(a.role || '').includes('已退役')).map((a) => (
+        ranch.find((r) => normKey(r.nameJp) === normKey(a.nameJp) && Number(r.birthYear) === Number(a.birthYear)) || a
+      ));
+    }
+    return ranch.filter((h) => ['在籍中', '現役中', '幼駒'].includes(h.ranchStatus));
+  };
 
-  const initUnset = buildSystemRoleSuggestions(pool, APP, { includeAssigned: false, includeHistorical: false });
+  const initUnset = buildSystemRoleSuggestions(getPool(), APP, { includeAssigned: false, includeHistorical: false });
   const st = {
     mode: initUnset.length > 0 ? 'UNSET' : 'ALL',
     includeHist: false,
@@ -137,7 +140,7 @@ function openSuggestRolesModal_(pane) {
     });
   };
 
-  const getRows = () => buildSystemRoleSuggestions(pool, APP, {
+  const getRows = () => buildSystemRoleSuggestions(getPool(), APP, {
     includeAssigned: st.mode !== 'UNSET',
     includeHistorical: st.includeHist,
     onlyDiff: st.mode === 'DIFF'
@@ -147,9 +150,12 @@ function openSuggestRolesModal_(pane) {
 
   const renderModal = () => {
     const rows = getRows();
-    const unsetCnt = buildSystemRoleSuggestions(pool, APP, { includeAssigned: false, includeHistorical: st.includeHist }).length;
-    const allCnt = buildSystemRoleSuggestions(pool, APP, { includeAssigned: true, includeHistorical: st.includeHist }).length;
-    const diffCnt = buildSystemRoleSuggestions(pool, APP, { includeAssigned: true, includeHistorical: st.includeHist, onlyDiff: true }).length;
+    const livePool = getPool();
+    const unsetCnt = buildSystemRoleSuggestions(livePool, APP, { includeAssigned: false, includeHistorical: st.includeHist }).length;
+    const allCnt = buildSystemRoleSuggestions(livePool, APP, { includeAssigned: true, includeHistorical: st.includeHist }).length;
+    const diffCnt = buildSystemRoleSuggestions(livePool, APP, { includeAssigned: true, includeHistorical: st.includeHist, onlyDiff: true }).length;
+    const histRows = rows.filter((it) => !it.isOwn);
+    const chkHistCnt = histRows.filter((it) => st.checked.has(hKey(it))).length;
 
     body.innerHTML = `<div class="card-hd">
       <div class="card-title">✨ 批次調整角色與系統體質建議（隨時可重調）</div>
@@ -160,6 +166,8 @@ function openSuggestRolesModal_(pane) {
       <button type="button" class="chip sm sug-mode ${st.mode === 'UNSET' ? 'active' : ''}" data-md="UNSET">🆕 僅未設角色 (${unsetCnt})</button>
       <button type="button" class="chip sm sug-mode ${st.mode === 'DIFF' ? 'active' : ''}" data-md="DIFF">⚡ 與系統建議不同 (${diffCnt})</button>
       <label class="chk-lbl"><input type="checkbox" id="sugIncHist" ${st.includeHist ? 'checked' : ''} class="w-auto">含史實馬</label>
+      <button type="button" class="btn sm" id="sugSelAllHist" title="勾選目前列表所有史實馬（方便一鍵魔改79/S+）">☑️ 全選史實馬</button>
+      <button type="button" class="btn sm gold" id="sugBatchMax79" ${chkHistCnt ? '' : 'disabled'} title="將已勾選史實馬一鍵改為 SP:79 / 全S+（純繁保原成長型、未退役競技幼駒補鍋底；自動保護架空馬）">⚡ 勾選改為魔改79/S+${chkHistCnt ? ` (${chkHistCnt})` : ''}</button>
       <button type="button" class="btn sm warn" id="sugApplySysDiff" title="將與系統建議不同的架空馬填入建議角色並勾選">⚡ 套系統建議</button>
       <button type="button" class="btn sm" id="sugClrAll">✕ 取消全選</button>
     </div>
@@ -177,7 +185,7 @@ function openSuggestRolesModal_(pane) {
           <td style="white-space:nowrap">${it.curRole ? `<span class="badge b-purple" style="font-size:10px">${escHtml(ROLE_LABELS[it.curRole] || it.curRole)}</span>` : '<span class="muted" style="font-size:10.5px">未設</span>'}</td>
           <td><span class="badge ${tierCls}">${escHtml(it.evalRes.label)}</span> <span class="muted" style="font-size:10px">${escHtml(it.evalRes.compactSummary)}</span></td>
           <td><select class="reg-sel sug-r-sel" data-hk="${escHtml(k)}"><option value="" ${curSel === '' ? 'selected' : ''}>清除角色</option>${ROLE_LIST.filter(Boolean).map((r) => `<option value="${escHtml(r)}" ${r === curSel ? 'selected' : ''}>${escHtml(ROLE_LABELS[r] || r)}</option>`).join('')}</select></td>
-          <td class="muted" style="font-size:10.5px">${it.suggestedRole ? `<b>${escHtml(ROLE_LABELS[it.suggestedRole] || it.suggestedRole)}</b>：` : ''}${escHtml(it.reason)}</td>
+          <td class="muted" style="font-size:10.5px">${!it.isOwn ? (it.isMax79 ? '<span class="badge b-ace" style="font-size:9.5px;margin-right:4px">⚡已79/S+</span>' : `<button type="button" class="btn sm gold sug-one-max79" data-hk="${escHtml(k)}" style="padding:1px 5px;font-size:10px;margin-right:4px" title="一鍵改為 SP:79 / 全S+（純繁保原成長型、未退役幼駒補鍋底）">⚡79/S+</button>`) : ''}${it.suggestedRole ? `<b>${escHtml(ROLE_LABELS[it.suggestedRole] || it.suggestedRole)}</b>：` : ''}${escHtml(it.reason)}</td>
         </tr>`;
       }).join('')}</tbody>
     </table></div>
@@ -190,6 +198,23 @@ function openSuggestRolesModal_(pane) {
     const syncApplyBtn = () => {
       const btn = body.querySelector('#sugRoleApply');
       if (btn) { btn.disabled = st.checked.size === 0; btn.textContent = `✅ 暫存已勾選變更 (${st.checked.size})`; }
+      const mBtn = body.querySelector('#sugBatchMax79');
+      const hc = rows.filter((it) => !it.isOwn && st.checked.has(hKey(it))).length;
+      if (mBtn) { mBtn.disabled = hc === 0; mBtn.textContent = `⚡ 勾選改為魔改79/S+${hc ? ` (${hc})` : ''}`; }
+    };
+    const stageMax79ForItems = (targets) => {
+      let okCnt = 0, potCnt = 0, skipCnt = 0;
+      targets.forEach((it) => {
+        if (!it || it.isOwn) { skipCnt++; return; }
+        const patched = buildMax79EditPatch(it.horse, { masterHit: it.masterHit, includePotBottom: true }, APP);
+        if (!patched.ok) { skipCnt++; return; }
+        stageRanchUpsert(patched.horse, { nameJp: it.nameJp, birthYear: it.birthYear }, 'buy', APP);
+        okCnt++;
+        if (patched.addedPotBottom) potCnt++;
+      });
+      if (!okCnt) return toast('⚠️ 無可魔改之史實馬（PS5 自家架空馬自動保護不修改）');
+      toast(`⚡ 已暫存 ${okCnt} 匹魔改 79/S+${potCnt ? `（含 ${potCnt} 匹未退役競技馬補鍋底）` : ''}${skipCnt ? `・略過 ${skipCnt} 匹架空馬` : ''}（點底部確認更新寫入）`, 3200);
+      renderModal();
     };
     body.querySelector('#sugRoleClose')?.addEventListener('click', () => closeTopModal(false));
     body.querySelector('#sugRoleCancel')?.addEventListener('click', () => closeTopModal(false));
@@ -215,6 +240,22 @@ function openSuggestRolesModal_(pane) {
       toast(n ? `⚡ 已套用並勾選 ${n} 匹系統建議差異列` : '所有架空馬皆已符合系統建議');
       renderModal();
     });
+    body.querySelector('#sugSelAllHist')?.addEventListener('click', () => {
+      if (!st.includeHist) { st.includeHist = true; }
+      const curRows = getRows();
+      let n = 0;
+      curRows.forEach((it) => { if (!it.isOwn) { st.checked.add(hKey(it)); n++; } });
+      toast(n ? `☑️ 已勾選 ${n} 匹史實馬` : '此頁無史實馬可勾選');
+      renderModal();
+    });
+    body.querySelector('#sugBatchMax79')?.addEventListener('click', () => {
+      const targets = rows.filter((it) => st.checked.has(hKey(it)));
+      stageMax79ForItems(targets);
+    });
+    body.querySelectorAll('.sug-one-max79').forEach((b) => b.addEventListener('click', () => {
+      const hit = rows.find((it) => hKey(it) === b.dataset.hk);
+      if (hit) stageMax79ForItems([hit]);
+    }));
     body.querySelector('#sugClrAll')?.addEventListener('click', () => { st.checked.clear(); renderModal(); });
     body.querySelectorAll('.sug-r-chk').forEach((chk) => chk.addEventListener('change', () => {
       if (chk.checked) st.checked.add(chk.dataset.hk); else st.checked.delete(chk.dataset.hk);

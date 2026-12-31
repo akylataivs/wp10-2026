@@ -7,6 +7,7 @@ import * as FP from '../web/js/ui_filter_panel.js';
 import * as MX from '../web/js/engine_matrix.js';
 import * as MV from '../web/js/engine_matrix_view.js';
 import * as AI from '../web/js/engine_ai_pack.js';
+import * as ES from '../web/js/engine_strategy.js';
 import { buildGraphIndex } from '../web/js/engine_pedigree.js';
 
 const MOJI_RE = /(?:\u00f0\u009f|\u00f0\u0178|\u00c3[\u0080-\u00bf]|\uFFFD)/;
@@ -47,7 +48,9 @@ export function runV605Tests(test) {
       ['web/js/ui_ranch.js', 38912],
       ['web/js/ui_ranch_army.js', 38912],
       ['web/js/ui_encyclopedia.js', 38912],
+      ['web/js/engine_strategy.js', 38912],
       ['web/js/ui_my_ranch.js', 38912],
+      ['web/js/ui_my_ranch_ext.js', 38912],
       ['tests/golden_v605.mjs', 45000]
     ];
     caps.forEach(([p, cap]) => {
@@ -56,7 +59,7 @@ export function runV605Tests(test) {
       const raw = fs.readFileSync(p, 'utf8');
       assert.ok(!raw.startsWith('\uFEFF') && !MOJI_RE.test(raw) && !PII_RE.test(raw), `encoding/PII fail: ${p}`);
     });
-    ['web/js/engine_filter_sort.js', 'web/js/engine_matrix.js', 'web/js/engine_matrix_presets.js', 'web/js/engine_matrix_view.js'].forEach((p) => {
+    ['web/js/engine_strategy.js', 'web/js/engine_filter_sort.js', 'web/js/engine_matrix.js', 'web/js/engine_matrix_presets.js', 'web/js/engine_matrix_view.js'].forEach((p) => {
       assert.ok(!/\b(document|window)\./.test(fs.readFileSync(p, 'utf8')), `Zero-DOM violated in ${p}`);
     });
   });
@@ -146,7 +149,65 @@ export function runV605Tests(test) {
       const src = fs.readFileSync(p, 'utf8');
       assert.ok(src.includes('renderIntakeRangeBarHtml') && src.includes('bindIntakeRangeBar'), `${p} missing permanent intake bar`);
     });
-    assert.ok(MV.renderMatrixFilterBarHtml({ intakeBarHtml: barHtml }).includes('in-min'));
+    assert.ok(MV.renderMatrixFilterBarHtml({ intakeBarHtml: barHtml }).includes('in-min'), 'renderMatrixFilterBarHtml({}) must safely default sortBy without TypeError');
+    assert.ok(MV.renderMatrixFilterBarHtml({ sortBy: 'intake_year', isMasterPool: true, checkedSize: 3, intakeBarHtml: barHtml }).includes('mxBatchBuyMax'));
+  });
+
+  test('V605-06 一鍵魔改 79/S+ 規則：純繁/已退役保留原成長型、未退役競技幼駒自動補鍋底、嚴格保護架空馬', () => {
+    const ctx = mkCtx605(1968);
+    // 1. 純繁殖史實母馬 -> 79/全S+，保留原成長型(不加鍋底)
+    const brood = { nameJp: 'タイホープ', birthYear: 1961, sex: '牝', ranchStatus: '在籍中', growth: '普通', spGrade: '54', shunpatsu: 'G' };
+    const rBrood = ES.buildMax79EditPatch(brood, { masterHit: ctx.master[2], gameYear: 1968 }, ctx);
+    assert.equal(rBrood.ok, true);
+    assert.equal(rBrood.horse.spGrade, '79');
+    assert.equal(rBrood.horse.shunpatsu, 'S+');
+    assert.equal(rBrood.horse.kenko, 'S+');
+    assert.equal(rBrood.horse.growth, '普通', 'Pure broodmare must keep original growth without 鍋底');
+    assert.equal(rBrood.horse.editLocation, '繁殖牝馬Edit');
+    assert.equal(rBrood.addedPotBottom, false);
+
+    // 2. 未退役競技幼駒 -> 79/全S+ 並自動補鍋底
+    const raceFoal = { nameJp: '未來入庫馬70', birthYear: 1968, sex: '牝', ranchStatus: '幼駒', growth: '早熟', retireRaceYear: 1972, sources: ['日本馬'] };
+    const rFoal = ES.buildMax79EditPatch(raceFoal, { gameYear: 1968 }, ctx);
+    assert.equal(rFoal.ok, true);
+    assert.equal(rFoal.horse.spGrade, '79');
+    assert.equal(rFoal.horse.growth, '早熟鍋底', 'Non-retired racehorse foal must append 鍋底');
+    assert.equal(rFoal.horse.editLocation, '競走馬Edit');
+    assert.equal(rFoal.addedPotBottom, true);
+
+    // 3. 空白成長型幼駒 -> 補 早め鍋底
+    const blankFoal = { nameJp: '無成長幼駒', birthYear: 1968, sex: '牝', ranchStatus: '幼駒', growth: '', sources: ['日本馬'] };
+    assert.equal(ES.buildMax79EditPatch(blankFoal, { gameYear: 1968 }, ctx).horse.growth, '早め鍋底');
+
+    // 4. PS5 自家架空馬 -> 嚴格保護拒絕魔改
+    const homebred = { nameJp: '自家架空馬', birthYear: 1969, sex: '牝', editLocation: '自家架空', ranchStatus: '幼駒' };
+    assert.equal(ES.buildMax79EditPatch(homebred, { gameYear: 1968 }, ctx).ok, false, 'PS5 homebred fictional horse must NEVER be modded');
+  });
+
+  test('V605-07 矩陣「⚡買入79/S+」與批次調整彈窗一鍵魔改 UI 契約（純繁進在籍保成長、未退役幼駒補鍋底）', () => {
+    const ctx = mkCtx605(1968);
+    // 純繁殖母馬(1958生・1963入庫) 強制買入79/S+ -> 在籍中 + 79/S+ + 保留原成長型
+    const broodPl = MX.buildMasterWishPayload(Object.assign({ growth: '遅め' }, ctx.master[0]), { isDirectBuy: true, forceMax79: true }, ctx);
+    assert.equal(broodPl.ranchStatus, '在籍中');
+    assert.equal(broodPl.spGrade, '79');
+    assert.equal(broodPl.shunpatsu, 'S+');
+    assert.equal(broodPl.growth, '遅め');
+    assert.equal(broodPl.editLocation, '繁殖牝馬Edit');
+
+    // 未退役競技母馬(1965生・1969競退，於1968買入) 強制買入79/S+ -> 幼駒 + 79/S+ + 補鍋底
+    const racePl = MX.buildMasterWishPayload(Object.assign({ growth: '早め' }, ctx.master[4]), { isDirectBuy: true, forceMax79: true }, ctx);
+    assert.equal(racePl.ranchStatus, '幼駒');
+    assert.equal(racePl.spGrade, '79');
+    assert.equal(racePl.power, 'S+');
+    assert.equal(racePl.growth, '早め鍋底');
+    assert.equal(racePl.editLocation, '競走馬Edit');
+
+    const extSrc = fs.readFileSync('web/js/ui_my_ranch_ext.js', 'utf8');
+    assert.ok(extSrc.includes('sugSelAllHist') && extSrc.includes('sugBatchMax79') && extSrc.includes('sug-one-max79') && extSrc.includes('buildMax79EditPatch'));
+    const mvSrc = fs.readFileSync('web/js/engine_matrix_view.js', 'utf8');
+    const adSrc = fs.readFileSync('web/js/ui_ai_drawer.js', 'utf8');
+    assert.ok(mvSrc.includes('mx-buy-max') && mvSrc.includes('mxDetBuyMax') && mvSrc.includes('mxBatchBuyMax'));
+    assert.ok(adSrc.includes('mx-buy-max') && adSrc.includes('mxDetBuyMax') && adSrc.includes('mxBatchBuyMax') && adSrc.includes('forceMax79: true'));
   });
 }
 

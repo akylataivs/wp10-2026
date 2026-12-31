@@ -1,5 +1,4 @@
-// WP10 2026 V6.0.4 — Pure Zero-DOM M×N Matrix Pro Engine (+彈性海選5源/可調預篩/年底轉繁標籤)
-// 8大角色×5階印記雙軸｜精簡11鈕＋更多快選｜血統盤點預設僅計已持有且已出生(排除待買/未出生，可選含待買)｜全量庫雙軌仔出｜可調母馬高齡門檻
+// WP10 2026 V6.0.5 — Pure Zero-DOM M×N Matrix Pro Engine
 import { APP } from './api.js';
 import { cleanPlaceholder, mergeHorseWithMaster, countAbilityFactors, estimateDistRangeFromStamina, normalizeTemper, normalizeRunningStyle } from './engine_params.js';
 import { normKey, compareGojuon, isAceHorse, classifyMasterSource } from './engine_dict.js';
@@ -12,7 +11,7 @@ import {
 import { normalizeFlexFilter, evalFlexMareMatch, rankAndCapMasterMares } from './engine_matrix_presets.js';
 import {
   loadStrategyProfile, getRoleFromNote, ROLE_RANK, PROTECTED_ROLES,
-  evaluateFictionalHorse, getMareRetireAgeThresholds
+  evaluateFictionalHorse, getMareRetireAgeThresholds, applyPotBottomGrowth
 } from './engine_strategy.js';
 import { buildFounderMacroSnapshot, buildMareMeritMap, MEETING_PROMPTS } from './engine_ai_pack.js';
 
@@ -28,13 +27,11 @@ export const MATRIX_SORTS = [
   ['buy', '💎 綜合採購分(含稀缺+固有)'], ['blood_rare', '🧬 血統稀缺優先(空缺→偏多)'], ['role_mark', '🏷️ 角色→★細排'],
   ['kodashi', '💎 仔出'], ['fit3', '⚡ 瞬消持'], ['age', '🎂 年齡'], ['intake_year', '📥 精準入庫年']
 ];
-// V6.0.1 主列精簡 11 鈕（1 排清爽）
 export const MATRIX_PRESETS = [
   ['ROLE_ACE', '👑王牌'], ['ROLE_BACKUP', '🛡️備援'], ['ROLE_SUBLINE', '🌟副系'], ['BRANCH_3P1', '🌿3+1錨點'],
   ['OWNED', '🏠全在籍'], ['YOUNG', '🏇現役幼駒'], ['OUTCROSS', '🌟08副系'],
   ['REG_JP', 'JP'], ['REG_US', 'US'], ['REG_EU', 'EU'], ['CLEAR', '🧹全清']
 ];
-// 其餘快選全數收納於「＋更多快選...」下拉，功能一顆不減
 export const MATRIX_PRESETS_MORE = [
   ['ROLE_SOLE', '🧬獨苗'], ['ROLE_LINE', '⚙️建系'], ['ROLE_CULL', '❌清倉'],
   ['ROLE_WASH', '🧪洗血'], ['ROLE_TREASURE', '🎀珍藏'],
@@ -139,10 +136,6 @@ export function formatBloodStockText(baseCount, addedCount = 0) {
   return `🔴偏多(${numStr})`;
 }
 
-/**
- * 牧場母馬親系統血統盤點（預設僅計「已持有且已出生」：在籍中/現役中/幼駒且生年<=遊戲年，排除 [角:清倉] 與待買清單；
- * 若 opts.includeWish === true 才併入待買清單供模擬檢視）
- */
 export function buildRanchBloodlineInventory(g, ctx = APP, opts = {}) {
   const includeWish = Boolean(opts && opts.includeWish);
   const gy = Number(opts && opts.gameYear ? opts.gameYear : (ctx && ctx.gameYear)) || 1972;
@@ -696,25 +689,28 @@ export function buildProcurementReviewPacket(matrix, opts = {}, ctx = APP) {
 
 export function buildMasterWishPayload(horse, opts = {}, ctx = APP) {
   const gy = Number(ctx.gameYear) || 1972;
-  const isDirectBuy = Boolean(opts.isDirectBuy);
+  const isDirectBuy = Boolean(opts.isDirectBuy), forceMax = Boolean(opts.forceMax79);
   const pw = classifyPurchaseWindow(horse, gy, ctx.editWindow || 'BEFORE_APR');
   const src = pw.src || {};
-  const applyMax = isDirectBuy && Boolean(ctx.editFlowMode) && !src.isBroodmareOnly && pw.canEdit;
+  const rr = Number(horse.retireRaceYear || horse.retireYear) || 0;
+  const isRet = Boolean(src.isBroodmareOnly || (rr > 1800 && isRetireRaceYearValid(horse.birthYear, rr) && rr < gy));
+  const applyMax = isDirectBuy && (forceMax || (Boolean(ctx.editFlowMode) && !src.isBroodmareOnly && pw.canEdit));
   const estDist = (!Number(horse.minDist) || !Number(horse.maxDist)) ? estimateDistRangeFromStamina(horse.stamina) : null;
-  const baseNote = String(opts.note || (isDirectBuy ? 'V6.0.1矩陣直接買入' : 'V6.0.1矩陣加入待買')).trim();
+  const baseNote = String(opts.note || (forceMax ? 'V6.0.5矩陣買入魔改79/S+' : (isDirectBuy ? 'V6.0.1矩陣直接買入' : 'V6.0.1矩陣加入待買'))).trim();
   const mark = opts.mark !== undefined ? opts.mark : getHorseMark(horse, opts.localMarks || null);
+  const growth = (applyMax && !isRet) ? applyPotBottomGrowth(horse.growth) : (horse.growth || '');
   return Object.assign({
     nameJp: horse.nameJp, birthYear: Number(horse.birthYear) || gy, sex: horse.sex || '牝',
     sireRaw: horse.sireRaw || '', damRaw: horse.damRaw || '', subOutput: Number(horse.subOutput) || 0,
     shun: Number(horse.shun) || 0, ji: Number(horse.ji) || 0, sho: Number(horse.sho) || 0,
     factorsRaw: Array.isArray(horse.factors) ? horse.factors.join(' ') : String(horse.factorsRaw || ''),
-    ranchStatus: isDirectBuy ? (src.isBroodmareOnly ? '在籍中' : '幼駒') : '待買清單',
-    editLocation: !ctx.editFlowMode ? '史實無改' : (src.isBroodmareOnly ? '繁殖牝馬Edit' : '競走馬Edit'),
+    ranchStatus: isDirectBuy ? (isRet ? '在籍中' : '幼駒') : '待買清單',
+    editLocation: (applyMax || ctx.editFlowMode) ? (src.isBroodmareOnly ? '繁殖牝馬Edit' : '競走馬Edit') : '史實無改',
     region: opts.region || src.region || inferRegionFromCountry(horse.birthCountry || horse.country),
     turf: horse.turf || '', dirt: horse.dirt || '',
     minDist: Number(horse.minDist) || (estDist ? estDist.minDist : 0),
     maxDist: Number(horse.maxDist) || (estDist ? estDist.maxDist : 0),
-    growth: horse.growth || '', temper: normalizeTemper(horse.temper || ''),
+    growth, temper: normalizeTemper(horse.temper || ''),
     runningStyle: normalizeRunningStyle(horse.runningStyle || ''),
     uniqueTrait: horse.uniqueTrait || '',
     coat: normalizeCoatName(horse.coat, horse),

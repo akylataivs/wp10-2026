@@ -295,3 +295,42 @@ export function shouldShowByFillyPolicy(h, ev = null, prof = null, ctx = APP) {
   const r = ev || evaluateFictionalHorse(h, { strategyProfile: p }, ctx), keep = r.tier === 'KEEP' || r.tier === 'HOLD' || r.tier === 'UNKNOWN';
   return { visible: keep, reason: keep ? `FICT_${r.tier}` : 'FICT_REJECT' };
 }
+
+export function applyPotBottomGrowth(rawGrowth) {
+  const g = cleanPlaceholder(rawGrowth);
+  if (!g) return '早め鍋底';
+  return g.includes('鍋底') ? g : (g + '鍋底');
+}
+
+export function buildMax79EditPatch(horse, opts = {}, ctx = APP) {
+  if (!horse) return { ok: false, reason: '無馬匹資料', horse: null };
+  const mHit = (opts && opts.masterHit) || null;
+  const allowHomebred = Boolean(opts && opts.allowHomebred);
+  if (!allowHomebred && isOwnHomebredHorse(horse, null, ctx, mHit)) {
+    return { ok: false, reason: 'PS5自家架空馬不可Edit', horse: null };
+  }
+  const src = classifyMasterSource(mHit || horse);
+  const gy = Number((opts && opts.gameYear) || (ctx && ctx.gameYear)) || 1968;
+  const by = Number(horse.birthYear || (mHit && mHit.birthYear)) || 0;
+  const rr = Number((horse.retireRaceYear || horse.retireYear) || (mHit && (mHit.retireRaceYear || mHit.retireYear))) || 0;
+  const rrValid = rr > 1800 && (by <= 1800 || (rr - by >= 2 && rr - by <= 15));
+  const isBrood = Boolean(src.isBroodmareOnly || String(horse.editLocation || '').trim() === '繁殖牝馬Edit');
+  const isRetiredOrBrood = isBrood || horse.ranchStatus === '在籍中' || (rrValid && rr < gy);
+  const addPotBottom = Boolean((!opts || opts.includePotBottom !== false) && !isRetiredOrBrood);
+  const baseGrowth = cleanPlaceholder(horse.growth) || (mHit ? cleanPlaceholder(mHit.growth) : '');
+  const nextGrowth = addPotBottom ? applyPotBottomGrowth(baseGrowth) : (horse.growth || '');
+  const updated = Object.assign({}, horse, {
+    spGrade: '79',
+    shunpatsu: 'S+', konjo: 'S+', junan: 'S+', seishin: 'S+', kashikosa: 'S+', power: 'S+', kenko: 'S+',
+    editLocation: isBrood ? '繁殖牝馬Edit' : '競走馬Edit',
+    growth: nextGrowth
+  });
+  return {
+    ok: true,
+    horse: updated,
+    isBrood,
+    isRetiredOrBrood,
+    addedPotBottom: addPotBottom,
+    targetStatus: isRetiredOrBrood ? '在籍中' : '幼駒'
+  };
+}
