@@ -1,4 +1,4 @@
-// WP10 2026 V6.0.5 — 爆發力 PS5 實機 9 組校準(7條規則)＋買入智慧歸類與跨分頁搜尋＋選配搜尋＋百科全開＋重開局鈕修正 回歸測試 (V605-01~12)
+// WP10 2026 V6.0.5 — 爆發力 PS5 實機 9 組校準(7條規則)＋買入智慧歸類與跨分頁搜尋＋選配搜尋＋百科全開＋重開局鈕修正 回歸測試 (V605-01~13)
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -47,7 +47,8 @@ const mkCtx605 = () => ({
     { id: 3, nameJp: 'Borealis', nameEn: 'Borealis', birthYear: 1941, sex: '牡', sireRaw: 'テディ', sources: ['海外馬'] },
     { id: 4, nameJp: 'Nearula', nameEn: 'Nearula', birthYear: 1950, sex: '牡', sireRaw: 'ナスルーラ', sources: ['海外馬'] },
     { id: 5, nameJp: 'シュンオー', birthYear: 1950, sex: '牡', sireRaw: 'マンノウォー', sources: ['日本馬'] },
-    { id: 6, nameJp: 'Tip-Toe', nameEn: 'Tip-Toe', birthYear: 1944, sex: '牡', sireRaw: 'テトラテマ', sources: ['海外馬'] },
+    { id: 6, nameJp: 'Tip-Toe', nameEn: 'Tip-Toe', birthYear: 1944, sex: '牡', sireRaw: 'Royal Minstrel', sources: ['海外馬'] },
+    { id: 10, nameJp: 'Royal Minstrel', nameEn: 'Royal Minstrel', birthYear: 1925, sex: '牡', sireRaw: 'テトラテマ', sources: ['海外馬'] },
     { id: 7, nameJp: 'Big Game', nameEn: 'Big Game', birthYear: 1939, sex: '牡', sireRaw: 'ブランドフォード', sources: ['海外馬'] },
     { id: 8, nameJp: 'ネアルコ母', birthYear: 1942, sex: '牝', sireRaw: 'ネアルコ', damRaw: 'ブランド母母', sources: ['繁殖史實馬'] },
     { id: 9, nameJp: 'ブランド母母', birthYear: 1935, sex: '牝', sireRaw: 'ブランドフォード', sources: ['繁殖史實馬'] }
@@ -121,8 +122,8 @@ export function runV605Tests(test) {
     const ctx = mkCtx605(), g = buildGraphIndex(ctx, true);
     const betrayed = {
       nameJp: 'Betrayed', birthYear: 1953, sex: '牝', sireRaw: 'Tip-Toe', damRaw: 'Pyrrha',
-      ped2: ['テトラテマ', 'M2', 'M3', 'M4'],
-      ped3: ['ザテトラーク', 'A2', 'テトラテマ', 'A4', 'A5', 'A6', 'A7', 'A8'],
+      ped2: ['Royal Minstrel', 'M2', 'M3', 'M4'],
+      ped3: ['テトラテマ', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8'],
       editLocation: '史實無改'
     };
     const r = calcBreedingV51(TOKINO, betrayed, { graph: g, preset: 'presetA', facilityMode: 'CURRENT' }, ctx);

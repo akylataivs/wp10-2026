@@ -1,10 +1,3 @@
-d7aa0dcee1fcd0cfabd62dcc47a9c56f8eb5fdf9942bc7042f00a579a1980e31  .github/workflows/deploy_gas_clasp.yml
-d7aa0dcee1fcd0cfabd62dcc47a9c56f8eb5fdf9942bc7042f00a579a1980e31  .github/workflows/deploy_gas_clasp.yml.txt
-c86667b0a7a8d71ec77588e0e7cf1eb05d9ecd1b9d5b8cd3b41c8d7222372369  .github/workflows/deploy_pages.yml
-c86667b0a7a8d71ec77588e0e7cf1eb05d9ecd1b9d5b8cd3b41c8d7222372369  .github/workflows/deploy_pages.yml.txt
-abcf975fd8392bccd0ae3d07f5b73b5fa3c4bd58a3496418ac8a6636a9f77399  .github/workflows/keepalive_mirror.yml
-abcf975fd8392bccd0ae3d07f5b73b5fa3c4bd58a3496418ac8a6636a9f77399  .github/workflows/keepalive_mirror.yml.txt
-5d54516d300199f52483d282689662be212935ee61d3cb313598aaf5c838bfd7  README.txt
-ce7092caab43823041c37cbabec86884616017d76dd4b9f1b69dac675c2499aa  tests/golden_test.mjs
-a3ca18cdaf7378e181d78323e4dfd2e07a299f46586865b3be5f76f47b4c4c3e  web/js/engine_breeding.js
-ad2dca9068c21733c21798986b67ab994df8669a7a00ac1bb17bf265dc9a7adb  web/js/engine_graph.js
+# WP10 2026 V6.0.5 Hotfix 2 SHA-256 (2027-01-01 02:23:07 +0800)
+
+1df4243d0710f5fa470fed50aea27dd01de6f059ff6d2d9e1e036183a0eb090f  tests/golden_v605.mjs  (16275 bytes)
