@@ -15,7 +15,8 @@ import {
   getHorseMark, saveLocalMark, setMarkTagInNote, calcFit3Total,
   classifyTrackCombo, classifyDistCategory, calcHorseRareMetrics,
   calcRigidGeneScore, calcRelativeAge, classifyPurchaseWindow,
-  matchAncestorOrSystem, isFutureStallionCandidate, saveSortSpec
+  matchAncestorOrSystem, isFutureStallionCandidate, saveSortSpec,
+  hasIntakeRangeFilter, matchIntakeYearRange
 } from './engine_filter_sort.js';
 import { renderHorseCapabilityBlockHtml } from './ui_specs.js';
 import { stageMarkChange } from './engine_stage.js';
@@ -48,7 +49,8 @@ export function createDefaultPs5Filter() {
     nicksTiers: new Set(),
     inbModes: new Set(),
     maxDanger: 'ALL',
-    simEstSires: []
+    simEstSires: [],
+    intakeMin: null, intakeMax: null, intakeIncludeUnknown: false
   };
 }
 
@@ -62,6 +64,7 @@ export function resetPs5Filter(f) {
   f.sysTraits.clear(); f.popMode = 'ALL'; f.popRegion = 'AUTO';
   f.ancTarget = ''; f.ancMode = 'sire'; f.studFilter = 'ALL';
   f.expBands.clear(); f.nicksTiers.clear(); f.inbModes.clear(); f.maxDanger = 'ALL';
+  f.intakeMin = null; f.intakeMax = null; f.intakeIncludeUnknown = false;
 }
 
 export function countActivePs5Filters(f, isBreed = false) {
@@ -82,6 +85,7 @@ export function countActivePs5Filters(f, isBreed = false) {
   if (f.popMode !== 'ALL') c++;
   if (f.ancTarget.trim()) c++;
   if (f.studFilter !== 'ALL') c++;
+  if (hasIntakeRangeFilter(f)) c++;
   if (isBreed) {
     if (f.expBands.size) c++;
     if (f.nicksTiers.size) c++;
@@ -162,6 +166,10 @@ export function matchHorsePs5Filter(h, f, ctxObj = {}) {
     if (!matchAncestorOrSystem(h, { target: f.ancTarget.trim(), mode: f.ancMode }, graph)) return false;
   }
 
+  if (hasIntakeRangeFilter(f)) {
+    const mHit = graph && typeof graph.lookupMasterExact === 'function' ? graph.lookupMasterExact(h) : null;
+    if (!matchIntakeYearRange(h, f, mHit)) return false;
+  }
   if (f.studFilter !== 'ALL') {
     if (h.sex !== '牡') return false;
     const stInfo = isFutureStallionCandidate(h, offspringIdx, gy, ew);
@@ -239,6 +247,8 @@ export function bindSort3Bar(container, scope, levels, onChanged) {
 
 export function renderPs5PanelHtml(f, opts = {}) {
   const isBreed = Boolean(opts.isBreed), hideSex = Boolean(opts.hideSex);
+  const gy = Number((opts && opts.gameYear) || APP.gameYear) || 1972;
+  const inLo = f.intakeMin != null ? Number(f.intakeMin) : null, inHi = f.intakeMax != null ? Number(f.intakeMax) : null;
   const rareCat = getRareCoatCatalog(APP);
   const outSires = getOutcrossSiresList(APP);
   const ownSires = (APP.ranch || []).filter((h) => h.sex === '牡' && h.ranchStatus === '在籍中');
@@ -293,6 +303,19 @@ export function renderPs5PanelHtml(f, opts = {}) {
       </div>
     </div>
 
+    <div class="ps5-row">
+      <div class="ps5-lbl">📥入庫區間</div>
+      <div class="ps5-pills">
+        <input type="number" class="ps5-inmin" value="${f.intakeMin ?? ''}" min="1900" max="2060" placeholder="起" style="width:66px;padding:2px 4px;font-size:11px" title="精準入庫年起(競退年+1)">
+        <span class="muted">～</span>
+        <input type="number" class="ps5-inmax" value="${f.intakeMax ?? ''}" min="1900" max="2060" placeholder="迄" style="width:66px;padding:2px 4px;font-size:11px" title="精準入庫年迄(競退年+1)">
+        <label style="font-size:11px;display:inline-flex;gap:3px;align-items:center;cursor:pointer"><input type="checkbox" class="ps5-inunk" ${f.intakeIncludeUnknown ? 'checked' : ''} style="width:auto">含未詳</label>
+        ${hasIntakeRangeFilter(f) ? '<button type="button" class="btn sm ps5-inclr" style="padding:1px 5px;font-size:10.5px">✕</button>' : ''}
+        ${pill('active-blue', 'data-inpre', 'PAST', `已入庫(≤${gy})`, inLo === null && inHi === gy)}
+        ${pill('active', 'data-inpre', 'NOW', `今年新入庫(${gy})`, inLo === gy && inHi === gy)}
+        ${pill('active-blue', 'data-inpre', 'FUT3', `未來1~3年(${gy + 1}~${gy + 3})`, inLo === gy + 1 && inHi === gy + 3)}
+      </div>
+    </div>
     <div class="ps5-row">
       <div class="ps5-lbl">🐎入種馬庫</div>
       <div class="ps5-pills">
@@ -376,6 +399,14 @@ export function bindPs5Panel(container, f, onChanged) {
   container.querySelector('.ps5-sexm')?.addEventListener('change', (e) => { f.sexM = e.target.checked; onChanged(); });
   container.querySelector('.ps5-sexf')?.addEventListener('change', (e) => { f.sexF = e.target.checked; onChanged(); });
   container.querySelectorAll('[data-psrc]').forEach((b) => b.addEventListener('click', () => togSet(f.sources, b.dataset.psrc)));
+  bindIntakeInputs_(container, f, '.ps5-inmin', '.ps5-inmax', '.ps5-inunk', '.ps5-inclr', onChanged);
+  container.querySelectorAll('[data-inpre]').forEach((b) => b.addEventListener('click', () => {
+    const g = Number(APP.gameYear) || 1972, pk = b.dataset.inpre;
+    const [tLo, tHi] = pk === 'PAST' ? [null, g] : (pk === 'NOW' ? [g, g] : [g + 1, g + 3]);
+    const same = (f.intakeMin ?? null) === tLo && (f.intakeMax ?? null) === tHi;
+    f.intakeMin = same ? null : tLo; f.intakeMax = same ? null : tHi;
+    onChanged();
+  }));
   container.querySelectorAll('[data-pstud]').forEach((b) => b.addEventListener('click', () => { f.studFilter = b.dataset.pstud; onChanged(); }));
   container.querySelectorAll('[data-pkod]').forEach((b) => b.addEventListener('click', () => {
     f.minKodashi = Number(b.dataset.pkod) || 0;
@@ -442,6 +473,48 @@ export function bindPs5Panel(container, f, onChanged) {
     const v = e.target.value.trim();
     if (v && !f.simEstSires.includes(v)) { f.simEstSires.push(v); e.target.value = ''; onChanged(); }
   });
+}
+
+function parseIntakeYr_(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s) return null;
+  const n = parseInt(s, 10);
+  return isNaN(n) ? null : Math.max(1900, Math.min(2060, n));
+}
+
+function bindIntakeInputs_(root, f, minSel, maxSel, unkSel, clrSel, cb) {
+  root.querySelector(minSel)?.addEventListener('change', (e) => {
+    const v = parseIntakeYr_(e.target.value); f.intakeMin = v;
+    if (v !== null && f.intakeMax != null && v > Number(f.intakeMax)) f.intakeMax = v;
+    cb(hasIntakeRangeFilter(f));
+  });
+  root.querySelector(maxSel)?.addEventListener('change', (e) => {
+    const v = parseIntakeYr_(e.target.value); f.intakeMax = v;
+    if (v !== null && f.intakeMin != null && Number(f.intakeMin) > v) f.intakeMin = v;
+    cb(hasIntakeRangeFilter(f));
+  });
+  root.querySelector(unkSel)?.addEventListener('change', (e) => { f.intakeIncludeUnknown = e.target.checked; cb(hasIntakeRangeFilter(f)); });
+  root.querySelector(clrSel)?.addEventListener('click', () => { f.intakeMin = null; f.intakeMax = null; f.intakeIncludeUnknown = false; cb(false); });
+}
+
+export function applyIntakeYearAutoWiden(st, f, gy, minKey = 'yearMin', maxKey = 'yearMax') {
+  if (!st || !hasIntakeRangeFilter(f)) return false;
+  if (st.exactYear === 'ALL' && Number(st[minKey]) >= gy && Number(st[maxKey]) <= gy + 1) {
+    st[minKey] = 1940; st[maxKey] = 2035;
+    if (f.ageChips && typeof f.ageChips.clear === 'function') f.ageChips.clear();
+    return true;
+  }
+  return false;
+}
+
+export function renderIntakeRangeBarHtml(f, prefix = 'in') {
+  const lo = f && f.intakeMin != null ? f.intakeMin : '', hi = f && f.intakeMax != null ? f.intakeMax : '';
+  return `<span class="intake-bar" data-inbar="${escHtml(prefix)}" style="display:inline-flex;align-items:center;gap:3px;flex-wrap:wrap" title="精準入庫年區間(主庫有效競退年+1，不含生年+4估算)"><span class="filter-lbl">📥入庫:</span><input type="number" class="in-min" value="${escHtml(String(lo))}" min="1900" max="2060" placeholder="起" style="width:58px;padding:2px 4px;font-size:11.5px"><span class="muted">~</span><input type="number" class="in-max" value="${escHtml(String(hi))}" min="1900" max="2060" placeholder="迄" style="width:58px;padding:2px 4px;font-size:11.5px"><label class="chk-lbl" style="font-size:11px"><input type="checkbox" class="in-unk w-auto" ${f && f.intakeIncludeUnknown ? 'checked' : ''}>含未詳</label>${hasIntakeRangeFilter(f) ? '<button type="button" class="btn sm in-clr" style="padding:1px 5px;font-size:10.5px">✕</button>' : ''}</span>`;
+}
+
+export function bindIntakeRangeBar(container, f, onChanged) {
+  const bar = container && container.classList && container.classList.contains('intake-bar') ? container : container?.querySelector('.intake-bar');
+  if (bar && f) bindIntakeInputs_(bar, f, '.in-min', '.in-max', '.in-unk', '.in-clr', onChanged);
 }
 
 export function renderMarkBarHtml(horse, localMarks = null, dataIdx = '') {

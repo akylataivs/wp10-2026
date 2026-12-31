@@ -310,16 +310,23 @@ export function evalFlexMareMatch(horse, src, pw, rawFlex, ctxObj = {}) {
   const anySrc = s.broodActive || s.broodNew || s.raceRetired || s.raceRetiringNow || s.editFoal;
   if (anySrc) {
     const isBrood = Boolean(src && src.isBroodmareOnly);
-    const hitBroodActive = s.broodActive && isBrood && pw.buyYear > 1800 && pw.buyYear <= gy;
-    const hitBroodNew = s.broodNew && isBrood && pw.buyYear === gy;
-    const hitRaceRet = s.raceRetired && !isBrood && rrValid && rr < gy;
-    const hitRaceNow = s.raceRetiringNow && !isBrood && rrValid && rr === gy;
-    const hitEditFoal = s.editFoal && !isBrood && (
-      f.yearMode !== 'NONE'
-        ? (!rrValid || rr > gy)
-        : (pw.canEdit && by === editTargetYear)
-    );
-    if (!(hitBroodActive || hitBroodNew || hitRaceRet || hitRaceNow || hitEditFoal)) return false;
+    if (ctxObj.hasIntakeFilter) {
+      const wantBrood = Boolean(s.broodActive || s.broodNew);
+      const wantRace = Boolean(s.raceRetired || s.raceRetiringNow || s.editFoal);
+      if (wantBrood && !wantRace && !isBrood) return false;
+      if (wantRace && !wantBrood && isBrood) return false;
+    } else {
+      const hitBroodActive = s.broodActive && isBrood && pw.buyYear > 1800 && pw.buyYear <= gy;
+      const hitBroodNew = s.broodNew && isBrood && pw.buyYear === gy;
+      const hitRaceRet = s.raceRetired && !isBrood && rrValid && rr < gy;
+      const hitRaceNow = s.raceRetiringNow && !isBrood && rrValid && rr === gy;
+      const hitEditFoal = s.editFoal && !isBrood && (
+        f.yearMode !== 'NONE'
+          ? (!rrValid || rr > gy)
+          : (pw.canEdit && by === editTargetYear)
+      );
+      if (!(hitBroodActive || hitBroodNew || hitRaceRet || hitRaceNow || hitEditFoal)) return false;
+    }
   }
 
   // 2. 生年區間（絕對或隨遊戲年相對浮動）

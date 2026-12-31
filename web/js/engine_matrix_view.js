@@ -69,7 +69,7 @@ export function renderMasterPs5BarHtml(opts = {}) {
 export function renderMatrixFilterBarHtml(opts = {}) {
   const {
     sysFilter, onlyScarceBlood, onlyFutureFoal, sim3C, estKijun,
-    sortBy, sortLabel, sortDir, displayLimit, checkedSize, bloodInv
+    sortBy, sortLabel, sortDir, displayLimit, checkedSize, bloodInv, intakeBarHtml = ''
   } = opts;
   return `<div class="ctl-row" style="margin-top:5px;margin-bottom:0">
 <select id="mxSysF" class="w-auto">${optHtml([['ALL', '系統不限'], ['NO_ST', '🧬排除ST黑名單'], ['PURE_SP', '⚡僅純SP母系']], sysFilter)}</select>
@@ -82,7 +82,7 @@ export function renderMatrixFilterBarHtml(opts = {}) {
 <select id="mxDispLim" class="w-auto">${optHtml([40, 80, 120, 240, 360].map((n) => [n, `前${n}列`]), displayLimit)}</select>
 <button type="button" class="btn sm" id="mxChkTop20">☑勾前20</button>
 ${checkedSize ? `<button type="button" class="btn sm danger" id="mxChkClear">✕清勾(${checkedSize})</button>` : ''}
-<button type="button" class="btn sm" id="mxResetAll">↺重設</button>
+${intakeBarHtml}<button type="button" class="btn sm" id="mxResetAll">↺重設</button>
 </div>${renderBloodlineStripHtml(bloodInv)}`;
 }
 

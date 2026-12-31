@@ -13,13 +13,14 @@ import {calcHorseScheduleStats,calcHallOfFameProgress} from './engine_schedule.j
 import {
 loadSavedSortSpec,createMultiComparator,extractSortFieldValue,loadLocalMarks,
 calcRelativeAge,formatAgeBadgeText,calcBroodmareRetireCountdown,calcHorseRareMetrics,
-buildMasterOffspringIndex,findFutureHistoricalOffspring,classifyPurchaseWindow,getHorseMark
+buildMasterOffspringIndex,findFutureHistoricalOffspring,classifyPurchaseWindow,getHorseMark,
+getExactIntakeYear,hasIntakeRangeFilter,matchIntakeYearRange
 } from './engine_filter_sort.js';
 import {renderHorseCapabilityBlockHtml} from './ui_specs.js';
 import {isOwnHomebredHorse} from './engine_strategy.js';
 import {stageAceChange,stageRegionChange,stageMarkChange} from './engine_stage.js';
 import {ROLE_LIST,ROLE_LABELS,loadStrategyProfile,renderStrategyBarHtml,bindStrategyBar,renderRoleSelectHtml,applyHorseRoleChange,applyBatchRoleChange,evaluateMyRanchFillyView,renderFoldedFilliesHtml} from './ui_strategy_bar.js';
-import {renderSort3BarHtml,bindSort3Bar,renderMarkBarHtml,applyHorseMarkChange} from './ui_filter_panel.js';
+import {renderSort3BarHtml,bindSort3Bar,renderMarkBarHtml,applyHorseMarkChange,renderIntakeRangeBarHtml,bindIntakeRangeBar} from './ui_filter_panel.js';
 import {renderWishSubTab,renderFoals09SubTab} from './ui_my_ranch_sub.js';
 import {openRanchModal,openNamingModal,openFoalModal} from './ui_ranch_modal.js';
 import {openBrickScheduleModal,openActiveHorseModal} from './ui_schedule_modal.js';
@@ -28,7 +29,8 @@ cat: 'stallions',region: 'ALL',birthYear: 'ALL',coat: 'ALL',markFilter: 'ALL',or
 sexM: true,sexF: true,sort: 'multi',
 sortLevels: loadSavedSortSpec('myranch',[{key: 'mark',dir: 'desc'},{key: 'age',dir: 'asc'},{key: 'gojuon',dir: 'asc'}]),
 q: '',expKey: '',gen4Map: {},revMatchKey: '',
-batchKeys: new Set(),batchTargetReg: 'US',batchTargetMark: '★',batchTargetRole: '王牌',wishPs5Copy: false
+batchKeys: new Set(),batchTargetReg: 'US',batchTargetMark: '★',batchTargetRole: '王牌',wishPs5Copy: false,
+intake: {intakeMin: null,intakeMax: null,intakeIncludeUnknown: false}
 };
 let _shellMounted = false,_offIdxCache = null,_offIdxRef = null;
 const getOffIdx = () => (_offIdxCache && _offIdxRef === APP.master) ? _offIdxCache : (_offIdxRef = APP.master,_offIdxCache = buildMasterOffspringIndex(APP.master || []));
@@ -49,6 +51,7 @@ pane.innerHTML = `
 <select id="mrMarkFilter" class="w-auto"><option value="ALL">全印記</option>${['★','◎','◯','▲','△'].map((m) => `<option value="${m}">印:${m}</option>`).join('')}</select>
 <select id="mrCoatFilter" class="w-auto"></select>
 <select id="mrOriginFilter" class="w-auto" title="篩選1代以後自家生產馬或史實馬"><option value="ALL">全來源</option><option value="HOMEBRED">🏠只看自家馬(1代+)</option><option value="HISTORICAL">📜僅史實馬</option></select>
+<span id="mrIntakeBar"></span>
 <button class="btn sm primary" id="mrAddBtn">➕ 新增馬匹</button>
 </div>
 <div id="mrSortBar"></div>
@@ -121,6 +124,8 @@ ySel.value = String(MR.birthYear);
 const cSel = pane.querySelector('#mrCoatFilter');
 cSel.innerHTML = `<option value="ALL">全毛色</option><option value="ANY_RARE">✨4大稀有</option><option value="DARK_SHIPPU">🌪️真疾風黑毛組</option>${rareCat.map((c) => `<option value="${c.key}">${c.label}</option>`).join('')}<optgroup label="指定10色">${ALL_10_COATS.map((c) => `<option value="EXACT:${c}">${c}</option>`).join('')}</optgroup>`;
 cSel.value = MR.coat;pane.querySelector('#mrRegFilter').value = MR.region;pane.querySelector('#mrMarkFilter').value = MR.markFilter;pane.querySelector('#mrOriginFilter').value = MR.originFilter;
+const mrInBar = pane.querySelector('#mrIntakeBar');
+if (mrInBar) {mrInBar.innerHTML = renderIntakeRangeBarHtml(MR.intake,'mr');bindIntakeRangeBar(mrInBar,MR.intake,() => renderMyRanchList());}
 const sortBox = pane.querySelector('#mrSortBar');
 sortBox.innerHTML = renderSort3BarHtml('myranch',MR.sortLevels,false);
 bindSort3Bar(sortBox,'myranch',MR.sortLevels,() => renderMyRanchList());
@@ -132,6 +137,7 @@ return MR.originFilter === 'HOMEBRED' ? own : !own;
 };
 const filterItem = (h,regField = 'region',m01 = null) => {
 if (!matchOrigin(h,m01)) return false;
+if (hasIntakeRangeFilter(MR.intake) && !matchIntakeYearRange(h,MR.intake,g.lookupMasterExact(m01 || h))) return false;
 if (showSexChk) {if (!MR.sexM && h.sex === '牡') return false;if (!MR.sexF && h.sex === '牝') return false;}
 if (MR.region !== 'ALL' && (h[regField] || 'JP') !== MR.region) return false;
 if (MR.birthYear !== 'ALL' && Number(h.birthYear || 0) !== Number(MR.birthYear)) return false;
@@ -184,7 +190,7 @@ bindCommonRegionSelect(box);
 return;
 }
 if (MR.cat === 'foals09') {
-const f09 = sortItems(foals09.filter((f) => matchOrigin(f) && (!showSexChk || ((MR.sexM || f.sex !== '牡') && (MR.sexF || f.sex !== '牝'))) && (MR.birthYear === 'ALL' || Number(f.birthYear || 0) === Number(MR.birthYear)) && (MR.markFilter === 'ALL' || getHorseMark(f,localMarks) === MR.markFilter) && matchSearch(f,q)));
+const f09 = sortItems(foals09.filter((f) => matchOrigin(f) && (!hasIntakeRangeFilter(MR.intake) || matchIntakeYearRange(f,MR.intake,g.lookupMasterExact(f))) && (!showSexChk || ((MR.sexM || f.sex !== '牡') && (MR.sexF || f.sex !== '牝'))) && (MR.birthYear === 'ALL' || Number(f.birthYear || 0) === Number(MR.birthYear)) && (MR.markFilter === 'ALL' || getHorseMark(f,localMarks) === MR.markFilter) && matchSearch(f,q)));
 const onToggleAce09 = (f) => {
 if (!f) return;
 const nextAce = !isAceHorse(f);
@@ -346,6 +352,7 @@ ${sys ? `<span class="badge ${sys.sysType === 'ST' ? 'b-st' : 'b-sp'}">${escHtml
 ${rare.label ? `<span class="badge b-rare-sys">${escHtml(rare.label)}</span>` : ''}
 ${h.sex === '牡' ? renderTraitTransitionHtml(h,APP) : ''}
 <span class="badge b-ok">仔:${effH.subOutput || 0}</span>
+${(() => {const iy = getExactIntakeYear(h,mHit);return iy ? `<span class="badge ${iy <= gy ? 'b-ok' : 'b-purple'}" title="精準入庫年">📥${iy}入庫</span>` : '';})()}
 ${h.valuationWan ? `<span class="badge b-warn">${h.valuationWan}萬</span>` : ''}
 ${h.facilityTop10 ? `<span class="badge b-purple">${escHtml(h.facilityTop10)}</span>` : ''}
 ${h.vitality ? `<span class="badge b-ok">活力${h.vitality}</span>` : ''}

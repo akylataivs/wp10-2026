@@ -6,7 +6,8 @@ import { normKey, compareGojuon, isAceHorse, classifyMasterSource } from './engi
 import { isHorseBanned, normalizeCoatName, inferRegionFromCountry, buildMasterHexPayload, formatHorseName } from './engine_graph.js';
 import {
   classifyPurchaseWindow, calcFit3Total, getHorseMark, isRetireRaceYearValid,
-  setMarkTagInNote, calcHorseRareMetrics, findFutureHistoricalOffspring, MARK_RANK
+  setMarkTagInNote, calcHorseRareMetrics, findFutureHistoricalOffspring, MARK_RANK,
+  getExactIntakeYear, hasIntakeRangeFilter
 } from './engine_filter_sort.js';
 import { normalizeFlexFilter, evalFlexMareMatch, rankAndCapMasterMares } from './engine_matrix_presets.js';
 import {
@@ -25,7 +26,7 @@ export const MATRIX_POOLS = [
 export const MATRIX_SORTS = [
   ['max', '🏆 最高爆發(單公專武)'], ['avg', '📊 平均爆發(百搭神母)'], ['cnt26', '🎯 高分達標數(≥26)'],
   ['buy', '💎 綜合採購分(含稀缺+固有)'], ['blood_rare', '🧬 血統稀缺優先(空缺→偏多)'], ['role_mark', '🏷️ 角色→★細排'],
-  ['kodashi', '💎 仔出'], ['fit3', '⚡ 瞬消持'], ['age', '🎂 年齡']
+  ['kodashi', '💎 仔出'], ['fit3', '⚡ 瞬消持'], ['age', '🎂 年齡'], ['intake_year', '📥 精準入庫年']
 ];
 // V6.0.1 主列精簡 11 鈕（1 排清爽）
 export const MATRIX_PRESETS = [
@@ -386,6 +387,7 @@ export function resolveMatrixMarePool(opts = {}, ctx = APP) {
     const yMin = Number(opts.yearMin) || gy, yMax = Number(opts.yearMax) || (gy + 1);
     const exactY = opts.exactYear && opts.exactYear !== 'ALL' ? Number(opts.exactYear) : 0;
     const hasAgeChips = opts.ps5 && opts.ps5.ageChips && opts.ps5.ageChips.size > 0;
+    const hasInF = hasIntakeRangeFilter(opts.ps5);
     list = master.filter((h) => {
       if (!h || h.sex !== '牝') return false;
       const src = classifyMasterSource(h);
@@ -397,7 +399,7 @@ export function resolveMatrixMarePool(opts = {}, ctx = APP) {
       if (pool === 'year_buy_both') {
         const pw = classifyPurchaseWindow(h, gy, ew);
         if (opts.flexFilter) {
-          if (!evalFlexMareMatch(h, src, pw, opts.flexFilter, { gy, editTargetYear })) return false;
+          if (!evalFlexMareMatch(h, src, pw, opts.flexFilter, { gy, editTargetYear, hasIntakeFilter: hasInF })) return false;
         } else {
           const ageNow = pw.age;
           const isEdit1Y = pw.canEdit && by === editTargetYear;
@@ -420,7 +422,7 @@ export function resolveMatrixMarePool(opts = {}, ctx = APP) {
         return true;
       }
       if (exactY > 0 && by !== exactY) return false;
-      if (exactY <= 0 && !hasAgeChips && by > 1800 && (by < yMin || by > yMax)) return false;
+      if (exactY <= 0 && !hasAgeChips && !(hasInF && yMin >= gy && yMax <= gy + 1) && by > 1800 && (by < yMin || by > yMax)) return false;
       if (opts.applyThresholdsInMaster && opts.buyThresholds) {
         const elig = evalMareBuyEligibility(h, src, buyTh, ctx);
         if (!elig.pass) return false;
@@ -596,7 +598,7 @@ export function enrichMatrixStats(matrix, opts = {}, ctx = APP) {
     return Object.assign({}, r, {
       tags: rowTags, maxExp: effMax, avgExp, validCnt, cnt26, cnt28, cnt29, bestSireIdx, buyScore,
       bloodInfo: bInfo, bloodBonus, meritInfo, specialInfo, worldRare: Boolean(rare.isRare), ped3RareCount: Number(rare.ped3RareCount || 0),
-      pw, sourceKind, sourceBadge, intakeBadge, intakeClass, intakeTitle, inRanchStatus: ranchLookup.getStatus(r.mare),
+      pw, sourceKind, sourceBadge, intakeBadge, intakeClass, intakeTitle, exactIntakeYear: getExactIntakeYear(effM), inRanchStatus: ranchLookup.getStatus(r.mare),
       region: r.mare.region || src.region || 'JP'
     });
   });
@@ -634,6 +636,7 @@ export function sortMatrixRows(rows = [], sortBy = 'max', sortDir = 'desc') {
     if (sortBy === 'kodashi') return Number(r.kodashi || 0);
     if (sortBy === 'fit3') return Number(r.fit3 || 0);
     if (sortBy === 'age') return r.retCd && r.retCd.age !== null ? Number(r.retCd.age) : 99;
+    if (sortBy === 'intake_year') return r.exactIntakeYear != null ? Number(r.exactIntakeYear) : (sortDir === 'asc' ? 9999 : -9999);
     return Number(r.maxExp || 0);
   };
 

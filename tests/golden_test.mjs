@@ -665,5 +665,6 @@ runV570Tests(test);
 runV580Tests(test);
 runV604P1Tests(test);
 if (fs.existsSync('tests/golden_v604.mjs')) { const { runV604Tests } = await import('./golden_v604.mjs'); runV604Tests(test); }
+if (fs.existsSync('tests/golden_v605.mjs')) { const { runV605Tests } = await import('./golden_v605.mjs'); runV605Tests(test); }
 
 console.log(`\nALL ${passed} GOLDEN TESTS PASSED! (WP10 2026 V5.5.0)`);

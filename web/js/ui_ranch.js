@@ -12,7 +12,7 @@ import {calcBreedingV51,calcBreedingWithSimDelta} from './engine_breeding.js';
 import {
 loadSavedSortSpec,createMultiComparator,extractSortFieldValue,loadLocalMarks,
 calcHorseRareMetrics,calcRigidGeneScore,classifyPurchaseWindow,formatAgeBadgeText,
-buildMasterOffspringIndex,getHorseMark,setMarkTagInNote
+buildMasterOffspringIndex,getHorseMark,setMarkTagInNote,hasIntakeRangeFilter
 } from './engine_filter_sort.js';
 import {renderHorseCapabilityBlockHtml,renderStrippedShippuHtml} from './ui_specs.js';
 import {isOwnHomebredHorse} from './engine_strategy.js';
@@ -21,7 +21,8 @@ import {loadStrategyProfile,getAssignMap,saveBreedAssignYear,renderStrategyBarHt
 import {
 createDefaultPs5Filter,resetPs5Filter,countActivePs5Filters,matchHorsePs5Filter,
 matchBreedResPs5Filter,renderSort3BarHtml,bindSort3Bar,renderPs5PanelHtml,bindPs5Panel,
-renderMarkBarHtml,applyHorseMarkChange,toggleCompareHorse,isHorseInCompare,openCompareModal
+renderMarkBarHtml,applyHorseMarkChange,toggleCompareHorse,isHorseInCompare,openCompareModal,
+renderIntakeRangeBarHtml,bindIntakeRangeBar,applyIntakeYearAutoWiden
 } from './ui_filter_panel.js';
 import {renderArmyModePanel} from './ui_ranch_army.js';
 import {renderMatrixAiPanel} from './ui_ai_drawer.js';
@@ -92,7 +93,7 @@ if (src.isExternalAncestor || src.isRetireStub || isHorseBanned(h,bannedSet)) re
 if (ST.hideOwnedOrWish && ranchLookup.getStatus(h)) return false;
 const by = Number(h.birthYear || 0);
 if (ST.exactYear !== 'ALL') {if (by !== Number(ST.exactYear)) return false;}
-else if (ST.ps5.ageChips.size === 0 && by && (by < ST.yearMin || by > ST.yearMax)) return false;
+else if (ST.ps5.ageChips.size === 0 && !(hasIntakeRangeFilter(ST.ps5) && ST.yearMin >= filterCtx.gameYear && ST.yearMax <= filterCtx.gameYear + 1) && by && (by < ST.yearMin || by > ST.yearMax)) return false;
 return ST.regionFilter === 'ALL' || src.region === ST.regionFilter;
 });
 }
@@ -207,7 +208,7 @@ mCtrl.querySelector('#brHideOwn')?.addEventListener('change',(e) => {ST.hideOwne
 const isOwnedMatch = ST.pool === 'ranch_active' && anchor && anchor.ranchStatus === '在籍中';
 const poolSex = isSire2Dam ? '牝' : '牡';
 const fCtrl = pane.querySelector('#brFilterCtrls');
-fCtrl.innerHTML = `<div class="ctl-row" style="margin-top:5px;margin-bottom:0"><select id="brSysF" class="w-auto"><option value="ALL" ${ST.sysFilter === 'ALL' ? 'selected' : ''}>系統不限</option><option value="NO_ST" ${ST.sysFilter === 'NO_ST' ? 'selected' : ''}>🧬排除ST黑名單</option><option value="PURE_SP" ${ST.sysFilter === 'PURE_SP' ? 'selected' : ''}>⚡僅純SP${isSire2Dam ? '母系' : '父系'}</option></select><select id="brInbF" class="w-auto"><option value="ALL" ${ST.inbredFilter === 'ALL' ? 'selected' : ''}>近親不限</option><option value="PRESET" ${ST.inbredFilter === 'PRESET' ? 'selected' : ''}>依劇本近親</option><option value="ZERO_ONLY" ${ST.inbredFilter === 'ZERO_ONLY' ? 'selected' : ''}>嚴格0%異系</option></select>${ST.pool !== 'master' ? `<select id="brOwnYearF" class="w-auto"><option value="ALL">全生年</option>${[...new Set((APP.ranch || []).filter((h) => h.sex === poolSex && (ST.pool === 'ranch_wish' ? ['待買清單','🌟未來副系種馬'].includes(h.ranchStatus) : ['在籍中','現役中','幼駒'].includes(h.ranchStatus))).map((h) => Number(h.birthYear || 0)).filter((y) => y > 1800))].sort((a,b) => b - a).map((y) => `<option value="${y}" ${String(ST.ownYearFilter) === String(y) ? 'selected' : ''}>${y}年</option>`).join('')}</select><label class="chk-lbl" style="color:var(--gold)"><input type="checkbox" id="brOnlyAce" ${ST.onlyAceDam ? 'checked' : ''} class="w-auto">👑僅看主力</label><label class="chk-lbl" style="color:var(--green)"><input type="checkbox" id="brOnlyHome" ${ST.onlyHomebred ? 'checked' : ''} class="w-auto">🏠只看自家馬</label>` : ''}${isOwnedMatch ? `<label class="chk-lbl" style="color:${ST.simCrossRegion ? 'var(--gold)' : 'var(--accent)'}"><input type="checkbox" id="brCrossReg" ${ST.simCrossRegion ? 'checked' : ''} class="w-auto">${ST.simCrossRegion ? '🔓跨區模擬中' : '🔒僅同區(' + (anchor.region || 'JP') + ')'}</label>` : ''}${isSire2Dam && ST.pool === 'ranch_active' ? `<label class="chk-lbl" style="color:var(--green)"><input type="checkbox" id="brHideAss" ${ST.hideAssigned ? 'checked' : ''} class="w-auto">✅隱藏今年已配</label>` : ''}<span class="badge b-sp" title="由上方憲法條切換">口徑:${stratProf.facilityMode === 'NORM_3' ? '齊平+3' : stratProf.facilityMode === 'NORM_6' ? '齊平+6' : '現況'}</span><label class="chk-lbl"><input type="checkbox" id="brSim3C" ${ST.sim3C ? 'checked' : ''} class="w-auto">父3冠</label><label class="chk-lbl"><input type="checkbox" id="brEstKj" ${ST.estKijun ? 'checked' : ''} class="w-auto">基準+2</label><button type="button" class="btn sm" id="brResetPs5">↺ 重設</button></div>`;
+fCtrl.innerHTML = `<div class="ctl-row" style="margin-top:5px;margin-bottom:0"><select id="brSysF" class="w-auto"><option value="ALL" ${ST.sysFilter === 'ALL' ? 'selected' : ''}>系統不限</option><option value="NO_ST" ${ST.sysFilter === 'NO_ST' ? 'selected' : ''}>🧬排除ST黑名單</option><option value="PURE_SP" ${ST.sysFilter === 'PURE_SP' ? 'selected' : ''}>⚡僅純SP${isSire2Dam ? '母系' : '父系'}</option></select><select id="brInbF" class="w-auto"><option value="ALL" ${ST.inbredFilter === 'ALL' ? 'selected' : ''}>近親不限</option><option value="PRESET" ${ST.inbredFilter === 'PRESET' ? 'selected' : ''}>依劇本近親</option><option value="ZERO_ONLY" ${ST.inbredFilter === 'ZERO_ONLY' ? 'selected' : ''}>嚴格0%異系</option></select>${ST.pool !== 'master' ? `<select id="brOwnYearF" class="w-auto"><option value="ALL">全生年</option>${[...new Set((APP.ranch || []).filter((h) => h.sex === poolSex && (ST.pool === 'ranch_wish' ? ['待買清單','🌟未來副系種馬'].includes(h.ranchStatus) : ['在籍中','現役中','幼駒'].includes(h.ranchStatus))).map((h) => Number(h.birthYear || 0)).filter((y) => y > 1800))].sort((a,b) => b - a).map((y) => `<option value="${y}" ${String(ST.ownYearFilter) === String(y) ? 'selected' : ''}>${y}年</option>`).join('')}</select><label class="chk-lbl" style="color:var(--gold)"><input type="checkbox" id="brOnlyAce" ${ST.onlyAceDam ? 'checked' : ''} class="w-auto">👑僅看主力</label><label class="chk-lbl" style="color:var(--green)"><input type="checkbox" id="brOnlyHome" ${ST.onlyHomebred ? 'checked' : ''} class="w-auto">🏠只看自家馬</label>` : ''}${isOwnedMatch ? `<label class="chk-lbl" style="color:${ST.simCrossRegion ? 'var(--gold)' : 'var(--accent)'}"><input type="checkbox" id="brCrossReg" ${ST.simCrossRegion ? 'checked' : ''} class="w-auto">${ST.simCrossRegion ? '🔓跨區模擬中' : '🔒僅同區(' + (anchor.region || 'JP') + ')'}</label>` : ''}${isSire2Dam && ST.pool === 'ranch_active' ? `<label class="chk-lbl" style="color:var(--green)"><input type="checkbox" id="brHideAss" ${ST.hideAssigned ? 'checked' : ''} class="w-auto">✅隱藏今年已配</label>` : ''}<span class="badge b-sp" title="由上方憲法條切換">口徑:${stratProf.facilityMode === 'NORM_3' ? '齊平+3' : stratProf.facilityMode === 'NORM_6' ? '齊平+6' : '現況'}</span><label class="chk-lbl"><input type="checkbox" id="brSim3C" ${ST.sim3C ? 'checked' : ''} class="w-auto">父3冠</label><label class="chk-lbl"><input type="checkbox" id="brEstKj" ${ST.estKijun ? 'checked' : ''} class="w-auto">基準+2</label>${renderIntakeRangeBarHtml(ST.ps5,'br')}<button type="button" class="btn sm" id="brResetPs5">↺ 重設</button></div>`;
 const bindC = (id,ev,fn) => fCtrl.querySelector(id)?.addEventListener(ev,(e) => {fn(e);ST.displayLimit = 80;renderBreedBody(pane);});
 bindC('#brSysF','change',(e) => {ST.sysFilter = e.target.value;});
 bindC('#brInbF','change',(e) => {ST.inbredFilter = e.target.value;});
@@ -218,6 +219,7 @@ bindC('#brCrossReg','change',(e) => {ST.simCrossRegion = e.target.checked;});
 bindC('#brHideAss','change',(e) => {ST.hideAssigned = e.target.checked;});
 bindC('#brSim3C','change',(e) => {ST.sim3C = e.target.checked;});
 bindC('#brEstKj','change',(e) => {ST.estKijun = e.target.checked;});
+bindIntakeRangeBar(fCtrl,ST.ps5,() => {if (ST.pool === 'master') applyIntakeYearAutoWiden(ST,ST.ps5,gy);ST.displayLimit = 80;renderBreedBody(pane);});
 fCtrl.querySelector('#brResetPs5')?.addEventListener('click',() => {resetPs5Filter(ST.ps5);ST.ps5.simEstSires = [];ST.sysFilter = 'NO_ST';ST.inbredFilter = 'ALL';syncYearToGame(true);renderBreedBody(pane);});
 const sortBox = pane.querySelector('#brSortBar');
 sortBox.innerHTML = renderSort3BarHtml('breed',ST.sortLevels,true);
@@ -227,7 +229,7 @@ advBox.style.display = ST.advOpen ? 'block' : 'none';
 if (ST.advOpen) {
 advBox.innerHTML = renderPs5PanelHtml(ST.ps5,{isBreed: true,hideSex: true});
 bindPs5Panel(advBox,ST.ps5,() => {
-if (ST.pool === 'master' && ST.ps5.sources.has('BROOD') && ST.yearMin >= gy && ST.exactYear === 'ALL') ST.yearMin = Math.max(1955,gy - 10);
+if (ST.pool === 'master') {applyIntakeYearAutoWiden(ST,ST.ps5,gy);if (ST.ps5.sources.has('BROOD') && ST.yearMin >= gy && ST.exactYear === 'ALL') ST.yearMin = Math.max(1955,gy - 10);}
 ST.displayLimit = 80;renderBreedBody(pane);
 });
 }

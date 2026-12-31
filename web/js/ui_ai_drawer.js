@@ -28,7 +28,7 @@ import {
   renderFlexScoutBarHtml, renderPresetManagerBodyHtml, renderCellDetailBodyHtml, renderMatrixTableHtml
 } from './engine_matrix_view.js';
 import { getAssignMap, saveBreedAssignYear, applyBatchRoleChange, openBranchAnchorsModal } from './ui_strategy_bar.js';
-import { createDefaultPs5Filter, resetPs5Filter, countActivePs5Filters, matchHorsePs5Filter, renderPs5PanelHtml, bindPs5Panel } from './ui_filter_panel.js';
+import { createDefaultPs5Filter, resetPs5Filter, countActivePs5Filters, matchHorsePs5Filter, renderPs5PanelHtml, bindPs5Panel, renderIntakeRangeBarHtml, bindIntakeRangeBar, applyIntakeYearAutoWiden } from './ui_filter_panel.js';
 import { openWashoutSandboxModal } from './ui_washout_modal.js';
 
 const SYNC_HINT = '他機切換請重整頁面或點 ☁️ 全量重載';
@@ -284,10 +284,16 @@ export function renderMatrixAiPanel(pane, ST, ctxBag) {
     mCtrl.innerHTML = `<div class="ctl-row" style="margin-top:5px;margin-bottom:0"><span class="filter-lbl">🏷️母馬快篩：</span><label class="chk-lbl" style="color:var(--gold)"><input type="checkbox" id="mxOnlyAceMare" ${MX.onlyAceMare ? 'checked' : ''} class="w-auto">👑僅主力</label><select id="mxRanchMark" class="w-auto">${optHtml([['ALL', '全印記'], ['TOP2', '★+◎'], ...['★', '◎', '◯', '▲', '△'].map((m) => [m, `印:${m}`])], MX.ranchMark)}</select><select id="mxRanchRole" class="w-auto">${optHtml([['ALL', '全角色'], ['UNSET', '未設角色'], ...ROLE_LIST.filter(Boolean).map((r) => [r, ROLE_LABELS[r] || r])], MX.ranchRole)}</select><select id="mxFictTier" class="w-auto">${optHtml([['ALL', '全體質'], ['KEEP', '🟢必留'], ['HOLD', '🟡保底'], ['REJECT', '🔴淘汰'], ['UNKNOWN', '⚪待填']], MX.fictTier)}</select>${regSel}</div>`;
   }
 
-  pane.querySelector('#brFilterCtrls').innerHTML = renderMatrixFilterBarHtml({
+  const fBar = pane.querySelector('#brFilterCtrls');
+  fBar.innerHTML = renderMatrixFilterBarHtml({
     sysFilter: MX.sysFilter, onlyScarceBlood: MX.onlyScarceBlood, onlyFutureFoal: MX.onlyFutureFoal,
     sim3C: MX.sim3C, estKijun: MX.estKijun, sortBy: MX.sortBy, sortLabel, sortDir: MX.sortDir,
-    displayLimit: MX.displayLimit, checkedSize: MX.checkedRows.size, bloodInv
+    displayLimit: MX.displayLimit, checkedSize: MX.checkedRows.size, bloodInv,
+    intakeBarHtml: renderIntakeRangeBarHtml(MX.ps5, 'mx')
+  });
+  bindIntakeRangeBar(fBar, MX.ps5, () => {
+    if (MX.marePool === 'master_ps5') applyIntakeYearAutoWiden(MX, MX.ps5, gy, 'yearMin', 'yearMax');
+    onRerender();
   });
 
   const advBox = pane.querySelector('#brAdvDrawer');
@@ -295,7 +301,10 @@ export function renderMatrixAiPanel(pane, ST, ctxBag) {
   if (MX.advOpen) {
     advBox.innerHTML = renderPs5PanelHtml(MX.ps5, { isBreed: true, hideSex: true });
     bindPs5Panel(advBox, MX.ps5, () => {
-      if (MX.marePool === 'master_ps5' && MX.ps5.sources.has('BROOD') && MX.yearMin >= gy && MX.exactYear === 'ALL') MX.yearMin = Math.max(1955, gy - 10);
+      if (MX.marePool === 'master_ps5') {
+        applyIntakeYearAutoWiden(MX, MX.ps5, gy, 'yearMin', 'yearMax');
+        if (MX.ps5.sources.has('BROOD') && MX.yearMin >= gy && MX.exactYear === 'ALL') MX.yearMin = Math.max(1955, gy - 10);
+      }
       onRerender();
     });
   }
@@ -416,7 +425,7 @@ export function renderMatrixAiPanel(pane, ST, ctxBag) {
   bind('#mxOnlyFutFoal', 'change', (e) => { MX.onlyFutureFoal = e.target.checked; onRerender(); });
   bind('#mxSim3C', 'change', (e) => { MX.sim3C = e.target.checked; onRerender(); });
   bind('#mxEstKj', 'change', (e) => { MX.estKijun = e.target.checked; onRerender(); });
-  bind('#mxSortBy', 'change', (e) => { MX.sortBy = e.target.value; MX.sortDir = e.target.value === 'age' ? 'asc' : 'desc'; onRerender(); });
+  bind('#mxSortBy', 'change', (e) => { MX.sortBy = e.target.value; MX.sortDir = (e.target.value === 'age' || e.target.value === 'intake_year') ? 'asc' : 'desc'; onRerender(); });
   bind('#mxSortDir', 'click', () => { MX.sortDir = MX.sortDir === 'desc' ? 'asc' : 'desc'; onRerender(); });
   bind('#mxDispLim', 'change', (e) => { MX.displayLimit = Number(e.target.value) || 40; onRerender(); });
   bind('#mxChkTop20', 'click', () => { matrix.rows.slice(0, 20).forEach((r) => MX.checkedRows.add(r.rowKey)); MX.buyScope = 'CHECKED'; toast('☑ 已勾選前20匹送AI複判'); onRerender(); });

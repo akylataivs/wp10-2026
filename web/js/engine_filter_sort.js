@@ -38,6 +38,7 @@ export const SORT_FIELD_DEFS = [
  { key: 'rare_pct', label: '🧬 系統支配率(零細優先)', defaultDir: 'asc' },
  { key: 'ped_rare', label: '🔥 血統零細格數', defaultDir: 'desc' },
  { key: 'buy_year', label: '🛒 可買/入庫年', defaultDir: 'asc' },
+ { key: 'intake_year', label: '📥 精準入庫年', defaultDir: 'asc' },
  { key: 'speed', label: '⚡ 速度SP', defaultDir: 'desc' },
  { key: 'subtotal', label: '📊 サ計', defaultDir: 'desc' },
  { key: 'region', label: '🌍 區域(JP/US/EU)', defaultDir: 'asc' },
@@ -137,6 +138,29 @@ export function isRetireBreedYearValid(birthYear, retireBreedYear, sex = '牝', 
  const diff = rb - by;
  const maxAge = sex === '牡' ? 34 : 28;
  return diff >= 2 && diff <= maxAge;
+}
+export function getExactIntakeYear(horse, masterHit = null) {
+ if (!horse && !masterHit) return null;
+ const by = Number((horse && horse.birthYear) || (masterHit && masterHit.birthYear)) || 0;
+ const rr = Number((horse && (horse.retireRaceYear || horse.retireYear)) || (masterHit && (masterHit.retireRaceYear || masterHit.retireYear))) || 0;
+ if (rr > 1800 && isRetireRaceYearValid(by, rr)) return rr + 1;
+ return null;
+}
+export function hasIntakeRangeFilter(f) {
+ if (!f) return false;
+ const hasLo = f.intakeMin !== null && f.intakeMin !== undefined && f.intakeMin !== '';
+ const hasHi = f.intakeMax !== null && f.intakeMax !== undefined && f.intakeMax !== '';
+ return hasLo || hasHi;
+}
+export function matchIntakeYearRange(horse, f, masterHit = null) {
+ if (!hasIntakeRangeFilter(f)) return true;
+ const iy = getExactIntakeYear(horse, masterHit);
+ if (iy === null) return Boolean(f.intakeIncludeUnknown);
+ const lo = (f.intakeMin !== null && f.intakeMin !== undefined && f.intakeMin !== '') ? Number(f.intakeMin) : null;
+ const hi = (f.intakeMax !== null && f.intakeMax !== undefined && f.intakeMax !== '') ? Number(f.intakeMax) : null;
+ if (lo !== null && !isNaN(lo) && iy < lo) return false;
+ if (hi !== null && !isNaN(hi) && iy > hi) return false;
+ return true;
 }
 export function classifyPurchaseWindow(horse, gameYear = APP.gameYear, editWindow = APP.editWindow) {
  const yr = Number(gameYear) || 1972;
@@ -437,6 +461,7 @@ export function extractSortFieldValue(h, key, extra = {}) {
   case 'rare_pct': return extra.rare ? (extra.rare.pctKnown ? extra.rare.pct : 999) : 999;
   case 'ped_rare': return extra.rare ? Number(extra.rare.ped3RareCount || 0) : 0;
   case 'buy_year': return extra.pw ? Number(extra.pw.buyYear || 9999) : Number(h.birthYear || 9999);
+  case 'intake_year': return getExactIntakeYear(h, extra.masterHit || (extra.graph && typeof extra.graph.lookupMasterExact === 'function' ? extra.graph.lookupMasterExact(h) : null));
   case 'speed': return getHorseSpeedNum(h);
   case 'subtotal': return Number(h.subTotal || 0);
   case 'region': return REGION_ORDER[h.region || (extra.pw && extra.pw.src.region) || 'JP'] || 9;

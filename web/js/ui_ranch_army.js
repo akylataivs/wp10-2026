@@ -16,12 +16,13 @@ import {
   GOLDEN_OUTCROSS_LINES, DEFAULT_GOLDEN_OUTCROSS_KEYS, matchGoldenOutcrossLine,
   getCoreSaturatedParentLines, isHorseInSaturatedLines, resolveCoreBranchSires,
   calcSireBranchCompatibility, findOwnedDamSelfBreed, isMareAliveAtSireStudYear,
-  preRankOutcrossCandidates
+  preRankOutcrossCandidates, hasIntakeRangeFilter, matchIntakeYearRange
 } from './engine_filter_sort.js';
 import { loadStrategyProfile, getRoleFromNote } from './engine_strategy.js';
 import { recordAIExport } from './engine_ai_pack.js';
 import { renderHorseCapabilityBlockHtml } from './ui_specs.js';
 import { stageRanchUpsert } from './engine_stage.js';
+import { renderIntakeRangeBarHtml, bindIntakeRangeBar } from './ui_filter_panel.js';
 
 function initRadarState_(ST, gy) {
   if (ST.armyYearMin === undefined) ST.armyYearMin = gy + 3;
@@ -142,6 +143,7 @@ export function renderArmyModePanel(pane, ST, ctxBag) {
       <label class="chk-lbl"><input type="checkbox" id="armHistStud" ${ST.armyHistStudOnly ? 'checked' : ''} class="w-auto">🐎史實必入種馬庫</label>
       <label class="chk-lbl"><input type="checkbox" id="armZeroInb" ${ST.armyZeroInb ? 'checked' : ''} class="w-auto">嚴格0%異系</label>
       <label class="chk-lbl"><input type="checkbox" id="armEstKj" ${ST.estKijun ? 'checked' : ''} class="w-auto">基準+2</label>
+      ${renderIntakeRangeBarHtml(ST.ps5, 'arm')}
       <span class="badge b-sp">口徑:${escHtml(stratProf.facilityMode)}</span>
     </div>`;
 
@@ -171,6 +173,10 @@ export function renderArmyModePanel(pane, ST, ctxBag) {
   bindA('#armHistStud', 'change', (e) => { ST.armyHistStudOnly = e.target.checked; });
   bindA('#armZeroInb', 'change', (e) => { ST.armyZeroInb = e.target.checked; });
   bindA('#armEstKj', 'change', (e) => { ST.estKijun = e.target.checked; });
+  bindIntakeRangeBar(pane.querySelector('#brModeHeader'), ST.ps5, (hasIn) => {
+    if (hasIn && ST.armySireScope !== 'own_and_outcross' && ST.armySireScope !== 'all_master') ST.armySireScope = 'all_master';
+    onRerender();
+  });
 
   const { aceOwnSires, ownedSires, futureSires } = siresPack;
   const seenS = new Set(), candSires = [], minK = Number(ST.armyMinKodashi ?? 7);
@@ -192,6 +198,7 @@ export function renderArmyModePanel(pane, ST, ctxBag) {
       if (!(tp.targetType === 'SP' && ['ESTABLISHED', 'LOCKED_SP', 'EST_SP'].includes(tp.status))) return;
     }
     if (ST.armyOnlyRare && !calcHorseRareMetrics(s, graph, 'AUTO').isRare) return;
+    if (hasIntakeRangeFilter(ST.ps5) && !matchIntakeYearRange(s, ST.ps5, graph.lookupMasterExact(s))) return;
     seenS.add(k);
     candSires.push(s);
   };
