@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { buildGraphIndex } from '../web/js/engine_pedigree.js';
 import { calcBreedingV51 } from '../web/js/engine_breeding.js';
-import { resolveBoughtRanchStatus } from '../web/js/engine_filter_sort.js';
+import { resolveBoughtRanchStatus, getExactIntakeYear, hasIntakeRangeFilter, matchIntakeYearRange } from '../web/js/engine_filter_sort.js';
 import * as MX from '../web/js/engine_matrix.js';
 
 const MOJI_RE = /(?:\u00f0\u009f|\u00f0\u0178|\u00c3[\u0080-\u00bf]|\uFFFD)/;
@@ -192,6 +192,19 @@ export function runV605Tests(test) {
     assert.ok(ad.includes("v === '重新開局' || v === '重開新局' || v === 'RESET'"));
     assert.ok(css.includes('.btn:disabled') && css.includes('cursor: not-allowed'));
   });
+
+  test('V605-13 補齊 engine_filter_sort.js 入庫年區間三函式匯出（相容 ui_filter_panel / ui_ranch_army）', () => {
+    assert.equal(hasIntakeRangeFilter({ intakeMin: null, intakeMax: null }), false);
+    assert.equal(hasIntakeRangeFilter({ intakeMin: 1969, intakeMax: null }), true);
+    assert.equal(getExactIntakeYear({ birthYear: 1965, retireRaceYear: 1968 }), 1969);
+    assert.equal(getExactIntakeYear({ birthYear: 1965, retireRaceYear: 0 }), null);
+    assert.equal(matchIntakeYearRange({ birthYear: 1965, retireRaceYear: 1968 }, { intakeMin: 1969, intakeMax: 1969 }), true);
+    assert.equal(matchIntakeYearRange({ birthYear: 1965, retireRaceYear: 1968 }, { intakeMin: 1970, intakeMax: 1972 }), false);
+    assert.equal(matchIntakeYearRange({ birthYear: 1965 }, { intakeMin: 1969, intakeMax: 1972, intakeIncludeUnknown: false }), false);
+    assert.equal(matchIntakeYearRange({ birthYear: 1965 }, { intakeMin: 1969, intakeMax: 1972, intakeIncludeUnknown: true }), true);
+    assert.equal(matchIntakeYearRange({ birthYear: 1965 }, { intakeMin: 1969, intakeMax: 1969 }, { birthYear: 1965, retireRaceYear: 1968 }), true);
+  });
+
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -138,6 +138,31 @@ export function isRetireBreedYearValid(birthYear, retireBreedYear, sex = '牝', 
  const maxAge = sex === '牡' ? 34 : 28;
  return diff >= 2 && diff <= maxAge;
 }
+export function getExactIntakeYear(horse, masterHit = null) {
+ const h = horse || {}, m = masterHit || null;
+ const by = Number(h.birthYear || (m && m.birthYear)) || 0;
+ const rrH = Number(h.retireRaceYear || h.retireYear) || 0;
+ if (rrH > 1800 && isRetireRaceYearValid(by, rrH)) return rrH + 1;
+ const rrM = m ? (Number(m.retireRaceYear || m.retireYear) || 0) : 0;
+ if (rrM > 1800 && isRetireRaceYearValid(by, rrM)) return rrM + 1;
+ return null;
+}
+export function hasIntakeRangeFilter(f) {
+ if (!f || typeof f !== 'object') return false;
+ const hasLo = f.intakeMin !== '' && f.intakeMin !== null && f.intakeMin !== undefined && !isNaN(Number(f.intakeMin));
+ const hasHi = f.intakeMax !== '' && f.intakeMax !== null && f.intakeMax !== undefined && !isNaN(Number(f.intakeMax));
+ return hasLo || hasHi;
+}
+export function matchIntakeYearRange(horse, f, masterHit = null) {
+ if (!hasIntakeRangeFilter(f)) return true;
+ const iy = getExactIntakeYear(horse, masterHit);
+ if (iy === null) return Boolean(f.intakeIncludeUnknown);
+ const lo = (f.intakeMin !== '' && f.intakeMin !== null && f.intakeMin !== undefined) ? Number(f.intakeMin) : null;
+ const hi = (f.intakeMax !== '' && f.intakeMax !== null && f.intakeMax !== undefined) ? Number(f.intakeMax) : null;
+ if (lo !== null && !isNaN(lo) && iy < lo) return false;
+ if (hi !== null && !isNaN(hi) && iy > hi) return false;
+ return true;
+}
 export function resolveBoughtRanchStatus(horse, gameYear = APP.gameYear, src = null) {
  const gy = Number(gameYear) || 1968;
  const s = src || classifyMasterSource(horse || {});
