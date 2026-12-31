@@ -1,13 +1,14 @@
-// WP10 2026 V6.0.2 — Pure Zero-DOM M×N Matrix Pro Engine (👑王牌統一接管舊[👑主力])
+// WP10 2026 V6.0.4 — Pure Zero-DOM M×N Matrix Pro Engine (+彈性海選5源/可調預篩/年底轉繁標籤)
 // 8大角色×5階印記雙軸｜精簡11鈕＋更多快選｜血統盤點預設僅計已持有且已出生(排除待買/未出生，可選含待買)｜全量庫雙軌仔出｜可調母馬高齡門檻
 import { APP } from './api.js';
 import { cleanPlaceholder, mergeHorseWithMaster, countAbilityFactors, estimateDistRangeFromStamina, normalizeTemper, normalizeRunningStyle } from './engine_params.js';
 import { normKey, compareGojuon, isAceHorse, classifyMasterSource } from './engine_dict.js';
 import { isHorseBanned, normalizeCoatName, inferRegionFromCountry, buildMasterHexPayload, formatHorseName } from './engine_graph.js';
 import {
-  classifyPurchaseWindow, calcFit3Total, getHorseMark,
+  classifyPurchaseWindow, calcFit3Total, getHorseMark, isRetireRaceYearValid,
   setMarkTagInNote, calcHorseRareMetrics, findFutureHistoricalOffspring, MARK_RANK
 } from './engine_filter_sort.js';
+import { normalizeFlexFilter, evalFlexMareMatch, rankAndCapMasterMares } from './engine_matrix_presets.js';
 import {
   loadStrategyProfile, getRoleFromNote, ROLE_RANK, PROTECTED_ROLES,
   evaluateFictionalHorse, getMareRetireAgeThresholds
@@ -395,19 +396,23 @@ export function resolveMatrixMarePool(opts = {}, ctx = APP) {
       const by = Number(h.birthYear || 0);
       if (pool === 'year_buy_both') {
         const pw = classifyPurchaseWindow(h, gy, ew);
-        const ageNow = pw.age;
-        const isEdit1Y = pw.canEdit && by === editTargetYear;
-        const isBroodNew = src.isBroodmareOnly && pw.buyYear === gy;
-        const isBroodActive = src.isBroodmareOnly && pw.buyYear > 1800 && pw.buyYear <= gy && (ageNow === null || ageNow <= 18);
-        let inWindow = false;
-        if (subMode === 'EDIT_ONLY_1Y') inWindow = isEdit1Y;
-        else if (subMode === 'EDIT_FUTURE3') inWindow = pw.canEdit && by > 1800 && by <= gy + 3;
-        else if (subMode === 'BROOD_NEW') inWindow = isBroodNew;
-        else if (subMode === 'BROOD_ACTIVE') inWindow = isBroodNew || isBroodActive;
-        else if (subMode === 'ALL_WITH_ACTIVE_BROOD') inWindow = isEdit1Y || isBroodNew || isBroodActive;
-        else inWindow = isEdit1Y || isBroodNew;
-        if (!inWindow) return false;
-        if (opts.buyThresholds) {
+        if (opts.flexFilter) {
+          if (!evalFlexMareMatch(h, src, pw, opts.flexFilter, { gy, editTargetYear })) return false;
+        } else {
+          const ageNow = pw.age;
+          const isEdit1Y = pw.canEdit && by === editTargetYear;
+          const isBroodNew = src.isBroodmareOnly && pw.buyYear === gy;
+          const isBroodActive = src.isBroodmareOnly && pw.buyYear > 1800 && pw.buyYear <= gy && (ageNow === null || ageNow <= 18);
+          let inWindow = false;
+          if (subMode === 'EDIT_ONLY_1Y') inWindow = isEdit1Y;
+          else if (subMode === 'EDIT_FUTURE3') inWindow = pw.canEdit && by > 1800 && by <= gy + 3;
+          else if (subMode === 'BROOD_NEW') inWindow = isBroodNew;
+          else if (subMode === 'BROOD_ACTIVE') inWindow = isBroodNew || isBroodActive;
+          else if (subMode === 'ALL_WITH_ACTIVE_BROOD') inWindow = isEdit1Y || isBroodNew || isBroodActive;
+          else inWindow = isEdit1Y || isBroodNew;
+          if (!inWindow) return false;
+        }
+        if (opts.buyThresholds && opts.useThresholds !== false) {
           const elig = evalMareBuyEligibility(h, src, buyTh, ctx);
           if (!elig.pass) return false;
           if (elig.isSpecial) specialMap.set(makeMatrixHorseKey(h), elig);
@@ -446,16 +451,15 @@ export function resolveMatrixMarePool(opts = {}, ctx = APP) {
   }
 
   const totalBeforeCap = list.length;
-  const preCap = Number(opts.preCap) || (isMasterPool ? 240 : 999);
+  const flexNorm = opts.flexFilter ? normalizeFlexFilter(opts.flexFilter) : null;
+  const preCap = Number(opts.preCap) || (flexNorm ? flexNorm.preCap : (isMasterPool ? 240 : 999));
+  const preSort = opts.preSort || (flexNorm ? flexNorm.preSort : 'composite');
   if (isMasterPool && list.length > preCap) {
-    const priOf = (x) => {
-      const spBoost = specialMap.has(makeMatrixHorseKey(x)) ? 12 : 0;
-      const uBoost = String(x.uniqueTrait || '').includes('[固]') ? 6 : 0;
-      return Number(x.subOutput || 0) * 3 + calcFit3Total(x) * 0.4 + spBoost + uBoost;
-    };
-    list = list.slice().sort((a, b) => (priOf(b) - priOf(a)) || (Number(b.subOutput || 0) - Number(a.subOutput || 0)) || compareGojuon(a.nameJp || '', b.nameJp || '')).slice(0, preCap);
+    list = rankAndCapMasterMares(list, preCap, preSort, {
+      specialMap, calcFit3Fn: calcFit3Total, compareGojuonFn: compareGojuon, makeKeyFn: makeMatrixHorseKey
+    });
   }
-  return { mares: list, isMasterPool, totalBeforeCap, preCapped: totalBeforeCap > list.length, editTargetYear, specialMap };
+  return { mares: list, isMasterPool, totalBeforeCap, preCapped: totalBeforeCap > list.length, preCap, preSort, editTargetYear, specialMap };
 }
 
 export function enrichMatrixStats(matrix, opts = {}, ctx = APP) {
@@ -519,8 +523,18 @@ export function enrichMatrixStats(matrix, opts = {}, ctx = APP) {
         sourceKind = 'SH';
         sourceBadge = `⚡SH(${pw.age !== null ? `${pw.age}歲` : '?'})`;
       } else {
-        sourceKind = src.region === 'JP' ? 'RACE_JP' : 'RACE_OS';
-        sourceBadge = `${src.region === 'JP' ? '🏇日競' : '🌍海競'}(${pw.age !== null ? `${pw.age}歲` : '?'}${pw.canEdit ? 'Edit' : ''})`;
+        const rr = Number(effM && (effM.retireRaceYear || effM.retireYear)) || 0;
+        const rrOk = rr > 1800 && isRetireRaceYearValid(effM && effM.birthYear, rr);
+        if (rrOk && rr === gy) {
+          sourceKind = 'RACE_RETIRING';
+          sourceBadge = `⏳年底轉繁(${pw.age !== null ? `${pw.age}歲` : '?'})`;
+        } else if (rrOk && rr < gy) {
+          sourceKind = 'RACE_RETIRED';
+          sourceBadge = `🔄競退轉繁(${pw.age !== null ? `${pw.age}歲` : '?'})`;
+        } else {
+          sourceKind = src.region === 'JP' ? 'RACE_JP' : 'RACE_OS';
+          sourceBadge = `${src.region === 'JP' ? '🏇日競' : '🌍海競'}(${pw.age !== null ? `${pw.age}歲` : '?'}${pw.canEdit ? 'Edit' : ''})`;
+        }
       }
     } else {
       sourceKind = r.mare.ranchStatus === '待買清單' ? 'WISH' : 'OWN';
@@ -528,6 +542,7 @@ export function enrichMatrixStats(matrix, opts = {}, ctx = APP) {
     }
 
     const rowTags = [...(r.tags || [])];
+    if (sourceKind === 'RACE_RETIRING') rowTags.unshift('⏳年底轉繁');
     if (specialInfo && specialInfo.specialLabel) rowTags.unshift(specialInfo.specialLabel);
     if (meritInfo && meritInfo.total > 0) rowTags.unshift(meritInfo.badgeText);
 

@@ -30,6 +30,7 @@ import { runV562aTests } from './golden_v562a.mjs';
 import { runV562bTests } from './golden_v562b.mjs';
 import { runV570Tests } from './golden_v570.mjs';
 import { runV580Tests } from './golden_v580.mjs';
+import { runV604Tests } from './golden_v604.mjs';
 
 const MOCK_CTX = {
   preset: 'presetA',
@@ -662,5 +663,6 @@ test('V571-01 排程頁 📋ローテ 點擊改為彈窗直接顯示賽程文字
 
 runV570Tests(test);
 runV580Tests(test);
+runV604Tests(test);
 
 console.log(`\nALL ${passed} GOLDEN TESTS PASSED! (WP10 2026 V5.5.0)`);
