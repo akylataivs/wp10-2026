@@ -1,10 +1,11 @@
-// WP10 2026 V6.0.5 — 爆發力 PS5 實機 9 組校準(7條規則)＋買入智慧歸類與跨分頁搜尋＋選配搜尋＋百科全開＋重開局鈕修正 回歸測試 (V605-01~13)
+// WP10 2026 V6.0.5 — 爆發力 PS5 實機 9 組校準(7條規則)＋買入智慧歸類與跨分頁搜尋＋選配搜尋＋百科全開＋重開局鈕修正 回歸測試 (V605-01~19)
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { buildGraphIndex } from '../web/js/engine_pedigree.js';
 import { calcBreedingV51 } from '../web/js/engine_breeding.js';
-import { resolveBoughtRanchStatus, getExactIntakeYear, hasIntakeRangeFilter, matchIntakeYearRange } from '../web/js/engine_filter_sort.js';
+import { resolveBoughtRanchStatus, getExactIntakeYear, hasIntakeRangeFilter, matchIntakeYearRange, evalSystemPopularity } from '../web/js/engine_filter_sort.js';
+import { SYSTEMS_1968_INIT, calcDirectSystemPct, mergeSystems1968Preset } from '../web/js/engine_systems_1968.js';
 import * as MX from '../web/js/engine_matrix.js';
 
 const MOJI_RE = /(?:\u00f0\u009f|\u00f0\u0178|\u00c3[\u0080-\u00bf]|\uFFFD)/;
@@ -17,16 +18,18 @@ const mkCtx605 = () => ({
     { jp: 'ヘロド', key: 'Herod', kind: '親', parentJp: '', sysType: '無', status: '零細', worldPct: 0.8, blocked: false },
     { jp: 'ヒンドスタン', key: 'Hindostan', kind: '子', parentJp: 'セントサイモン', sysType: '無', status: '零細', worldPct: 1.4, blocked: false },
     { jp: 'カーレッド', key: 'Khaled', kind: '子', parentJp: 'ハイペリオン', sysType: '無', status: '零細', worldPct: 0.6, blocked: false },
-    { jp: 'ナスルーラ', key: 'Nasrullah', kind: '親', parentJp: '', sysType: 'SP', status: '流行', worldPct: 13.5, usPct: 17.4, blocked: false },
+    { jp: 'ナスルーラ', key: 'Nasrullah', kind: '親', parentJp: '', sysType: 'SP', status: '流行', worldPct: 13.5, jpPct: 0.8, usPct: 17.4, blocked: false },
     { jp: 'テディ', key: 'Teddy', kind: '親', parentJp: '', sysType: 'SP', status: '確立', worldPct: 4.0, blocked: false },
     { jp: 'マンノウォー', key: "Man o' War", kind: '子', parentJp: 'マッチェム', sysType: 'SP', status: '零細', worldPct: 1.2, blocked: false },
     { jp: 'マッチェム', key: 'Matchem', kind: '親', parentJp: '', sysType: '無', status: '確立', worldPct: 2.0, blocked: false },
     { jp: 'ブランドフォード', key: 'Blandford', kind: '親', parentJp: '', sysType: 'ST', status: '流行', worldPct: 12.0, blocked: true },
     { jp: 'ネアルコ', key: 'Nearco', kind: '親', parentJp: '', sysType: '無', status: '流行', worldPct: 14.0, blocked: false },
     { jp: 'ハイペリオン', key: 'Hyperion', kind: '親', parentJp: '', sysType: '無', status: '確立', worldPct: 5.0, blocked: false },
-    { jp: 'ゲインズボロー', key: 'Gainsborough', kind: '親', parentJp: '', sysType: '無', status: '確立', worldPct: 3.0, blocked: false },
+    { jp: 'ゲインズボロー', key: 'Gainsborough', kind: '親', parentJp: '', sysType: '無', status: '確立', worldPct: 1.2, jpPct: 0.9, blocked: false },
     { jp: 'セントサイモン', key: 'St. Simon', kind: '世', parentJp: '', sysType: '無', status: '確立', worldPct: 15.0, blocked: false },
-    { jp: 'ファラリス', key: 'Phalaris', kind: '親', parentJp: '', sysType: '無', status: '確立', worldPct: 6.0, blocked: false }
+    { jp: 'ファラリス', key: 'Phalaris', kind: '親', parentJp: '', sysType: '無', status: '確立', worldPct: 1.5, jpPct: 1.1, blocked: false },
+    { jp: 'ライジングフレーム', key: 'Rising Flame', kind: '子', parentJp: 'ベンドア', sysType: 'SP', status: '零細', worldPct: 0.5, jpPct: 1.4, blocked: false },
+    { jp: 'ベンドア', key: 'Bend Or', kind: '親', parentJp: '', sysType: '無', status: '零細', worldPct: 1.0, jpPct: 1.4, blocked: false }
   ],
   ancestors: [
     { en: 'Theft', jp: 'セフト', birthYear: 1932, sex: '牡', sireRaw: 'Tetratema', damRaw: 'Voleuse', root: 'ザテトラーク' },
@@ -127,7 +130,7 @@ export function runV605Tests(test) {
       editLocation: '史實無改'
     };
     const r = calcBreedingV51(TOKINO, betrayed, { graph: g, preset: 'presetA', facilityMode: 'CURRENT' }, ctx);
-    assert.ok(r.breakdown.some((b) => b.includes('子系統ラインブリード2本 (+5)')), 'Same SP sub-system must earn +5');
+    assert.ok(r.breakdown.some((b) => b.includes('子系統ラインブリード (+5)')), 'Same SP sub-system must earn +5');
     assert.ok(r.breakdown.some((b) => b.includes('奇跡の血量') && b.includes('(+6)')), '18.75% miracle blood must earn +6 even in presetA');
   });
 
@@ -135,7 +138,7 @@ export function runV605Tests(test) {
     const ctx = mkCtx605(), g = buildGraphIndex(ctx, true);
     const bride = {
       nameJp: 'Bride Elect', birthYear: 1952, sex: '牝', sireRaw: 'Big Game', damRaw: 'ネアルコ母',
-      factorsRaw: 'スピ', editLocation: '史實無改'
+      factorsRaw: 'スピ', region: 'US', editLocation: '史實無改'
     };
     const r = calcBreedingV51(TOKINO, bride, { graph: g, facilityMode: 'CURRENT' }, ctx);
     assert.equal(r.hasBlockedST, true, 'ST warning still preserved');
@@ -205,6 +208,88 @@ export function runV605Tests(test) {
     assert.equal(matchIntakeYearRange({ birthYear: 1965 }, { intakeMin: 1969, intakeMax: 1972, intakeIncludeUnknown: true }), true);
     assert.equal(matchIntakeYearRange({ birthYear: 1965 }, { intakeMin: 1969, intakeMax: 1969 }, { birthYear: 1965, retireRaceYear: 1968 }), true);
   });
+
+  test('V605-14 オーハヤブサ實機校準：母馬無特性但帶スタミナ能力因子仍觸發 SP昇華Lv1 (+1)', () => {
+    const ctx = mkCtx605(), g = buildGraphIndex(ctx, true);
+    const ohayabusa = {
+      nameJp: 'オーハヤブサ', birthYear: 1959, sex: '牝', sireRaw: 'ヒンドスタン', damRaw: 'オーマツカゼ',
+      factorsRaw: 'スタ', region: 'JP', editLocation: '史實無改'
+    };
+    const r = calcBreedingV51(TOKINO, ohayabusa, { graph: g, facilityMode: 'CURRENT' }, ctx);
+    assert.ok(r.breakdown.some((b) => b.includes('SP昇華Lv1 (+1)')), 'Any mare ability factor (incl. スタ) must satisfy SP昇華Lv1');
+  });
+
+  test('V605-15 オールマイティ實機校準：父(ヘロド)與母(ベンドア)不同親系統絕不誤觸親系統ラインブリード (+3)', () => {
+    const ctx = mkCtx605(), g = buildGraphIndex(ctx, true);
+    const almighty = {
+      nameJp: 'オールマイティ', birthYear: 1960, sex: '牝', sireRaw: 'ライジングフレーム', damRaw: 'キヨノボル',
+      ped2: ['ライジングフレーム', 'M1', 'ゲインズボロー', 'M2'], region: 'JP', editLocation: '史實無改'
+    };
+    const r = calcBreedingV51(TOKINO, almighty, { graph: g, facilityMode: 'CURRENT' }, ctx);
+    assert.ok(!r.breakdown.some((b) => b.includes('ラインブリード')), 'smfSys===dmfSys alone must NEVER trigger 2-line 親系統ラインブリード');
+  });
+
+  test('V605-16 キューピット實機校準：日本區ナスルーラ(JP 0.8%零細)絕不因美國17.4%誤觸ボトムライン活性 (+6)', () => {
+    const ctx = mkCtx605(), g = buildGraphIndex(ctx, true);
+    const cupid = {
+      nameJp: 'キューピット', birthYear: 1957, sex: '牝', sireRaw: 'Nearula', damRaw: 'ネアルコ母',
+      region: 'JP', editLocation: '史實無改'
+    };
+    const r = calcBreedingV51(TOKINO, cupid, { graph: g, facilityMode: 'CURRENT' }, ctx);
+    assert.ok(!r.breakdown.some((b) => b.includes('ボトムライン')), 'JP mare under Nasrullah (JP 0.8% rare) must NOT trigger ボトムライン via US 17.4%');
+  });
+
+  test('V605-17 1968 PS5 實機 49 系統資料集完整＋無損同步保留 Nicks 與自訂系統', () => {
+    assert.equal(SYSTEMS_1968_INIT.length, 49);
+    const prev = [
+      { jp: 'ザテトラーク', key: 'The Tetrarch', kind: '子', parentJp: 'ヘロド', sysType: 'SP', status: '確立', worldPct: 0.9, jpPct: 0.9, euPct: 0, usPct: 0, nicksTargets: 'ヒンドスタン,ボワルセル', blocked: false },
+      { jp: 'トキノミノル', key: 'Tokino Minoru', kind: '子', parentJp: 'ヘロド', sysType: 'SP', status: '確立', worldPct: 5.0, jpPct: 8.0, euPct: 0, usPct: 0, nicksTargets: 'ヒンドスタン', blocked: false }
+    ];
+    const m = mergeSystems1968Preset(prev);
+    assert.equal(m.updatedCount, 1);
+    assert.equal(m.addedCount, 48);
+    assert.equal(m.keptExtra, 1);
+    const zt = m.systems.find((s) => s.jp === 'ザテトラーク');
+    assert.equal(zt.worldPct, 0.6);
+    assert.equal(zt.jpPct, 1.6);
+    assert.equal(zt.nicksTargets, 'ヒンドスタン,ボワルセル', 'Existing nicksTargets MUST be preserved');
+    assert.ok(m.systems.some((s) => s.jp === 'トキノミノル'), 'Custom extra system must be preserved');
+  });
+
+  test('V605-18 親系統自動扣除直屬子系統支配率：Nasrullah美區 14.7%→9.2%(非流行)、Blandford日區 12.2%(流行)、Herod 0.0%(零細)', () => {
+    const nas = SYSTEMS_1968_INIT.find((s) => s.jp === 'ナスルーラ');
+    const hyp = SYSTEMS_1968_INIT.find((s) => s.jp === 'ハイペリオン');
+    const bld = SYSTEMS_1968_INIT.find((s) => s.jp === 'ブランドフォード');
+    const her = SYSTEMS_1968_INIT.find((s) => s.jp === 'ヘロド');
+
+    const nasUs = calcDirectSystemPct(nas, SYSTEMS_1968_INIT, 'US');
+    assert.equal(nasUs.rawPct, 14.7);
+    assert.equal(nasUs.pct, 9.2);
+    assert.equal(evalSystemPopularity(nas, 'US', 'US', SYSTEMS_1968_INIT).isPopular, false, 'Nasrullah direct US 9.2% must NOT be popular');
+
+    const hypUs = calcDirectSystemPct(hyp, SYSTEMS_1968_INIT, 'US');
+    assert.equal(hypUs.pct, 9.1);
+    assert.equal(evalSystemPopularity(hyp, 'US', 'US', SYSTEMS_1968_INIT).isPopular, false);
+
+    assert.equal(evalSystemPopularity(bld, 'JP', 'JP', SYSTEMS_1968_INIT).isPopular, true, 'Blandford JP 12.2% (0 subs) must be popular');
+    assert.equal(calcDirectSystemPct(her, SYSTEMS_1968_INIT, 'JP').pct, 0);
+    assert.equal(evalSystemPopularity(her, 'JP', 'JP', SYSTEMS_1968_INIT).isRare, true);
+  });
+
+  test('V605-19 1968 實機系統套用至 engine_breeding + ui_admin/sw.js 掛載與體積守門', () => {
+    const s = fs.statSync('web/js/engine_systems_1968.js').size;
+    assert.ok(s <= 38912 && !/\b(document|window)\./.test(fs.readFileSync('web/js/engine_systems_1968.js', 'utf8')));
+    assert.ok(fs.readFileSync('web/sw.js', 'utf8').includes('./js/engine_systems_1968.js'));
+    assert.ok(fs.readFileSync('web/js/ui_admin.js', 'utf8').includes('adLoad1968Sys') && fs.readFileSync('web/js/ui_admin.js', 'utf8').includes('mergeSystems1968Preset'));
+
+    const ctx68 = Object.assign({}, mkCtx605(), { systems: SYSTEMS_1968_INIT.map((x) => Object.assign({}, x)) });
+    const g68 = buildGraphIndex(ctx68, true);
+    const posterUs = { nameJp: 'Poster Girl', birthYear: 1960, sex: '牝', sireRaw: 'ナスルーラ', damRaw: 'ネアルコ母', region: 'US', editLocation: '史實無改' };
+    const r = calcBreedingV51(TOKINO, posterUs, { graph: g68, facilityMode: 'CURRENT' }, ctx68);
+    assert.ok(!r.breakdown.some((b) => b.includes('ボトムライン')), 'Nasrullah US direct 9.2% (<10%) must NOT falsely trigger ボトムライン');
+  });
+
+
 
 }
 
