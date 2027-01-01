@@ -113,7 +113,7 @@ export function renderHorseOctagonHtml(effH, opts = {}) {
   const hasData = tiers.some((t) => t > 0);
   if (!hasData && !opts.allowEmpty) return '';
 
-  const W = 160, H = 138, cx = 80, cy = 69, R = 37;
+  const W = 196, H = 166, cx = 98, cy = 83, R = 41;
   const pt = (deg, r) => {
     const rad = (deg * Math.PI) / 180;
     return [cx + Math.cos(rad) * r, cy + Math.sin(rad) * r];
@@ -142,18 +142,18 @@ export function renderHorseOctagonHtml(effH, opts = {}) {
     const col = octValueColor(rawV, ax.key === 'sp');
     const isHi = col === '#fbbf24' || col === '#38bdf8';
     let lx = cx, ly = cy, anchor = 'middle';
-    if (ax.deg === -90) { lx = cx; ly = cy - R - 10; anchor = 'middle'; }
-    else if (ax.deg === 90) { lx = cx; ly = cy + R + 16; anchor = 'middle'; }
-    else if (ax.deg === 0) { lx = cx + R + 5; ly = cy + 3; anchor = 'start'; }
-    else if (ax.deg === 180) { lx = cx - R - 5; ly = cy + 3; anchor = 'end'; }
-    else if (ax.deg === -45) { lx = cx + R * 0.72 + 5; ly = cy - R * 0.72 - 2; anchor = 'start'; }
-    else if (ax.deg === 45) { lx = cx + R * 0.72 + 5; ly = cy + R * 0.72 + 9; anchor = 'start'; }
-    else if (ax.deg === 135) { lx = cx - R * 0.72 - 5; ly = cy + R * 0.72 + 9; anchor = 'end'; }
-    else { lx = cx - R * 0.72 - 5; ly = cy - R * 0.72 - 2; anchor = 'end'; }
-    return `<text class="oct-lbl" data-axis="${escHtml(ax.label)}" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" font-size="9.5" fill="#94a3b8">${escHtml(ax.short)}<tspan fill="${col}" font-weight="${isHi ? '800' : '600'}" dx="1.5">${escHtml(rawV)}</tspan><title>${escHtml(ax.label)}: ${escHtml(rawV)}</title></text>`;
+    if (ax.deg === -90) { lx = cx; ly = cy - R - 13; anchor = 'middle'; }
+    else if (ax.deg === 90) { lx = cx; ly = cy + R + 21; anchor = 'middle'; }
+    else if (ax.deg === 0) { lx = cx + R + 7; ly = cy + 4; anchor = 'start'; }
+    else if (ax.deg === 180) { lx = cx - R - 7; ly = cy + 4; anchor = 'end'; }
+    else if (ax.deg === -45) { lx = cx + R * 0.72 + 7; ly = cy - R * 0.72 - 3; anchor = 'start'; }
+    else if (ax.deg === 45) { lx = cx + R * 0.72 + 7; ly = cy + R * 0.72 + 12; anchor = 'start'; }
+    else if (ax.deg === 135) { lx = cx - R * 0.72 - 7; ly = cy + R * 0.72 + 12; anchor = 'end'; }
+    else { lx = cx - R * 0.72 - 7; ly = cy - R * 0.72 - 3; anchor = 'end'; }
+    return `<text class="oct-lbl" data-axis="${escHtml(ax.label)}" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" font-size="12.5" font-weight="700" fill="#cbd5e1">${escHtml(ax.short)}<tspan fill="${col}" font-size="13.5" font-weight="${isHi ? '900' : '700'}" dx="2">${escHtml(rawV)}</tspan><title>${escHtml(ax.label)}: ${escHtml(rawV)}</title></text>`;
   }).join('');
 
-  return `<svg class="oct-svg" viewBox="0 0 ${W} ${H}" width="154" height="133" role="img" aria-label="PS5 八角能力雷達圖">${gridRings}${spokes}${dataPoly}${dots}${labels}</svg>`;
+  return `<svg class="oct-svg" viewBox="0 0 ${W} ${H}" width="166" height="141" role="img" aria-label="PS5 八角能力雷達圖">${gridRings}${spokes}${dataPoly}${dots}${labels}</svg>`;
 }
 
 export function renderRoleBadgeHtml(horse) {
@@ -229,7 +229,7 @@ export function renderHorseSpecsBarHtml(effH, opts = {}) {
   if (style) pills.push(`<span class="spec-chip">脚:${escHtml(style)}</span>`);
 
   const facStr = cleanPlaceholder(h.factorsRaw) || (Array.isArray(h.factors) ? h.factors.filter(Boolean).join(' ') : '');
-  if (facStr) pills.push(`<span class="badge b-purple">因:${escHtml(facStr)}</span>`);
+  if (facStr && !opts.hideFactors) pills.push(`<span class="badge b-purple">因:${escHtml(facStr)}</span>`);
   if (h.hasTripleCrown) pills.push('<span class="badge b-ace">👑三冠</span>');
   const fam = cleanPlaceholder(h.femaleFamily);
   if (fam) pills.push(`<span class="badge b-uma">牝系:${escHtml(fam)}</span>`);
@@ -242,11 +242,9 @@ export function renderHorseSpecsBarHtml(effH, opts = {}) {
   const rr = Number(h.retireRaceYear) || 0, rb = Number(h.retireBreedYear) || 0;
   if (rr > 0) {
     if (by > 1800 && !isRetireRaceYearValid(by, rr)) pills.push(`<span class="badge b-danger" title="生年${by}與競退${rr}歲差異常">⚠️競退異常:${rr}</span>`);
-    else pills.push(`<span class="spec-chip">競退:${rr}</span>`);
+    else pills.push(`<span class="spec-chip" title="史實競退 ${rr} 年 → 隔年入庫">入庫:${rr + 1}</span>`);
   }
-  if (h.ranchStatus === '在籍中' && h.sex === '牝' && by > 1800) {
-    pills.push(`<span class="spec-chip">自家定年:${by + 23} (22歲末配${by + 22})</span>`);
-  } else if (rb > 0) {
+  if (!(h.ranchStatus === '在籍中' && h.sex === '牝') && rb > 0) {
     if (by > 1800 && !isRetireBreedYearValid(by, rb, h.sex || '牝', rr)) pills.push(`<span class="badge b-danger" title="生年${by}與繁退${rb}歲差異常">⚠️繁退異常:${rb}</span>`);
     else pills.push(`<span class="spec-chip">繁退:${rb}</span>`);
   }
@@ -285,4 +283,13 @@ export function renderHorseSplitParts(effH, opts = {}) {
     : effH;
   const octHtml = renderHorseOctagonHtml(octTarget, { allowEmpty: opts.allowEmpty !== false });
   return { octHtml, specsHtml, isMax79 };
+}
+export function renderProminentFactorsHtml(effH) {
+  if (!effH) return '';
+  const facStr = cleanPlaceholder(effH.factorsRaw) || (Array.isArray(effH.factors) ? effH.factors.filter(Boolean).join(' ') : '');
+  if (!facStr) return '';
+  const tokens = facStr.split(/[\s,，、/]+/).filter(Boolean);
+  const hasSp = /スピ|speed/i.test(facStr);
+  const isHi = hasSp || tokens.length >= 2;
+  return `<span class="fac-pill ${isHi ? 'fac-hi' : ''}" title="重要遺傳因子：${escHtml(facStr)}">🧬${escHtml(facStr)}</span>`;
 }

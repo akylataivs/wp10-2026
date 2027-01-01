@@ -212,6 +212,44 @@ function renderMyRanchList() {
     return `<div class="prog-box" style="margin-top:6px"><div style="font-size:11.5px;font-weight:700;margin-bottom:4px">💞 同區 (${reg || 'JP'}) 種馬反向排行：</div>${ranked.length ? ranked.map(({ s, res }) => `<div style="display:flex;justify-content:space-between;font-size:11.5px;padding:3px 0;border-bottom:1px solid rgba(39,53,79,0.5)"><span><strong>${escHtml(formatHorseName(s, { owned: true }, APP).primary)}</strong> ${renderAceAndGenBadgesHtml(s, APP)}</span><span>${res.forbidden ? '<span class="badge b-danger">⛔不可</span>' : `<strong style="color:var(--gold)">爆 ${res.explosion}</strong> <span style="color:#67e8f9">均SP ${res.estSpAvg}</span>`}</span></div>`).join('') : '<div class="muted" style="font-size:11px">該區無在籍種馬。</div>'}</div>`;
   };
 
+  const renderRanchBatchBar = (itemsList, allowMax79 = true) => {
+    batchBar.innerHTML = `<div class="batch-bar">
+      <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
+        <strong style="font-size:12px">🌍 批次處理（已選 ${MR.batchKeys.size} 匹）</strong>
+        <button class="btn sm" id="mrSelAllVis">☑️ 全選 (${itemsList.length})</button>
+        ${MR.batchKeys.size ? '<button class="btn sm" id="mrSelClear">✕ 取消</button>' : ''}
+      </div>
+      <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
+        <select id="mrBatchRegSel" class="w-auto"><option value="JP" ${MR.batchTargetReg === 'JP' ? 'selected' : ''}>區:JP</option><option value="US" ${MR.batchTargetReg === 'US' ? 'selected' : ''}>區:US</option><option value="EU" ${MR.batchTargetReg === 'EU' ? 'selected' : ''}>區:EU</option></select>
+        <button class="btn sm primary" id="mrBatchApply" ${MR.batchKeys.size ? '' : 'disabled'}>🚀移區</button>
+        <select id="mrBatchMarkSel" class="w-auto"><option value="">印:清除</option>${['★', '◎', '◯', '▲', '△'].map((m) => `<option value="${m}" ${MR.batchTargetMark === m ? 'selected' : ''}>印:${m}</option>`).join('')}</select>
+        <button class="btn sm warn" id="mrBatchMarkBtn" ${MR.batchKeys.size ? '' : 'disabled'}>★套印</button>
+        <select id="mrBatchRoleSel" class="w-auto"><option value="">角:清除</option>${ROLE_LIST.filter(Boolean).map((r) => `<option value="${r}" ${MR.batchTargetRole === r ? 'selected' : ''}>${ROLE_LABELS[r]}</option>`).join('')}</select>
+        <button class="btn sm" id="mrBatchRoleBtn" ${MR.batchKeys.size ? '' : 'disabled'}>🏷️套角</button>
+        ${allowMax79 ? `<button class="btn sm gold" id="mrBatchMax79Btn" ${MR.batchKeys.size ? '' : 'disabled'} title="史實馬一鍵魔改 SP:79/全S+ 直接寫入雲端">⚡魔改79/S+</button>` : ''}
+      </div>
+    </div>`;
+    const collectSel = () => [...MR.batchKeys].map((bk) => { const [nameJp, by] = bk.split('__'); return { nameJp, birthYear: Number(by) || 0 }; });
+    batchBar.querySelector('#mrSelAllVis')?.addEventListener('click', () => { itemsList.forEach(({ h }) => MR.batchKeys.add(`${h.nameJp}__${h.birthYear}`)); renderMyRanchList(); });
+    batchBar.querySelector('#mrSelClear')?.addEventListener('click', () => { MR.batchKeys.clear(); renderMyRanchList(); });
+    batchBar.querySelector('#mrBatchRegSel')?.addEventListener('change', (e) => { MR.batchTargetReg = e.target.value; });
+    batchBar.querySelector('#mrBatchMarkSel')?.addEventListener('change', (e) => { MR.batchTargetMark = e.target.value; });
+    batchBar.querySelector('#mrBatchRoleSel')?.addEventListener('change', (e) => { MR.batchTargetRole = e.target.value; });
+    batchBar.querySelector('#mrBatchRoleBtn')?.addEventListener('click', async () => { if (!MR.batchKeys.size) return; await applyBatchRoleChange(collectSel(), MR.batchTargetRole); MR.batchKeys.clear(); renderMyRanchList(); });
+    batchBar.querySelector('#mrBatchApply')?.addEventListener('click', () => { if (!MR.batchKeys.size) return; const items = collectSel(); stageRegionChange(items, MR.batchTargetReg, APP); MR.batchKeys.clear(); toast(`🌍 已暫存移區 ${items.length} 匹至 ${MR.batchTargetReg}`, 1800); });
+    batchBar.querySelector('#mrBatchMarkBtn')?.addEventListener('click', () => { if (!MR.batchKeys.size) return; const items = collectSel(); stageMarkChange(items, MR.batchTargetMark, { syncToActive: true }, APP); MR.batchKeys.clear(); toast(`★ 已暫存批次印記 ${items.length} 匹`, 1800); });
+    batchBar.querySelector('#mrBatchMax79Btn')?.addEventListener('click', async () => {
+      if (!MR.batchKeys.size) return;
+      const btn = batchBar.querySelector('#mrBatchMax79Btn'), items = collectSel();
+      if (btn) { btn.disabled = true; btn.textContent = '⏳寫入中...'; }
+      try {
+        const res = await batchApplyMax79Direct(items, g, APP);
+        MR.batchKeys.clear();
+        toast(res.okCnt ? `⚡ 已直接寫入雲端魔改 ${res.okCnt} 匹 79/S+${res.skipCnt ? `（略過 ${res.skipCnt} 匹架空馬）` : ''}` : '⚠️ 無可魔改之史實馬', 3000);
+        renderMyRanchList();
+      } catch (e) { toast('❌ 魔改寫入失敗：' + e.message, 4200); renderMyRanchList(); }
+    });
+  };
   if (MR.cat === 'wish') {
     const list = sortItems(wishes.filter(({ h }) => filterItem(h)));
     renderWishSubTab({ batchBar, box, list, MR, g, offIdx, localMarks, regSelectHtml, onDeleteRanch, onRerender: renderMyRanchList });
@@ -231,12 +269,13 @@ function renderMyRanchList() {
     return;
   }
   if (MR.cat === 'active') {
-    batchBar.innerHTML = '';
     const list = sortItems(actives.filter(({ h }) => {
       const m01 = ranch.find((r) => normKey(r.nameJp) === normKey(h.nameJp) && Number(r.birthYear) === Number(h.birthYear));
       return filterItem(Object.assign({ coat: m01 ? m01.coat : '', damRaw: m01 ? m01.damRaw : '' }, h), 'origin', m01);
     }));
+    renderRanchBatchBar(list, false);
     renderActivesWorkbench({ box, list, ranch, MR, g, localMarks, regSelectHtml, onRerender: renderMyRanchList });
+    box.querySelectorAll('.mr-bchk').forEach((chk) => chk.addEventListener('change', () => { if (chk.checked) MR.batchKeys.add(chk.dataset.bk); else MR.batchKeys.delete(chk.dataset.bk); renderMyRanchList(); }));
     box.querySelectorAll('.mark-btn').forEach((b) => b.addEventListener('click', async () => { const h = APP.activeHorses[Number(b.dataset.mki)]; if (!h) return; const m01 = ranch.find((r) => normKey(r.nameJp) === normKey(h.nameJp) && Number(r.birthYear) === Number(h.birthYear)); await applyHorseMarkChange(m01 || h, b.dataset.mk, true); renderMyRanchList(); }));
     box.querySelectorAll('.mr-ace-act').forEach((b) => b.addEventListener('click', () => {
       const h = APP.activeHorses[Number(b.dataset.idx)]; if (!h) return;
@@ -263,10 +302,11 @@ function renderMyRanchList() {
     return;
   }
   if (MR.cat === 'foals01') {
-    batchBar.innerHTML = '';
     const f01View = evaluateMyRanchFillyView(sortItems(foals01.filter(({ h }) => filterItem(h))), loadStrategyProfile(APP), APP);
     const f01 = f01View.visible;
+    renderRanchBatchBar(f01, true);
     renderFoals01Workbench({ box, f01, MR, g, localMarks, regSelectHtml, buildRevBox, onRerender: renderMyRanchList });
+    box.querySelectorAll('.mr-bchk').forEach((chk) => chk.addEventListener('change', () => { if (chk.checked) MR.batchKeys.add(chk.dataset.bk); else MR.batchKeys.delete(chk.dataset.bk); renderMyRanchList(); }));
     if (f01View.folded.length) box.insertAdjacentHTML('beforeend', renderFoldedFilliesHtml(f01View.folded, f01View.policy));
     box.querySelectorAll('.mark-btn').forEach((b) => b.addEventListener('click', async () => { const h = APP.ranch[Number(b.dataset.mki)]; if (!h) return; await applyHorseMarkChange(h, b.dataset.mk, true); renderMyRanchList(); }));
     box.querySelectorAll('.mr-ace-01').forEach((b) => b.addEventListener('click', () => { const h = APP.ranch[Number(b.dataset.idx)]; if (!h) return; const nextAce = !isAceHorse(h); stageAceChange(h, nextAce, 'ranch', APP); toast(nextAce ? `👑 已暫存設為主力：${h.nameJp}` : `已暫存取消主力：${h.nameJp}`, 1800); }));
@@ -282,43 +322,7 @@ function renderMyRanchList() {
   const mView = MR.cat === 'mares' ? evaluateMyRanchFillyView(mRaw, loadStrategyProfile(APP), APP) : { visible: mRaw, folded: [], policy: '' };
   const list = mView.visible;
 
-  batchBar.innerHTML = `<div class="batch-bar">
-    <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
-      <strong style="font-size:12px">🌍 批次操作（已選 ${MR.batchKeys.size} 匹）</strong>
-      <button class="btn sm" id="mrSelAllVis">☑️ 全選本頁 (${list.length})</button>
-      ${MR.batchKeys.size ? '<button class="btn sm" id="mrSelClear">✕ 取消</button>' : ''}
-    </div>
-    <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
-      <select id="mrBatchRegSel" class="w-auto"><option value="JP" ${MR.batchTargetReg === 'JP' ? 'selected' : ''}>移至:JP</option><option value="US" ${MR.batchTargetReg === 'US' ? 'selected' : ''}>移至:US</option><option value="EU" ${MR.batchTargetReg === 'EU' ? 'selected' : ''}>移至:EU</option></select>
-      <button class="btn sm primary" id="mrBatchApply" ${MR.batchKeys.size ? '' : 'disabled'}>🚀移區</button>
-      <select id="mrBatchMarkSel" class="w-auto"><option value="">清印記</option>${['★', '◎', '◯', '▲', '△'].map((m) => `<option value="${m}" ${MR.batchTargetMark === m ? 'selected' : ''}>印:${m}</option>`).join('')}</select>
-      <button class="btn sm warn" id="mrBatchMarkBtn" ${MR.batchKeys.size ? '' : 'disabled'}>★印記</button>
-      <select id="mrBatchRoleSel" class="w-auto"><option value="">清角色</option>${ROLE_LIST.filter(Boolean).map((r) => `<option value="${r}" ${MR.batchTargetRole === r ? 'selected' : ''}>${ROLE_LABELS[r]}</option>`).join('')}</select>
-      <button class="btn sm" id="mrBatchRoleBtn" ${MR.batchKeys.size ? '' : 'disabled'}>🏷️角色</button>
-      <button class="btn sm gold" id="mrBatchMax79Btn" ${MR.batchKeys.size ? '' : 'disabled'} title="將已勾選史實馬一鍵魔改 SP:79/全S+ 並直接寫入雲端（自動保護自家架空馬）">⚡魔改79/S+</button>
-    </div>
-  </div>`;
-  const collectSel = () => [...MR.batchKeys].map((bk) => { const [nameJp, by] = bk.split('__'); return { nameJp, birthYear: Number(by) || 0 }; });
-  batchBar.querySelector('#mrSelAllVis')?.addEventListener('click', () => { list.forEach(({ h }) => MR.batchKeys.add(`${h.nameJp}__${h.birthYear}`)); renderMyRanchList(); });
-  batchBar.querySelector('#mrSelClear')?.addEventListener('click', () => { MR.batchKeys.clear(); renderMyRanchList(); });
-  batchBar.querySelector('#mrBatchRegSel')?.addEventListener('change', (e) => { MR.batchTargetReg = e.target.value; });
-  batchBar.querySelector('#mrBatchMarkSel')?.addEventListener('change', (e) => { MR.batchTargetMark = e.target.value; });
-  batchBar.querySelector('#mrBatchRoleSel')?.addEventListener('change', (e) => { MR.batchTargetRole = e.target.value; });
-  batchBar.querySelector('#mrBatchRoleBtn')?.addEventListener('click', async () => { if (!MR.batchKeys.size) return; await applyBatchRoleChange(collectSel(), MR.batchTargetRole); MR.batchKeys.clear(); renderMyRanchList(); });
-  batchBar.querySelector('#mrBatchApply')?.addEventListener('click', () => { if (!MR.batchKeys.size) return; const items = collectSel(); stageRegionChange(items, MR.batchTargetReg, APP); MR.batchKeys.clear(); toast(`🌍 已暫存移區 ${items.length} 匹至 ${MR.batchTargetReg}`, 1800); });
-  batchBar.querySelector('#mrBatchMarkBtn')?.addEventListener('click', () => { if (!MR.batchKeys.size) return; const items = collectSel(); stageMarkChange(items, MR.batchTargetMark, { syncToActive: true }, APP); MR.batchKeys.clear(); toast(`★ 已暫存批次印記 ${items.length} 匹`, 1800); });
-  batchBar.querySelector('#mrBatchMax79Btn')?.addEventListener('click', async () => {
-    if (!MR.batchKeys.size) return;
-    const btn = batchBar.querySelector('#mrBatchMax79Btn');
-    const items = collectSel();
-    if (btn) { btn.disabled = true; btn.textContent = '⏳寫入中...'; }
-    try {
-      const res = await batchApplyMax79Direct(items, g, APP);
-      MR.batchKeys.clear();
-      toast(res.okCnt ? `⚡ 已直接寫入雲端魔改 ${res.okCnt} 匹 79/S+${res.skipCnt ? `（略過 ${res.skipCnt} 匹架空馬）` : ''}` : '⚠️ 無可魔改之史實馬', 3000);
-      renderMyRanchList();
-    } catch (e) { toast('❌ 魔改寫入失敗：' + e.message, 4200); renderMyRanchList(); }
-  });
+  renderRanchBatchBar(list, true);
 
   if (MR.cat === 'mares') {
     renderMaresWorkbench({ box, list, MR, g, offIdx, localMarks, regSelectHtml, buildRevBox, onDeleteRanch, onRerender: renderMyRanchList });
