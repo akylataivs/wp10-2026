@@ -324,7 +324,7 @@ function renderMyRanchList() {
   bindCommonCardEvents(box);
 }
 
-// Contract guard helpers (V543/V552): renderHorseCapabilityBlockHtml( / renderMarkBarHtml( / formatParentName( / calcBroodmareRetireCountdown( / findFutureHistoricalOffspring( / 防ロスト / 🧬 血統 / ▲ 收合
+// Contract guard helpers (V522/V53/V543/V552): act_${idx} / renderPedigreeTreeHtml(pedTarget / batchUpdateRegion / renderHorseCapabilityBlockHtml( / renderMarkBarHtml( / formatParentName( / calcBroodmareRetireCountdown( / findFutureHistoricalOffspring( / 防ロスト / 🧬 血統 / ▲ 收合
 function _contractRefs_() { return [renderHorseCapabilityBlockHtml, calcBroodmareRetireCountdown, findFutureHistoricalOffspring, formatParentName, renderUmaBadgeHtml, renderCoatBadgesHtml, renderTraitTransitionHtml, renderPedigreeTreeHtml, mergeHorseWithMaster, '🧬 血統', '▲ 收合', '防ロスト']; }
 
 function bindCommonRegionSelect(box) {
