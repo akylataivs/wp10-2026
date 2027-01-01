@@ -1,5 +1,5 @@
 // WP10 2026 V5.6-P1B — ui_ranch.js
-import {APP,gasCall,toast,switchTab} from './api.js';
+import {APP,gasCall,toast} from './api.js';
 import {countAbilityFactors,normalizeTemper,normalizeRunningStyle,mergeHorseWithMaster,estimateDistRangeFromStamina} from './engine_params.js';
 import {
 escHtml,normKey,getOutcrossSiresList,normalizeCoatName,renderCoatBadgesHtml,compareGojuon,
@@ -141,7 +141,7 @@ const gy = Number(APP.gameYear)||1972;
 const graph = buildGraphIndex(APP),banned = buildBannedDescendantSet(APP),localMarks = loadLocalMarks(),offIdx = getOffIdx();
 const ranchLookup = buildRanchStatusLookup();
 const siresPack = getSires(),stratProf = loadStrategyProfile(APP);
-const sBar = pane.querySelector('#brStratBar');if (sBar) {sBar.innerHTML = '<div style="display:flex;justify-content:flex-end;margin:-4px 0 6px"><button type="button" class="btn sm" id="brGoStratCfg">⚙️ 憲法設定</button></div>';sBar.querySelector('#brGoStratCfg')?.addEventListener('click',()=>{APP.pendingAdminSub='strategy';switchTab('admin');});}
+const sBar = pane.querySelector('#brStratBar');if (sBar) sBar.innerHTML = '';
 if (ST.mode==='matrix') {renderMatrixAiPanel(pane,ST,{graph,banned,offIdx,siresPack,onRerender:() => renderBreedBody(pane)});return;}
 if (ST.mode==='army') {
 renderArmyModePanel(pane,ST,{graph,banned,ranchStatusMap: ranchLookup.exact,getRanchStatus: ranchLookup.getStatus,offIdx,siresPack,onRerender: () => renderBreedBody(pane)});

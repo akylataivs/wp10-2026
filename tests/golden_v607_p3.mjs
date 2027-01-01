@@ -108,7 +108,7 @@ export function runV607P3Tests(test) {
     assert.ok(ur.includes('均SP:${res.estSpAvg || 0}') || ur.includes('均SP:${res.estSpAvg||0}'));
     assert.ok(!ur.includes('綜:${res.compositeScore}'));
     assert.ok(ur.includes('renderKodashiPillHtml(cKod)') && ur.includes('openBreedingBreakdownModal('));
-    assert.ok(ur.includes('brGoStratCfg') && !ur.includes('renderStrategyBarHtml()'));
+    assert.ok(!ur.includes('brGoStratCfg') && !ur.includes('憲法設定') && !ur.includes('renderStrategyBarHtml()'));
     assert.ok(ur.includes('cards-grid-2') && ur.includes('is-expanded'));
   });
 

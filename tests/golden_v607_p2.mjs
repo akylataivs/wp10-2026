@@ -100,7 +100,7 @@ export function runV607P2Tests(test) {
     const mr = fs.readFileSync('web/js/ui_my_ranch.js', 'utf8');
     assert.ok(!mr.includes('我的牧場總覽'), 'Bulky overview card must be removed');
     assert.ok(!mr.includes('renderStrategyBarHtml()'), 'Constitution bar must NOT render permanently in My Ranch');
-    assert.ok(mr.includes('id="mrTopStrip"') && mr.includes('mrGoStratCfg') && mr.includes('mr-tabs-lg'));
+    assert.ok(mr.includes('id="mrTopStrip"') && !mr.includes('mrGoStratCfg') && !mr.includes('憲法設定') && mr.includes('mr-tabs-lg') && mr.includes('APP.onChange(') && mr.includes("'tab:myranch'"));
     assert.ok(mr.includes('mrBatchMax79Btn') && mr.includes('batchApplyMax79Staged'));
   });
 

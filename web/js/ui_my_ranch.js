@@ -116,8 +116,7 @@ function renderMyRanchList() {
   };
   const topStrip = pane.querySelector('#mrTopStrip');
   if (topStrip) {
-    topStrip.innerHTML = `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong style="font-size:12.5px">🏡 繁殖格</strong>${capPill('JP')}${capPill('US')}${capPill('EU')}<span class="muted" style="font-size:11px">合計 ${cap.totalUsed}/${cap.totalCap}・種馬 ${stallions.length}・待買 ${wishes.length}</span></div><button type="button" class="btn sm" id="mrGoStratCfg" title="前往系統管理調整 PS5 憲法、施設基準與 3+1 策略">⚙️ 憲法設定</button>`;
-    topStrip.querySelector('#mrGoStratCfg')?.addEventListener('click', () => { APP.pendingAdminSub = 'strategy'; switchTab('admin'); });
+    topStrip.innerHTML = `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong style="font-size:12.5px">🏡 繁殖格</strong>${capPill('JP')}${capPill('US')}${capPill('EU')}<span class="muted" style="font-size:11px">合計 ${cap.totalUsed}/${cap.totalCap}・種馬 ${stallions.length}・待買 ${wishes.length}</span></div>`;
   }
 
   pane.querySelector('#mrCatTabs').innerHTML = [
@@ -353,3 +352,9 @@ export function renderMyRanch() {
   if (!_shellMounted) mountMyRanchShell(pane);
   renderMyRanchList();
 }
+
+APP.onChange((reason) => {
+  if (['all', 'bootstrap', 'master', 'ranch', 'active', 'foals', 'systems', 'time', 'lang', 'editMode', 'tab:myranch'].includes(reason)) {
+    if (APP.activeTab === 'myranch' || reason === 'tab:myranch') renderMyRanch();
+  }
+});
