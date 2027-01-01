@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import {
   renderHorseSpecsBarHtml, renderHorseOctagonHtml, renderProminentFactorsHtml
 } from '../web/js/ui_specs.js';
+import { buildWishBoughtHorse } from '../web/js/ui_my_ranch_sub.js';
 
 const MOJI_RE = /(?:\u00f0\u009f|\u00f0\u0178|\u00c3[\u0080-\u00bf]|\uFFFD)/;
 const PII_RE = /[A-Za-z0-9._%+-]+@gmail\.com|wp10_[0-9a-f]{16,}/i;
@@ -75,6 +76,48 @@ export function runV609Tests(test) {
     for (const tk of ['.fac-pill', '.fac-pill.fac-hi', '.mr-card-oct:hover', '.reg-pill', '.mk-pill', 'user-select: none', 'cursor: not-allowed', '.name-sub-en-owned', '#ffd166', '.cards-grid-2', 'min-width:1120px']) {
       assert.ok(css.includes(tk), `app.css missing ${tk}`);
     }
+  });
+  test('V609-09 待買批次買入 (buildWishBoughtHorse)：Edit流有勾一律滿改79/S+鍋底(含純繁/1967前)＋沒勾也絕不洗掉已有79/S+', () => {
+    const ctxOn = { gameYear: 1968, editWindow: 'BEFORE_APR', editFlowMode: true };
+    const pFoal = buildWishBoughtHorse({ nameJp: 'Numbered Account', birthYear: 1969, sex: '牝', ranchStatus: '待買清單', growth: '早熟' }, 1968, null, ctxOn);
+    assert.equal(pFoal.horse.ranchStatus, '幼駒');
+    assert.equal(pFoal.applyMax, true);
+    assert.equal(String(pFoal.horse.spGrade), '79');
+    assert.equal(pFoal.horse.shunpatsu, 'S+');
+    assert.equal(pFoal.horse.growth, '早熟鍋底');
+
+    const pActive = buildWishBoughtHorse({ nameJp: '現役三歲', birthYear: 1965, sex: '牝', ranchStatus: '待買清單' }, 1968, null, ctxOn);
+    assert.equal(pActive.horse.ranchStatus, '現役中');
+    assert.equal(pActive.applyMax, true);
+    assert.equal(String(pActive.horse.spGrade), '79');
+
+    const pBrood = buildWishBoughtHorse({ nameJp: '純繁母', birthYear: 1961, sex: '牝', ranchStatus: '待買清單', sources: ['繁殖史實馬'] }, 1968, null, ctxOn);
+    assert.equal(pBrood.horse.ranchStatus, '在籍中');
+    assert.equal(pBrood.applyMax, true);
+    assert.equal(String(pBrood.horse.spGrade), '79');
+    assert.equal(pBrood.horse.kenko, 'S+');
+
+    const ctxOff = { gameYear: 1968, editWindow: 'BEFORE_APR', editFlowMode: false };
+    const preEdited = {
+      nameJp: '已魔改母', birthYear: 1962, sex: '牝', ranchStatus: '待買清單', sources: ['繁殖史實馬'],
+      spGrade: '79', shunpatsu: 'S+', konjo: 'S+', junan: 'S+', seishin: 'S+', kashikosa: 'S+', power: 'S+', kenko: 'S+',
+      speed: 62, s7: 'CCCCCCB'
+    };
+    const pKeep = buildWishBoughtHorse(preEdited, 1968, null, ctxOff);
+    assert.equal(pKeep.alreadyMax79, true);
+    assert.equal(String(pKeep.horse.spGrade), '79');
+    assert.equal(pKeep.horse.shunpatsu, 'S+');
+
+    const pRaw = buildWishBoughtHorse({ nameJp: '原味母', birthYear: 1962, sex: '牝', ranchStatus: '待買清單', sources: ['繁殖史實馬'], speed: 62, s7: 'CCCCCCB' }, 1968, null, ctxOff);
+    assert.equal(pRaw.applyMax, false);
+    assert.notEqual(String(pRaw.horse.spGrade), '79');
+  });
+
+  test('V609-10 待買批次條具備「✅ 批次買入」直寫按鈕(含 confirm)且「☑️ 全選本頁」僅勾目前篩選可見馬匹', () => {
+    const sub = fs.readFileSync('web/js/ui_my_ranch_sub.js', 'utf8');
+    assert.ok(sub.includes('id="mrBatchBuyBtn"') && sub.includes('batchBuyWishDirect(') && sub.includes('if (!confirm(msg)) return;'));
+    assert.ok(sub.includes('const visItems = MR.wishPs5Copy ? editable : rows;') && sub.includes('visItems.forEach(({ h }) => MR.batchKeys.add'));
+    assert.ok(!sub.includes('list.forEach(({ h }) => MR.batchKeys.add'), 'Select-all must use filtered visItems, NOT full list');
   });
 }
 

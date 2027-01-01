@@ -11,7 +11,7 @@ import {
   normalizeTemper, normalizeRunningStyle
 } from './engine_params.js';
 import {
-  escHtml, compareGojuon, formatHorseNameHtml, renderUmaBadgeHtml,
+  escHtml, normKey, compareGojuon, formatHorseNameHtml, renderUmaBadgeHtml,
   renderAceAndGenBadgesHtml, isAceHorse, renderPedigreeTreeHtml,
   renderCoatBadgesHtml, invalidateGraph, buildMasterHexPayload, renderTraitTransitionHtml, buildBossRadarNameSet
 } from './engine_graph.js';
@@ -55,29 +55,176 @@ export function classifyWishCategory(h, mHit = null, gameYear = APP.gameYear) {
   return 'young';
 }
 
+const HEX_KEYS_7 = ['shunpatsu', 'konjo', 'junan', 'seishin', 'kashikosa', 'power', 'kenko'];
+
+export function buildWishBoughtHorse(h, gy, g, ctx = APP, forceBrood = null) {
+  const mHit = (g && typeof g.lookupMasterExact === 'function') ? g.lookupMasterExact(h) : null;
+  const pw = classifyPurchaseWindow(mHit || h, gy, ctx.editWindow);
+  const isBrood = forceBrood !== null ? Boolean(forceBrood) : Boolean(pw && pw.src && pw.src.isBroodmareOnly);
+  const alreadyMax79 = String(h.spGrade || h.speed || '').trim() === '79'
+    && HEX_KEYS_7.every((k) => String(h[k] || '').trim().toUpperCase() === 'S+');
+  const applyMax = Boolean(ctx.editFlowMode) || alreadyMax79;
+  const srcH = mHit || h;
+  const hexPatch = {};
+  if (applyMax) {
+    Object.assign(hexPatch, buildMasterHexPayload(srcH, true));
+  } else {
+    const rawHex = buildMasterHexPayload(srcH, false);
+    ['spGrade', ...HEX_KEYS_7].forEach((k) => {
+      const cur = String(h[k] || '').trim();
+      if ((!cur || cur === '-' || cur === '－') && rawHex[k] !== undefined && rawHex[k] !== '') {
+        hexPatch[k] = rawHex[k];
+      }
+    });
+  }
+  const estDist = (!Number(h.minDist) || !Number(h.maxDist)) ? estimateDistRangeFromStamina(srcH.stamina) : null;
+  let nextGrowth = String(h.growth || srcH.growth || '').trim();
+  if (Boolean(ctx.editFlowMode) && !nextGrowth.includes('鍋底')) {
+    nextGrowth = nextGrowth ? (nextGrowth + '鍋底') : '早め鍋底';
+  }
+  const updated = Object.assign({}, h, {
+    ranchStatus: isBrood ? '在籍中' : resolveBoughtRanchStatus(srcH, gy),
+    growth: nextGrowth || h.growth || '',
+    editLocation: h.editLocation || (applyMax ? (isBrood ? '繁殖牝馬Edit' : '競走馬Edit') : ''),
+    minDist: Number(h.minDist) || (estDist ? estDist.minDist : 0),
+    maxDist: Number(h.maxDist) || (estDist ? estDist.maxDist : 0),
+    temper: normalizeTemper(h.temper || srcH.temper || ''),
+    runningStyle: normalizeRunningStyle(h.runningStyle || srcH.runningStyle || '')
+  }, hexPatch);
+  return { horse: updated, originalKey: { nameJp: h.nameJp, birthYear: h.birthYear }, isBrood, applyMax, alreadyMax79 };
+}
+
+export async function batchBuyWishDirect(items, g, ctx = APP) {
+  const gy = Number(ctx.gameYear) || 1972;
+  const ranch = ctx.ranch || [];
+  const ranchUpserts = [];
+  const statusCounts = { 在籍中: 0, 現役中: 0, 幼駒: 0 };
+  let maxCount = 0;
+  (items || []).forEach((it) => {
+    const h = ranch.find((r) => r && normKey(r.nameJp) === normKey(it.nameJp) && (!it.birthYear || Number(r.birthYear) === Number(it.birthYear)));
+    if (!h) return;
+    const plan = buildWishBoughtHorse(h, gy, g, ctx);
+    ranchUpserts.push({ horse: plan.horse, originalKey: plan.originalKey });
+    const st = plan.horse.ranchStatus;
+    statusCounts[st] = (statusCounts[st] || 0) + 1;
+    if (plan.applyMax) maxCount++;
+  });
+  if (!ranchUpserts.length) return { ok: true, count: 0, statusCounts, maxCount };
+  let res;
+  try {
+    res = await gasCall('commitStagedChanges', { ranchUpserts, notePatches: [], regionMoves: [], foal09Aces: [], paramUpdates: [] });
+  } catch (err) {
+    if (/未知|unknown|commitStagedChanges|not found/i.test(String(err && err.message || err))) {
+      for (const ru of ranchUpserts) res = await gasCall('upsertRanchHorse', { horse: ru.horse, originalKey: ru.originalKey });
+    } else throw err;
+  }
+  if (res && Array.isArray(res.ranch)) ctx.ranch = res.ranch;
+  invalidateGraph();
+  if (typeof ctx.emit === 'function') ctx.emit('all');
+  return { ok: true, count: ranchUpserts.length, statusCounts, maxCount };
+}
+
 export function renderWishSubTab(ctx) {
   const { batchBar, box, list, MR, g, offIdx, localMarks, regSelectHtml, onDeleteRanch, onRerender } = ctx;
   const gy = Number(APP.gameYear) || 1972;
 
+  // 先計算目前篩選結果，讓「☑️ 全選本頁」精準只勾選目前畫面可見的馬匹
+  const editable = MR.wishPs5Copy
+    ? list.map(({ h, idx }) => ({ h, idx, pw: classifyPurchaseWindow(g.lookupMasterExact(h) || h, gy, APP.editWindow) }))
+      .filter(({ pw }) => pw.canEdit)
+      .sort((a, b) => ((Number(a.h.birthYear) || 0) - (Number(b.h.birthYear) || 0)) || ((a.h.sex === '牡' ? 1 : 2) - (b.h.sex === '牡' ? 1 : 2)) || compareGojuon(a.h.nameJp, b.h.nameJp))
+    : [];
+
+  let enriched = [], catPool = [], agePool = [], kpis = [], rows = [];
+  const wCat = MR.wishSubCat || 'ALL', wAge = MR.wishAgeChip || 'ALL', wUrg = MR.wbKpi || 'ALL';
+  const matchAge = (x, key) => {
+    if (key === 'ALL') return true;
+    if (key === 'EDIT_M1') return x.pw.urgency === 'EDIT_NOW' || x.age === -1;
+    if (key === 'AGE_0') return x.age === 0;
+    if (key === 'AGE_1') return x.age === 1;
+    if (key === 'AGE_2P') return x.age !== null && x.age >= 2;
+    if (key === 'BUY_NOW') return x.pw.urgency === 'BUY_NOW';
+    return true;
+  };
+  if (!MR.wishPs5Copy) {
+    const anchors = resolveAbcdAnchors(g, APP);
+    enriched = list.map(({ h, idx }) => {
+      const mHit = g.lookupMasterExact(h), effH = mergeHorseWithMaster(h, mHit);
+      const pw = classifyPurchaseWindow(mHit || h, gy, APP.editWindow);
+      const age = calcRelativeAge(h.birthYear, gy);
+      const wc = classifyWishCategory(h, mHit, gy);
+      const abcd = h.sex === '牝' ? evalMareAgainstAbcd(effH, anchors, g, APP) : null;
+      const selfBreed = h.sex === '牡' ? findOwnedDamSelfBreed(mHit || h, APP.ranch || [], gy) : null;
+      return { h, idx, mHit, effH, pw, age, wCat: wc, abcd, selfBreed };
+    });
+    catPool = wCat === 'ALL' ? enriched : enriched.filter((x) => x.wCat === wCat);
+    agePool = catPool.filter((x) => matchAge(x, wAge));
+    kpis = [
+      { key: 'ALL', label: '🛒 篩後全部待買', count: agePool.length, color: 'var(--txt)' },
+      { key: 'BUY_NOW', label: '🔴 今年必買/入庫', count: agePool.filter((x) => x.pw.urgency === 'BUY_NOW').length, color: '#f87171' },
+      { key: 'EDIT_NOW', label: '✏️ 今年Edit(-1歲)', count: agePool.filter((x) => x.pw.urgency === 'EDIT_NOW').length, color: 'var(--gold)' },
+      { key: 'FUTURE', label: '⏳ 未來排隊預約', count: agePool.filter((x) => x.pw.urgency === 'FUTURE').length, color: '#38bdf8' },
+      { key: 'PAST', label: '⚠️ 已過期待清', count: agePool.filter((x) => x.pw.urgency === 'PAST').length, color: '#94a3b8' }
+    ];
+    rows = wUrg === 'ALL' ? agePool : agePool.filter((x) => x.pw.urgency === wUrg);
+  }
+  const visItems = MR.wishPs5Copy ? editable : rows;
+
   batchBar.innerHTML = `<div class="batch-bar">
     <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
       <strong style="font-size:12px">🛒 待買批次（已選 ${MR.batchKeys.size} 匹）</strong>
-      <button class="btn sm" id="mrSelAllVis">☑️ 全選本頁 (${list.length})</button>
+      <button class="btn sm" id="mrSelAllVis" ${visItems.length ? '' : 'disabled'}>☑️ 全選本頁 (${visItems.length})</button>
       ${MR.batchKeys.size ? '<button class="btn sm" id="mrSelClear">✕ 取消全選</button>' : ''}
       <button class="btn sm ${MR.wishPs5Copy ? 'gold' : 'primary'}" id="mrTogglePs5Copy">${MR.wishPs5Copy ? '📋 返回一般卡片' : '📋 PS5 Edit 照抄模式'}</button>
     </div>
     <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
+      <button class="btn sm success" id="mrBatchBuyBtn" ${MR.batchKeys.size ? '' : 'disabled'} title="將已勾選待買馬匹依年齡/繁殖狀態自動歸類並直接寫入雲端">✅ 批次買入 (${MR.batchKeys.size})</button>
       <select id="mrBatchMarkSel" class="w-auto"><option value="">清除印記</option>${['★', '◎', '◯', '▲', '△'].map((m) => `<option value="${m}" ${MR.batchTargetMark === m ? 'selected' : ''}>印:${m}</option>`).join('')}</select>
       <button class="btn sm warn" id="mrBatchMarkBtn" ${MR.batchKeys.size ? '' : 'disabled'}>★ 套用印記</button>
       <button class="btn sm danger" id="mrBatchDelBtn" ${MR.batchKeys.size ? '' : 'disabled'}>🗑️ 批次刪除</button>
     </div>
   </div>`;
 
-  batchBar.querySelector('#mrSelAllVis')?.addEventListener('click', () => { list.forEach(({ h }) => MR.batchKeys.add(`${h.nameJp}__${h.birthYear}`)); onRerender(); });
+  batchBar.querySelector('#mrSelAllVis')?.addEventListener('click', () => {
+    visItems.forEach(({ h }) => MR.batchKeys.add(`${h.nameJp}__${h.birthYear}`));
+    onRerender();
+  });
   batchBar.querySelector('#mrSelClear')?.addEventListener('click', () => { MR.batchKeys.clear(); onRerender(); });
   batchBar.querySelector('#mrTogglePs5Copy')?.addEventListener('click', () => { MR.wishPs5Copy = !MR.wishPs5Copy; onRerender(); });
   batchBar.querySelector('#mrBatchMarkSel')?.addEventListener('change', (e) => { MR.batchTargetMark = e.target.value; });
   const collectSel = () => [...MR.batchKeys].map((bk) => { const [nameJp, by] = bk.split('__'); return { nameJp, birthYear: Number(by) || 0 }; });
+
+  batchBar.querySelector('#mrBatchBuyBtn')?.addEventListener('click', async () => {
+    const items = collectSel(); if (!items.length) return;
+    const ranch = APP.ranch || [];
+    const plans = [];
+    const stCnt = { 在籍中: 0, 現役中: 0, 幼駒: 0 };
+    let maxCnt = 0;
+    items.forEach((it) => {
+      const h = ranch.find((r) => r && normKey(r.nameJp) === normKey(it.nameJp) && (!it.birthYear || Number(r.birthYear) === Number(it.birthYear)));
+      if (!h) return;
+      const p = buildWishBoughtHorse(h, gy, g, APP);
+      plans.push(p);
+      stCnt[p.horse.ranchStatus] = (stCnt[p.horse.ranchStatus] || 0) + 1;
+      if (p.applyMax) maxCnt++;
+    });
+    if (!plans.length) return toast('⚠️ 找不到對應的待買馬匹');
+    const statSummary = Object.entries(stCnt).filter(([, n]) => n > 0).map(([k, n]) => `${k} ${n} 匹`).join('／');
+    const namesPreview = plans.slice(0, 8).map((p) => `${p.horse.nameJp}(${p.horse.birthYear})`).join('、') + (plans.length > 8 ? ` 等共 ${plans.length} 匹` : '');
+    const msg = `確定將已勾選的 ${plans.length} 匹待買馬匹「批次買入並直接寫入雲端」？\n${namesPreview}\n\n自動歸類：${statSummary}${maxCnt ? `\n⚡ 其中 ${maxCnt} 匹套用 Edit流 79/S+ 滿改` : ''}`;
+    if (!confirm(msg)) return;
+    const btn = batchBar.querySelector('#mrBatchBuyBtn');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ 寫入中...'; }
+    try {
+      const res = await batchBuyWishDirect(items, g, APP);
+      MR.batchKeys.clear();
+      toast(`✅ 已批次買入 ${res.count} 匹並寫入雲端（${statSummary}）`, 3500);
+      onRerender();
+    } catch (e) {
+      toast('❌ 批次買入失敗：' + e.message, 4500);
+      onRerender();
+    }
+  });
 
   batchBar.querySelector('#mrBatchMarkBtn')?.addEventListener('click', () => {
     const items = collectSel(); if (!items.length) return;
@@ -99,9 +246,6 @@ export function renderWishSubTab(ctx) {
 
   if (MR.wishPs5Copy) {
     const chkMap = getPs5ChkMap(gy);
-    const editable = list.map(({ h, idx }) => ({ h, idx, pw: classifyPurchaseWindow(g.lookupMasterExact(h) || h, gy, APP.editWindow) }))
-      .filter(({ pw }) => pw.canEdit)
-      .sort((a, b) => ((Number(a.h.birthYear) || 0) - (Number(b.h.birthYear) || 0)) || ((a.h.sex === '牡' ? 1 : 2) - (b.h.sex === '牡' ? 1 : 2)) || compareGojuon(a.h.nameJp, b.h.nameJp));
     const doneCnt = editable.filter(({ h }) => chkMap[`${h.nameJp}_${h.birthYear}`]).length;
     box.innerHTML = `<div class="card">
       <div class="card-hd">
@@ -133,37 +277,6 @@ export function renderWishSubTab(ctx) {
     return;
   }
 
-  const anchors = resolveAbcdAnchors(g, APP);
-  const enriched = list.map(({ h, idx }) => {
-    const mHit = g.lookupMasterExact(h), effH = mergeHorseWithMaster(h, mHit);
-    const pw = classifyPurchaseWindow(mHit || h, gy, APP.editWindow);
-    const age = calcRelativeAge(h.birthYear, gy);
-    const wCat = classifyWishCategory(h, mHit, gy);
-    const abcd = h.sex === '牝' ? evalMareAgainstAbcd(effH, anchors, g, APP) : null;
-    const selfBreed = h.sex === '牡' ? findOwnedDamSelfBreed(mHit || h, APP.ranch || [], gy) : null;
-    return { h, idx, mHit, effH, pw, age, wCat, abcd, selfBreed };
-  });
-
-  const wCat = MR.wishSubCat || 'ALL', wAge = MR.wishAgeChip || 'ALL', wUrg = MR.wbKpi || 'ALL';
-  const catPool = wCat === 'ALL' ? enriched : enriched.filter((x) => x.wCat === wCat);
-  const matchAge = (x, key) => {
-    if (key === 'ALL') return true;
-    if (key === 'EDIT_M1') return x.pw.urgency === 'EDIT_NOW' || x.age === -1;
-    if (key === 'AGE_0') return x.age === 0;
-    if (key === 'AGE_1') return x.age === 1;
-    if (key === 'AGE_2P') return x.age !== null && x.age >= 2;
-    if (key === 'BUY_NOW') return x.pw.urgency === 'BUY_NOW';
-    return true;
-  };
-  const agePool = catPool.filter((x) => matchAge(x, wAge));
-  const kpis = [
-    { key: 'ALL', label: '🛒 篩後全部待買', count: agePool.length, color: 'var(--txt)' },
-    { key: 'BUY_NOW', label: '🔴 今年必買/入庫', count: agePool.filter((x) => x.pw.urgency === 'BUY_NOW').length, color: '#f87171' },
-    { key: 'EDIT_NOW', label: '✏️ 今年Edit(-1歲)', count: agePool.filter((x) => x.pw.urgency === 'EDIT_NOW').length, color: 'var(--gold)' },
-    { key: 'FUTURE', label: '⏳ 未來排隊預約', count: agePool.filter((x) => x.pw.urgency === 'FUTURE').length, color: '#38bdf8' },
-    { key: 'PAST', label: '⚠️ 已過期待清', count: agePool.filter((x) => x.pw.urgency === 'PAST').length, color: '#94a3b8' }
-  ];
-  const rows = wUrg === 'ALL' ? agePool : agePool.filter((x) => x.pw.urgency === wUrg);
   const subCatBar = `<div class="ctl-row" style="margin:0 0 6px;gap:5px">
     <button type="button" class="chip sm wb-wcat ${wCat === 'ALL' ? 'active' : ''}" data-wc="ALL">📋 全部 (${enriched.length})</button>
     <button type="button" class="chip sm wb-wcat ${wCat === 'mares' ? 'active' : ''}" data-wc="mares">🐴 母馬 (${enriched.filter((x) => x.wCat === 'mares').length})</button>
@@ -180,7 +293,7 @@ export function renderWishSubTab(ctx) {
     const k = `r_${idx}`, bKey = `${h.nameJp}__${h.birthYear}`;
     if (abcd) abcdLookup.set(k, { h: effH, abcd });
     const sys = g.getSysOfHorse(h), rare = calcHorseRareMetrics(h, g, 'AUTO');
-    const willMaxBuy = Boolean(APP.editFlowMode) && !pw.src.isBroodmareOnly && pw.canEdit;
+    const willMaxBuy = Boolean(APP.editFlowMode) || (String(h.spGrade || h.speed || '').trim() === '79' && HEX_KEYS_7.every((k) => String(h[k] || '').trim().toUpperCase() === 'S+'));
     const rawFoals = h.sex === '牝' ? findFutureHistoricalOffspring(mHit || h, offIdx, gy, 0) : [];
     const foalAlert = classifyFutureOffspringAlert(rawFoals, bossSet, 6);
     if (foalAlert.count) foalLookup.set(k, { h: effH, foals: foalAlert.list });
@@ -231,18 +344,9 @@ export function renderWishSubTab(ctx) {
   box.querySelectorAll('.mr-prev-sire').forEach((b) => b.addEventListener('click', () => { const h = APP.ranch[Number(b.dataset.idx)]; if (!h) return; APP.previewSire = h; APP.pendingBreedSire = '__PREVIEW__'; switchTab('ranch'); toast(`⚡ 已送 ${h.nameJp} 進入選配預演`); }));
   box.querySelectorAll('.mr-buy-now').forEach((b) => b.addEventListener('click', async () => {
     const h = APP.ranch[Number(b.dataset.idx)]; if (!h) return;
-    const isBrood = b.dataset.brood === '1', mHit = g.lookupMasterExact(h), minEditY = APP.editWindow === 'BEFORE_APR' ? gy : gy + 1;
-    const canEdit = Number(h.birthYear) >= minEditY || String(h.editLocation || '').includes('Edit');
-    const applyMax = Boolean(APP.editFlowMode) && !isBrood && canEdit;
-    const hexPatch = buildMasterHexPayload(mHit || h, applyMax), srcH = mHit || h;
-    const estDist = (!Number(h.minDist) || !Number(h.maxDist)) ? estimateDistRangeFromStamina(srcH.stamina) : null;
-    const updated = Object.assign({}, h, {
-      ranchStatus: isBrood ? '在籍中' : resolveBoughtRanchStatus(mHit || h, gy),
-      minDist: Number(h.minDist) || (estDist ? estDist.minDist : 0), maxDist: Number(h.maxDist) || (estDist ? estDist.maxDist : 0),
-      temper: normalizeTemper(h.temper || srcH.temper || ''), runningStyle: normalizeRunningStyle(h.runningStyle || srcH.runningStyle || '')
-    }, hexPatch);
-    stageRanchUpsert(updated, { nameJp: h.nameJp, birthYear: h.birthYear }, 'buy', APP);
-    toast(`✅ 已暫存買入 ${h.nameJp} → ${updated.ranchStatus}（點下方確認更新）`, 2000);
+    const plan = buildWishBoughtHorse(h, gy, g, APP, b.dataset.brood === '1');
+    stageRanchUpsert(plan.horse, plan.originalKey, 'buy', APP);
+    toast(`✅ 已暫存買入 ${h.nameJp} → ${plan.horse.ranchStatus}（點下方確認更新）`, 2000);
   }));
   box.querySelectorAll('.mr-del-01').forEach((b) => b.addEventListener('click', () => onDeleteRanch(Number(b.dataset.idx))));
   box.querySelectorAll('.mr-exp').forEach((b) => b.addEventListener('click', (e) => { if (e.target?.closest?.('.tts-btn,.tts-karaoke')) return; MR.expKey = MR.expKey === b.dataset.k ? '' : b.dataset.k; onRerender(); }));
@@ -250,7 +354,6 @@ export function renderWishSubTab(ctx) {
   box.querySelectorAll('.mr-edit').forEach((b) => b.addEventListener('click', () => { const i = Number(b.dataset.idx); openRanchModal(APP.ranch[i], i); }));
   box.querySelectorAll('.mr-name-btn').forEach((b) => b.addEventListener('click', () => { const i = Number(b.dataset.idx); openNamingModal(APP.ranch[i]); }));
 }
-
 export function renderFoals09SubTab(ctx) {
   const { batchBar, box, f09, foals01, MR, localMarks, buildRevBox, onToggleAce09, onRerender } = ctx;
   const gy = Number(APP.gameYear) || 1972;
