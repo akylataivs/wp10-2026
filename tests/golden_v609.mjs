@@ -79,14 +79,14 @@ export function runV609Tests(test) {
   });
   test('V609-09 待買批次買入 (buildWishBoughtHorse)：Edit流有勾一律滿改79/S+鍋底(含純繁/1967前)＋沒勾也絕不洗掉已有79/S+', () => {
     const ctxOn = { gameYear: 1968, editWindow: 'BEFORE_APR', editFlowMode: true };
-    const pFoal = buildWishBoughtHorse({ nameJp: 'Numbered Account', birthYear: 1969, sex: '牝', ranchStatus: '待買清單', growth: '早熟' }, 1968, null, ctxOn);
+    const pFoal = buildWishBoughtHorse({ nameJp: 'Numbered Account', birthYear: 1969, sex: '牝', ranchStatus: '待買清單', growth: '早熟', sources: ['海外馬'] }, 1968, null, ctxOn);
     assert.equal(pFoal.horse.ranchStatus, '幼駒');
     assert.equal(pFoal.applyMax, true);
     assert.equal(String(pFoal.horse.spGrade), '79');
     assert.equal(pFoal.horse.shunpatsu, 'S+');
     assert.equal(pFoal.horse.growth, '早熟鍋底');
 
-    const pActive = buildWishBoughtHorse({ nameJp: '現役三歲', birthYear: 1965, sex: '牝', ranchStatus: '待買清單' }, 1968, null, ctxOn);
+    const pActive = buildWishBoughtHorse({ nameJp: '現役三歲', birthYear: 1965, sex: '牝', ranchStatus: '待買清單', retireRaceYear: 1969, sources: ['日本馬'], speed: 68 }, 1968, null, ctxOn);
     assert.equal(pActive.horse.ranchStatus, '現役中');
     assert.equal(pActive.applyMax, true);
     assert.equal(String(pActive.horse.spGrade), '79');
