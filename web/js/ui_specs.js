@@ -1,6 +1,6 @@
 /**
- * WP10 2026 V5.5-A — Pure Zero-DOM Shared Capability & PS5 Octagon Radar UI Module (ui_specs.js)
- * V5.5-A 升級：瞬/持/消規格條補印總分 (計N) 並依 ≥22/≥18 高亮；異常競退/繁退年亮紅標 ⚠️異常告警
+ * WP10 2026 V6.0.8 — Pure Zero-DOM Shared Capability & PS5 Octagon Radar UI Module (ui_specs.js)
+ * 新增選用參數 hideKodashi（避免與卡片置頂大仔出重複）與 compactMax79（將 [79/S+ 滿改] 併入 SP:79⚡ 省高度）
  */
 
 import { escHtml } from './engine_dict.js';
@@ -196,10 +196,11 @@ export function renderHorseSpecsBarHtml(effH, opts = {}) {
     const spCls = (spRaw === '79' || spRaw.toUpperCase() === 'S+' || spRaw.toUpperCase() === 'S' || (isFinite(spNum) && spNum >= 75))
       ? 'b-ace'
       : ((spRaw.toUpperCase() === 'A+' || spRaw.toUpperCase() === 'A' || (isFinite(spNum) && spNum >= 70)) ? 'b-sp' : 'b-muted');
-    pills.push(`<span class="badge ${spCls}">SP:${escHtml(spRaw)}</span>`);
+    const maxMark = (opts.compactMax79 && opts._isMax79) ? '⚡' : '';
+    pills.push(`<span class="badge ${spCls}"${maxMark ? ' title="已魔改 79/S+ 滿配"' : ''}>SP:${escHtml(spRaw)}${maxMark}</span>`);
   }
   const kd = Number(h.subOutput) || 0;
-  if (kd > 0) {
+  if (kd > 0 && !opts.hideKodashi) {
     const kdCls = kd >= 8 ? 'badge b-ace' : (kd >= 7 ? 'badge b-ok' : 'spec-chip');
     pills.push(`<span class="${kdCls}" title="仔出（產駒能力遺傳基準值）">💎仔:${kd}</span>`);
   }
@@ -262,7 +263,7 @@ export function renderHorseSpecsBarHtml(effH, opts = {}) {
 export function renderHorseCapabilityBlockHtml(effH, opts = {}) {
   if (!effH) return '';
   const isMax79 = isHistoricalMaxCapsule(effH, opts.masterHit || null);
-  const specHtml = renderHorseSpecsBarHtml(effH, opts);
+  const specHtml = renderHorseSpecsBarHtml(effH, Object.assign({}, opts, { _isMax79: isMax79 }));
   if (opts.collapseMax79 === true && isMax79) {
     return `<div class="hc-cap-block hc-cap-collapsed"><span class="badge b-max79-cap">[79/S+ 滿改]</span><div class="hc-spec-col">${specHtml}</div></div>`;
   }
@@ -270,7 +271,7 @@ export function renderHorseCapabilityBlockHtml(effH, opts = {}) {
     ? Object.assign({}, effH, { spGrade: '79', shunpatsu: 'S+', konjo: 'S+', power: 'S+', junan: 'S+', seishin: 'S+', kashikosa: 'S+', kenko: 'S+' })
     : effH;
   const octHtml = renderHorseOctagonHtml(octTarget, { allowEmpty: opts.allowEmpty !== false });
-  const maxBadge = isMax79 ? '<div style="margin-bottom:4px"><span class="badge b-max79-cap">[79/S+ 滿改]</span></div>' : '';
+  const maxBadge = (isMax79 && !opts.compactMax79) ? '<div style="margin-bottom:4px"><span class="badge b-max79-cap">[79/S+ 滿改]</span></div>' : '';
   if (!octHtml && !specHtml) return '';
   if (!octHtml) return `<div class="hc-cap-block hc-cap-textonly"><div class="hc-spec-col">${maxBadge}${specHtml}</div></div>`;
   return `<div class="hc-cap-block"><div class="hc-oct-wrap">${octHtml}</div><div class="hc-spec-col">${maxBadge}${specHtml}</div></div>`;

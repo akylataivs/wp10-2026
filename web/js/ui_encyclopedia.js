@@ -23,7 +23,8 @@ import {
   getCoreSaturatedParentLines, isHorseInSaturatedLines, findOwnedDamSelfBreed, findFutureHistoricalOffspring, formatFutureOffspringBadgeText
 } from './engine_filter_sort.js';
 import { renderHorseCapabilityBlockHtml } from './ui_specs.js';
-import { renderKodashiPillHtml } from './ui_my_ranch_workbench.js';
+import { renderKodashiPillHtml, openFutureOffspringModal } from './ui_my_ranch_workbench.js';
+import { classifyFutureOffspringAlert, renderOffspringTriHtml } from './engine_breeding_extra.js';
 import { stageRanchUpsert, stageParamChange } from './engine_stage.js';
 import {
   createDefaultPs5Filter, resetPs5Filter, countActivePs5Filters, matchHorsePs5Filter,
@@ -260,7 +261,9 @@ function renderEncycBody(pane) {
     const k = `${h.nameJp}_${h.birthYear}_${i}`, exp = E.expKey === k, willMaxBuy = Boolean(APP.editFlowMode) && pw.canEdit && !pw.src.isBroodmareOnly;
     const isBoss = bossSet.has(normKey(h.nameJp)) || bossSet.has(normKey(h.nameEn)), inPk = isHorseInCompare(h);
 
-    const futNotable = h.sex === '牝' ? findFutureHistoricalOffspring(h, offIdx, gy, 6) : [];
+    const futRaw = h.sex === '牝' ? findFutureHistoricalOffspring(h, offIdx, gy, 0) : [];
+    const futAlert = classifyFutureOffspringAlert(futRaw, bossSet, 6);
+    const _futFallback = futAlert.count ? formatFutureOffspringBadgeText(futAlert.list, { minKodashi: 6, maxShow: 1 }) : '';
     return `<div class="horse-card ${isRootBan || isDescBan ? 'banned-card' : ''} ${exp ? 'is-expanded' : ''}">
       <div class="hc-top">
         <div style="min-width:0;flex:1">
@@ -278,7 +281,7 @@ function renderEncycBody(pane) {
         <div class="hc-score" style="flex-wrap:wrap;justify-content:flex-end">
           ${renderMarkBarHtml(h, localMarks, i)}
           <span class="badge b-sp">${pw.src.region}</span>
-          ${futNotable.length ? `<span class="badge b-danger" title="${escHtml(futNotable.map((f) => `${f.birthYear} ${f.nameJp}(仔${f.subOutput || 0})`).join('、'))}">${escHtml(formatFutureOffspringBadgeText(futNotable, { minKodashi: 6, maxShow: 1 }))}</span>` : ''}
+          ${futAlert.count ? renderOffspringTriHtml(futAlert, String(i)) : ''}
         </div>
       </div>
 
@@ -311,6 +314,7 @@ function renderEncycBody(pane) {
   box.querySelectorAll('.ped-toggle-g4').forEach((b) => b.addEventListener('click', () => { E.gen4Map[b.dataset.tid] = !E.gen4Map[b.dataset.tid]; renderEncycBody(pane); }));
   box.querySelectorAll('.mark-btn').forEach((b) => b.addEventListener('click', async () => { const h = shown[Number(b.dataset.mki)]; if (!h) return; const hit = getRanchHit(h); await applyHorseMarkChange(hit || h, b.dataset.mk, Boolean(hit)); renderEncycBody(pane); }));
   box.querySelectorAll('.en-pk').forEach((b) => b.addEventListener('click', () => { const h = shown[Number(b.dataset.i)]; if (!h) return; toggleCompareHorse(h, {}); renderEncycBody(pane); }));
+  box.querySelectorAll('.foal-tri-btn').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); const h = shown[Number(b.dataset.fk)]; if (!h) return; openFutureOffspringModal(h, findFutureHistoricalOffspring(h, offIdx, gy, 0), bossSet, () => renderEncycBody(pane)); }));
   box.querySelectorAll('.en-prev').forEach((b) => b.addEventListener('click', () => { const h = shown[Number(b.dataset.i)]; if (!h) return; APP.previewSire = h; APP.pendingBreedSire = '__PREVIEW__'; switchTab('ranch'); toast(`⚡ 已送 ${formatHorseName(h, { owned: false }, APP).primary} 至選配引擎`); }));
 
   const saveHorse = async (h, isBuyNow) => {

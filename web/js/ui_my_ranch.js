@@ -25,7 +25,7 @@ import { renderSort3BarHtml, bindSort3Bar, renderMarkBarHtml, applyHorseMarkChan
 import { renderWishSubTab, renderFoals09SubTab } from './ui_my_ranch_sub.js';
 import {
   renderMaresWorkbench, renderStallionsWorkbench, renderFoals01Workbench, renderActivesWorkbench,
-  batchApplyMax79Staged
+  batchApplyMax79Staged, batchApplyMax79Direct, applySingleMax79Direct, openPedigreeModal
 } from './ui_my_ranch_workbench.js';
 import { openRanchModal, openNamingModal, openFoalModal } from './ui_ranch_modal.js';
 import { openBrickScheduleModal, openActiveHorseModal } from './ui_schedule_modal.js';
@@ -252,7 +252,14 @@ function renderMyRanchList() {
     box.querySelectorAll('.mr-rename-act').forEach((b) => b.addEventListener('click', () => { const a = APP.activeHorses[Number(b.dataset.idx)]; const m01 = ranch.find((r) => normKey(r.nameJp) === normKey(a.nameJp) && Number(r.birthYear) === Number(a.birthYear)); openNamingModal(m01 || Object.assign({ region: a.origin }, a), { defaultPromote: false }); }));
     box.querySelectorAll('.mr-retire').forEach((b) => b.addEventListener('click', async () => { const h = APP.activeHorses[Number(b.dataset.idx)]; if (!confirm(`確定讓 ${h.nameJp} 退役並轉入 01 繁殖庫？`)) return; try { const r = await gasCall('retireActive', { horse: h }); if (r.ranch) APP.ranch = r.ranch; if (r.activeHorses) APP.activeHorses = r.activeHorses; invalidateGraph(); APP.emit('all'); toast(`🎓 ${h.nameJp} 已退役轉 01`); } catch (e) { toast('❌ ' + e.message); } }));
     box.querySelectorAll('.mr-del-act').forEach((b) => b.addEventListener('click', async () => { const h = APP.activeHorses[Number(b.dataset.idx)]; if (!confirm(`確定從 05 現役表刪除 ${h.nameJp}？`)) return; try { const r = await gasCall('deleteActiveHorse', { nameJp: h.nameJp, birthYear: h.birthYear, alsoDeleteRanch: false }); if (r.activeHorses) APP.activeHorses = r.activeHorses; APP.emit('active'); toast(`🗑️ 已自 05 表移除 ${h.nameJp}`); } catch (e) { toast('❌ ' + e.message); } }));
-    bindCommonCardEvents(box);
+    box.querySelectorAll('.mr-open-ped-act').forEach((b) => b.addEventListener('click', (e) => {
+      if (e.target?.closest?.('.tts-btn,.tts-karaoke')) return;
+      const a = APP.activeHorses[Number(b.dataset.idx)]; if (!a) return;
+      const m01 = ranch.find((r) => normKey(r.nameJp) === normKey(a.nameJp) && Number(r.birthYear) === Number(a.birthYear));
+      const target = m01 ? Object.assign({}, m01, { sireRaw: m01.sireRaw || a.sireRaw || '' }) : a;
+      openPedigreeModal(target, { owned: true });
+    }));
+    bindCommonCardEvents(box, { g, buildRevBox });
     return;
   }
   if (MR.cat === 'foals01') {
@@ -266,7 +273,7 @@ function renderMyRanchList() {
     box.querySelectorAll('.mr-prev-f01').forEach((b) => b.addEventListener('click', () => { const h = APP.ranch[Number(b.dataset.idx)]; if (!h) return; APP.previewSire = h; APP.pendingBreedSire = '__PREVIEW__'; switchTab('ranch'); toast(`🧬 已送 ${h.nameJp} 進選配預演`); }));
     box.querySelectorAll('.mr-rev-foal').forEach((b) => b.addEventListener('click', () => { MR.revMatchKey = MR.revMatchKey === b.dataset.k ? '' : b.dataset.k; renderMyRanchList(); }));
     box.querySelectorAll('.mr-del-01').forEach((b) => b.addEventListener('click', () => onDeleteRanch(Number(b.dataset.idx))));
-    bindCommonCardEvents(box);
+    bindCommonCardEvents(box, { g, buildRevBox });
     return;
   }
 
@@ -288,7 +295,7 @@ function renderMyRanchList() {
       <button class="btn sm warn" id="mrBatchMarkBtn" ${MR.batchKeys.size ? '' : 'disabled'}>★印記</button>
       <select id="mrBatchRoleSel" class="w-auto"><option value="">清角色</option>${ROLE_LIST.filter(Boolean).map((r) => `<option value="${r}" ${MR.batchTargetRole === r ? 'selected' : ''}>${ROLE_LABELS[r]}</option>`).join('')}</select>
       <button class="btn sm" id="mrBatchRoleBtn" ${MR.batchKeys.size ? '' : 'disabled'}>🏷️角色</button>
-      <button class="btn sm gold" id="mrBatchMax79Btn" ${MR.batchKeys.size ? '' : 'disabled'} title="將已勾選史實馬一鍵魔改 SP:79/全S+（自動保護自家架空馬）">⚡魔改79/S+</button>
+      <button class="btn sm gold" id="mrBatchMax79Btn" ${MR.batchKeys.size ? '' : 'disabled'} title="將已勾選史實馬一鍵魔改 SP:79/全S+ 並直接寫入雲端（自動保護自家架空馬）">⚡魔改79/S+</button>
     </div>
   </div>`;
   const collectSel = () => [...MR.batchKeys].map((bk) => { const [nameJp, by] = bk.split('__'); return { nameJp, birthYear: Number(by) || 0 }; });
@@ -300,12 +307,17 @@ function renderMyRanchList() {
   batchBar.querySelector('#mrBatchRoleBtn')?.addEventListener('click', async () => { if (!MR.batchKeys.size) return; await applyBatchRoleChange(collectSel(), MR.batchTargetRole); MR.batchKeys.clear(); renderMyRanchList(); });
   batchBar.querySelector('#mrBatchApply')?.addEventListener('click', () => { if (!MR.batchKeys.size) return; const items = collectSel(); stageRegionChange(items, MR.batchTargetReg, APP); MR.batchKeys.clear(); toast(`🌍 已暫存移區 ${items.length} 匹至 ${MR.batchTargetReg}`, 1800); });
   batchBar.querySelector('#mrBatchMarkBtn')?.addEventListener('click', () => { if (!MR.batchKeys.size) return; const items = collectSel(); stageMarkChange(items, MR.batchTargetMark, { syncToActive: true }, APP); MR.batchKeys.clear(); toast(`★ 已暫存批次印記 ${items.length} 匹`, 1800); });
-  batchBar.querySelector('#mrBatchMax79Btn')?.addEventListener('click', () => {
+  batchBar.querySelector('#mrBatchMax79Btn')?.addEventListener('click', async () => {
     if (!MR.batchKeys.size) return;
-    const res = batchApplyMax79Staged(collectSel(), g, APP);
-    MR.batchKeys.clear();
-    toast(res.okCnt ? `⚡ 已暫存魔改 ${res.okCnt} 匹 79/S+${res.skipCnt ? `（略過 ${res.skipCnt} 匹架空馬）` : ''}（點下方確認更新）` : '⚠️ 無可魔改之史實馬', 2800);
-    renderMyRanchList();
+    const btn = batchBar.querySelector('#mrBatchMax79Btn');
+    const items = collectSel();
+    if (btn) { btn.disabled = true; btn.textContent = '⏳寫入中...'; }
+    try {
+      const res = await batchApplyMax79Direct(items, g, APP);
+      MR.batchKeys.clear();
+      toast(res.okCnt ? `⚡ 已直接寫入雲端魔改 ${res.okCnt} 匹 79/S+${res.skipCnt ? `（略過 ${res.skipCnt} 匹架空馬）` : ''}` : '⚠️ 無可魔改之史實馬', 3000);
+      renderMyRanchList();
+    } catch (e) { toast('❌ 魔改寫入失敗：' + e.message, 4200); renderMyRanchList(); }
   });
 
   if (MR.cat === 'mares') {
@@ -320,7 +332,7 @@ function renderMyRanchList() {
   box.querySelectorAll('.mr-go-breed').forEach((b) => b.addEventListener('click', () => { APP.pendingBreedSire = b.dataset.key; switchTab('ranch'); }));
   box.querySelectorAll('.mr-rev-breed').forEach((b) => b.addEventListener('click', () => { MR.revMatchKey = MR.revMatchKey === b.dataset.k ? '' : b.dataset.k; renderMyRanchList(); }));
   box.querySelectorAll('.mr-del-01').forEach((b) => b.addEventListener('click', () => onDeleteRanch(Number(b.dataset.idx))));
-  bindCommonCardEvents(box);
+  bindCommonCardEvents(box, { g, buildRevBox });
 }
 
 // Contract guard helpers (V522/V53/V543/V552): act_${idx} / renderPedigreeTreeHtml(pedTarget / batchUpdateRegion / renderHorseCapabilityBlockHtml( / renderMarkBarHtml( / formatParentName( / calcBroodmareRetireCountdown( / findFutureHistoricalOffspring( / 防ロスト / 🧬 血統 / ▲ 收合
@@ -334,9 +346,29 @@ function bindCommonRegionSelect(box) {
   }));
 }
 
-function bindCommonCardEvents(box) {
+function bindCommonCardEvents(box, extra = {}) {
   box.querySelectorAll('.role-tag-sel').forEach((sel) => sel.addEventListener('change', async () => { const rk = sel.dataset.rkey || ''; const h = rk.startsWith('a_') ? APP.activeHorses[Number(rk.slice(2))] : APP.ranch[Number(rk.slice(2))]; if (h) { await applyHorseRoleChange(h, sel.value); renderMyRanchList(); } }));
   bindCommonRegionSelect(box);
+  box.querySelectorAll('.mr-open-ped').forEach((b) => b.addEventListener('click', (e) => {
+    if (e.target && e.target.closest && e.target.closest('.tts-btn, .tts-karaoke')) return;
+    const i = Number(b.dataset.idx), h = APP.ranch[i]; if (!h) return;
+    openPedigreeModal(h, {
+      owned: true,
+      buildRevBox: h.sex === '牝' ? extra.buildRevBox : null,
+      onEdit: () => openRanchModal(APP.ranch[i], i),
+      onRename: () => openNamingModal(APP.ranch[i])
+    });
+  }));
+  box.querySelectorAll('.mr-max79-one').forEach((b) => b.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const i = Number(b.dataset.idx), h = APP.ranch[i]; if (!h) return;
+    b.disabled = true; b.textContent = '⏳';
+    try {
+      const res = await applySingleMax79Direct(h, extra.g || buildGraphIndex(APP), APP);
+      if (res.ok) { toast(`⚡ 已直寫魔改 79/S+：${h.nameJp}`); renderMyRanchList(); }
+      else { b.disabled = false; b.textContent = '⚡79'; toast('⚠️ ' + res.reason); }
+    } catch (err) { b.disabled = false; b.textContent = '⚡79'; toast('❌ 寫入失敗：' + err.message); }
+  }));
   box.querySelectorAll('.mr-exp').forEach((b) => b.addEventListener('click', (e) => {
     if (e.target && e.target.closest && e.target.closest('.tts-btn, .tts-karaoke')) return;
     MR.expKey = MR.expKey === b.dataset.k ? '' : b.dataset.k; renderMyRanchList();

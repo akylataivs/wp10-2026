@@ -277,7 +277,9 @@ export function openRanchModal(horseObj = null, idx = -1) {
     ['#rmShunp', '#rmKonjo', '#rmJunan', '#rmSeish', '#rmKashi', '#rmPower', '#rmKenko'].forEach((id) => { body.querySelector(id).value = 'S+'; });
     const gSel = body.querySelector('#rmGrow');
     if (!String(gSel.value).includes('鍋底')) gSel.value = gSel.value ? (gSel.value + '鍋底') : '早め鍋底';
-    toast('⚡ 已套用魔改滿配：SP 79・7 項全 S+・鍋底！');
+    const p = collectHorse();
+    if (!p.nameJp) return toast('⚡ 已填滿 79/S+，請先輸入馬名再儲存！');
+    commitUpsert(p, '⚡ 魔改79/S+ 並已直接寫入雲端');
   });
   const setSelectVal = (sel, val) => {
     if (!sel || val === null || val === undefined || val === '') return;

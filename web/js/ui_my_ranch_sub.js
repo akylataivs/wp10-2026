@@ -13,7 +13,7 @@ import {
 import {
   escHtml, compareGojuon, formatHorseNameHtml, renderUmaBadgeHtml,
   renderAceAndGenBadgesHtml, isAceHorse, renderPedigreeTreeHtml,
-  renderCoatBadgesHtml, invalidateGraph, buildMasterHexPayload, renderTraitTransitionHtml
+  renderCoatBadgesHtml, invalidateGraph, buildMasterHexPayload, renderTraitTransitionHtml, buildBossRadarNameSet
 } from './engine_graph.js';
 import { formatParentName } from './engine_pedigree.js';
 import {
@@ -21,10 +21,11 @@ import {
   calcRigidGeneScore, findFutureHistoricalOffspring, formatFutureOffspringBadgeText, findOwnedDamSelfBreed, calcRelativeAge
 } from './engine_filter_sort.js';
 import { renderHorseCapabilityBlockHtml } from './ui_specs.js';
+import { classifyFutureOffspringAlert, renderOffspringTriHtml } from './engine_breeding_extra.js';
 import { stageMarkChange, stageRanchUpsert } from './engine_stage.js';
 import { renderMarkBarHtml, applyHorseMarkChange } from './ui_filter_panel.js';
 import { openRanchModal, openNamingModal, openFoalModal } from './ui_ranch_modal.js';
-import { renderKodashiPillHtml, resolveAbcdAnchors, evalMareAgainstAbcd, renderAbcdPillsHtml, openBreedingBreakdownModal, renderWbExpandRowHtml, renderKpiBarHtml } from './ui_my_ranch_workbench.js';
+import { renderKodashiPillHtml, resolveAbcdAnchors, evalMareAgainstAbcd, renderAbcdPillsHtml, openBreedingBreakdownModal, openPedigreeModal, openFutureOffspringModal, renderKpiBarHtml } from './ui_my_ranch_workbench.js';
 
 const PS5_CHK_PREFIX = 'wp10_v55_ps5_copy_chk_';
 const getPs5ChkMap = (yr) => { if (typeof localStorage === 'undefined') return {}; try { return JSON.parse(localStorage.getItem(PS5_CHK_PREFIX + yr) || '{}') || {}; } catch { return {}; } };
@@ -173,27 +174,41 @@ export function renderWishSubTab(ctx) {
     <span class="filter-lbl">⚡ 年齡/時機：</span>
     ${[['ALL', '全時機'], ['EDIT_M1', '✏️-1歲Edit'], ['AGE_0', '🍼0歲'], ['AGE_1', '🌱1歲'], ['AGE_2P', '🏇2歲+'], ['BUY_NOW', '🔴今年必買']].map(([k, l]) => `<button type="button" class="chip sm wb-wage ${wAge === k ? 'active' : ''}" data-wa="${k}">${l} (${catPool.filter((x) => matchAge(x, k)).length})</button>`).join('')}
   </div>`;
-  const abcdLookup = new Map();
-  const tbodyHtml = rows.map(({ h, idx, mHit, effH, pw, abcd, selfBreed }) => {
-    const k = `r_${idx}`, open = MR.expKey === k, bKey = `${h.nameJp}__${h.birthYear}`;
+  const bossSet = buildBossRadarNameSet(APP.meta);
+  const abcdLookup = new Map(), foalLookup = new Map();
+  const cardsHtml = rows.map(({ h, idx, mHit, effH, pw, abcd, selfBreed }) => {
+    const k = `r_${idx}`, bKey = `${h.nameJp}__${h.birthYear}`;
     if (abcd) abcdLookup.set(k, { h: effH, abcd });
     const sys = g.getSysOfHorse(h), rare = calcHorseRareMetrics(h, g, 'AUTO');
     const willMaxBuy = Boolean(APP.editFlowMode) && !pw.src.isBroodmareOnly && pw.canEdit;
-    const futFoals = h.sex === '牝' ? findFutureHistoricalOffspring(mHit || h, offIdx, gy, 6) : [];
-    const evalCol = h.sex === '牝' ? renderAbcdPillsHtml(abcd, k) : (selfBreed ? `<span class="badge b-ace">🎁免費自產:${escHtml(selfBreed.damName)}(${selfBreed.breedYear}/5)</span>` : renderTraitTransitionHtml(h, APP));
-    const actAdvice = pw.urgency === 'EDIT_NOW' ? '<span class="badge b-danger">✏️ 3月前快Edit</span>' : (pw.urgency === 'BUY_NOW' ? '<span class="badge b-warn">🔴 今年直購</span>' : (pw.urgency === 'PAST' ? '<span class="badge b-muted">⚠️ 已過期</span>' : `<span class="badge b-sp">⏳ ${escHtml(pw.sourceLabel)}</span>`));
-    const mainRow = `<tr class="wb-row ${isAceHorse(h) ? 'ace-row' : ''} ${open ? 'wb-open' : ''}">
-      <td style="text-align:center"><input type="checkbox" class="mr-bchk w-auto" data-bk="${escHtml(bKey)}" ${MR.batchKeys.has(bKey) ? 'checked' : ''}></td>
-      <td style="min-width:185px"><div class="wb-name-line"><span class="wb-name-click mr-exp" data-k="${k}">${formatHorseNameHtml(h, { owned: false, withTts: true }, APP)}</span>${renderKodashiPillHtml(effH.subOutput)}<span class="badge ${pw.canEdit ? 'b-ok' : 'b-muted'}">${h.birthYear}・${escHtml(formatAgeBadgeText(h.birthYear, gy, APP.editWindow))} ${h.sex}</span></div><div class="parent-sub">父:${escHtml(formatParentName(h, true, {}, APP).primary)} × 母:${escHtml(formatParentName(h, false, {}, APP).primary)}</div><div style="margin-top:2px">${renderMarkBarHtml(h, localMarks, idx)}</div></td>
-      <td><div class="hc-meta" style="margin:0">${sys ? `<span class="badge ${sys.sysType === 'ST' ? 'b-st' : 'b-sp'}">${escHtml(sys.jp)} ${sys.sysType}</span>` : ''} ${rare.label ? `<span class="badge b-rare-sys">${escHtml(rare.label)}</span>` : ''}</div><div style="display:flex;gap:3px;flex-wrap:wrap;margin-top:2px">${renderCoatBadgesHtml(effH.coat, true, APP, effH)}${futFoals.length ? `<span class="badge b-danger">${escHtml(formatFutureOffspringBadgeText(futFoals, { minKodashi: 6, maxShow: 1 }))}</span>` : ''}</div></td>
-      <td style="min-width:138px">${evalCol}</td>
-      <td style="white-space:nowrap"><div style="margin-bottom:3px">${actAdvice}</div><div class="hc-actions" style="margin:0;gap:3px">${regSelectHtml(h.nameJp, h.birthYear, h.region)}<button class="btn sm success mr-buy-now" data-idx="${idx}" data-brood="${pw.src.isBroodmareOnly ? '1' : '0'}">✅買入${willMaxBuy ? '(79)' : ''}</button>${h.sex === '牡' ? `<button class="btn sm primary mr-prev-sire" data-idx="${idx}">⚡預演</button>` : ''}<button class="btn sm mr-exp" data-k="${k}">${open ? '▲ 收合' : '🧬 血統'}</button><button class="btn sm danger mr-del-01" data-idx="${idx}">🗑️</button></div></td>
-    </tr>`;
-    if (!open) return mainRow;
-    const leftCol = `${renderHorseCapabilityBlockHtml(effH)}${h.note ? `<div class="muted" style="font-size:11px;margin-top:4px">${escHtml(h.note.slice(0, 90))}</div>` : ''}<div class="hc-actions" style="margin-top:6px"><button class="btn sm mr-edit" data-idx="${idx}">✏️ 編輯41欄</button><button class="btn sm mr-name-btn" data-idx="${idx}">🏷️ 改名</button></div>`;
-    return mainRow + renderWbExpandRowHtml(5, leftCol, renderPedigreeTreeHtml(h, APP, { showGen4: Boolean(MR.gen4Map[k]), treeId: k }));
+    const rawFoals = h.sex === '牝' ? findFutureHistoricalOffspring(mHit || h, offIdx, gy, 0) : [];
+    const foalAlert = classifyFutureOffspringAlert(rawFoals, bossSet, 6);
+    if (foalAlert.count) foalLookup.set(k, { h: effH, foals: foalAlert.list });
+    const evalHtml = h.sex === '牝' ? renderAbcdPillsHtml(abcd, k) : (selfBreed ? `<div style="margin-top:2px"><span class="badge b-ace">🎁免費自產:${escHtml(selfBreed.damName)}(${selfBreed.breedYear}/5)</span></div>` : '');
+    const actAdvice = pw.urgency === 'EDIT_NOW' ? '<span class="badge b-danger">✏️ 3月前Edit</span>' : (pw.urgency === 'BUY_NOW' ? '<span class="badge b-warn">🔴 今年直購</span>' : (pw.urgency === 'PAST' ? '<span class="badge b-muted">⚠️ 已過期</span>' : `<span class="badge b-sp">⏳ ${escHtml(pw.sourceLabel)}</span>`));
+    return `<div class="horse-card mr-dual-card ${isAceHorse(h) ? 'ace-card' : ''}">
+      <div class="mr-card-hd">
+        <div class="mr-card-left">
+          <div class="wb-name-line">
+            <input type="checkbox" class="mr-bchk w-auto" data-bk="${escHtml(bKey)}" ${MR.batchKeys.has(bKey) ? 'checked' : ''}>
+            <span class="wb-name-click mr-wish-ped" data-idx="${idx}" title="開血統表">${formatHorseNameHtml(h, { owned: false, withTts: true }, APP)}</span>
+            ${renderKodashiPillHtml(effH.subOutput)}
+            <span class="badge ${pw.canEdit ? 'b-ok' : 'b-muted'}">${h.birthYear}・${escHtml(formatAgeBadgeText(h.birthYear, gy, APP.editWindow))} ${h.sex}</span>
+            ${renderOffspringTriHtml(foalAlert, k)}
+          </div>
+          <div class="parent-sub">父:${escHtml(formatParentName(h, true, {}, APP).primary)} × 母:${escHtml(formatParentName(h, false, {}, APP).primary)}</div>
+          ${evalHtml}
+        </div>
+        <div class="mr-card-right">
+          <div class="mr-r-row">${renderMarkBarHtml(h, localMarks, idx)}${actAdvice}</div>
+          <div class="mr-r-row">${regSelectHtml(h.nameJp, h.birthYear, h.region)}<button class="btn sm success mr-buy-now" data-idx="${idx}" data-brood="${pw.src.isBroodmareOnly ? '1' : '0'}">✅買入${willMaxBuy ? '(79)' : ''}</button>${h.sex === '牡' ? `<button class="btn sm primary mr-prev-sire" data-idx="${idx}">⚡預演</button>` : ''}<button class="btn sm mr-wish-ped" data-idx="${idx}" title="血統樹">🧬</button><button class="btn sm mr-edit" data-idx="${idx}" title="編輯41欄">✏️</button><button class="btn sm danger mr-del-01" data-idx="${idx}">🗑️</button></div>
+          <div class="mr-r-row">${sys ? `<span class="badge ${sys.sysType === 'ST' ? 'b-st' : 'b-sp'}">${escHtml(sys.jp)} ${sys.sysType}</span>` : ''}${rare.label ? `<span class="badge b-rare-sys">${escHtml(rare.label)}</span>` : ''}${h.sex === '牡' ? renderTraitTransitionHtml(h, APP) : ''}${renderCoatBadgesHtml(effH.coat, true, APP, effH)}</div>
+        </div>
+      </div>
+      ${renderHorseCapabilityBlockHtml(effH, { masterHit: mHit, hideKodashi: true, compactMax79: true })}
+    </div>`;
   }).join('');
-  box.innerHTML = `${subCatBar}${renderKpiBarHtml(kpis, wUrg)}<div class="tbl-wrap"><table class="wb-tbl"><thead><tr><th style="width:26px">☑</th><th>馬名 / 仔出 / 歲別</th><th>血統 / 毛色 / 防ロスト</th><th>A~D爆發 / 副系評估</th><th>處置建議＆動作</th></tr></thead><tbody>${tbodyHtml || '<tr><td colspan="5" class="muted" style="text-align:center;padding:14px">目前待買清單查無符合條件之馬匹。</td></tr>'}</tbody></table></div>`;
+  box.innerHTML = `${subCatBar}${renderKpiBarHtml(kpis, wUrg)}<div class="horse-card-list cards-grid-2">${cardsHtml || '<div class="card muted is-expanded">目前待買清單查無符合條件之馬匹。</div>'}</div>`;
   box.querySelectorAll('.wb-wcat').forEach((b) => b.addEventListener('click', () => { MR.wishSubCat = b.dataset.wc; MR.wbKpi = 'ALL'; onRerender(); }));
   box.querySelectorAll('.wb-wage').forEach((b) => b.addEventListener('click', () => { MR.wishAgeChip = b.dataset.wa; onRerender(); }));
   box.querySelectorAll('.wb-kpi').forEach((b) => b.addEventListener('click', () => { MR.wbKpi = b.dataset.kpi; onRerender(); }));
@@ -201,6 +216,16 @@ export function renderWishSubTab(ctx) {
     e.stopPropagation();
     const rec = abcdLookup.get(b.dataset.mk), br = rec && rec.abcd && rec.abcd.byBranch[b.dataset.bk];
     if (br) openBreedingBreakdownModal(br.sire, rec.h, br.res, b.dataset.bk);
+  }));
+  box.querySelectorAll('.foal-tri-btn').forEach((b) => b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const rec = foalLookup.get(b.dataset.fk);
+    if (rec) openFutureOffspringModal(rec.h, rec.foals, bossSet, onRerender);
+  }));
+  box.querySelectorAll('.mr-wish-ped').forEach((b) => b.addEventListener('click', (e) => {
+    if (e.target?.closest?.('.tts-btn,.tts-karaoke')) return;
+    const i = Number(b.dataset.idx), h = APP.ranch[i]; if (!h) return;
+    openPedigreeModal(h, { owned: false, onEdit: () => openRanchModal(APP.ranch[i], i), onRename: () => openNamingModal(APP.ranch[i]) });
   }));
   box.querySelectorAll('.mr-bchk').forEach((chk) => chk.addEventListener('change', () => { if (chk.checked) MR.batchKeys.add(chk.dataset.bk); else MR.batchKeys.delete(chk.dataset.bk); onRerender(); }));
   box.querySelectorAll('.mark-btn').forEach((b) => b.addEventListener('click', async () => { const h = APP.ranch[Number(b.dataset.mki)]; if (!h) return; await applyHorseMarkChange(h, b.dataset.mk, true); onRerender(); }));
