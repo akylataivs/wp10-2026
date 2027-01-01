@@ -664,6 +664,6 @@ test('V571-01 排程頁 📋ローテ 點擊改為彈窗直接顯示賽程文字
 runV570Tests(test);
 runV580Tests(test);
 runV604P1Tests(test);
-for (const [f, fn] of [['golden_v604.mjs','runV604Tests'],['golden_v605.mjs','runV605Tests']]) if (fs.existsSync('tests/'+f)) (await import('./'+f))[fn](test);
+for (const [f, fn] of [['golden_v604.mjs','runV604Tests'],['golden_v605.mjs','runV605Tests'],['golden_v607_p1.mjs','runV607P1Tests'],['golden_v607_p2.mjs','runV607P2Tests'],['golden_v607_p3.mjs','runV607P3Tests']]) if (fs.existsSync('tests/'+f)) (await import('./'+f))[fn](test);
 
 console.log(`\nALL ${passed} GOLDEN TESTS PASSED! (WP10 2026 V5.5.0)`);

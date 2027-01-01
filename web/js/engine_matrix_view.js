@@ -4,6 +4,7 @@ import { APP } from './api.js';
 import { escHtml } from './engine_dict.js';
 import { stripRanchPrefix } from './engine_strategy.js';
 import { formatHorseName, formatHorseNameHtml } from './engine_graph.js';
+import { classifyBreakdownItem } from './engine_breeding_extra.js';
 import {
   MAX_MATRIX_SIRES, MATRIX_POOLS, MATRIX_SORTS, MATRIX_PRESETS, MATRIX_PRESETS_MORE,
   buildSireBadgeLabel, formatMareAgeMeta, makeMatrixHorseKey
@@ -228,6 +229,13 @@ export function renderBloodlineStripHtml(bloodInv) {
   return `<div class="prog-box" style="margin:5px 0 0;padding:5px 8px;font-size:11px;display:flex;align-items:center;gap:5px;flex-wrap:wrap"><strong>🧬 牧場親系統盤點(${bloodInv.totalMares}母${scopeTxt})：</strong>${chips || '<span class="muted">無已持有母馬</span>'}<label class="chk-lbl" style="margin-left:4px;font-size:10.5px;color:${bloodInv.includeWish ? 'var(--gold)' : 'var(--muted)'}" title="預設只計已持有且已出生母馬，勾選後才併入待買清單模擬"><input type="checkbox" id="mxBloodIncWish" ${bloodInv.includeWish ? 'checked' : ''} class="w-auto">含待買</label><span class="muted" style="font-size:10px">｜🟢空缺0匹+4分・🔵稀缺1匹+2分・🔴偏多≥4匹扣分</span></div>`;
 }
 
+function kdPillMv_(k) {
+  const n = Number(k) || 0;
+  if (n <= 0) return '<span class="kd-pill kd-muted">仔-</span>';
+  const c = n >= 9 ? 'kd-gold' : (n >= 7 ? 'kd-teal' : (n === 6 ? 'kd-sky' : 'kd-muted'));
+  return `<span class="kd-pill ${c}">仔${n}</span>`;
+}
+
 export function renderCellDetailBodyHtml(row, cell, opts = {}, ctx = APP) {
   const res = cell.res, simPack = opts.simPack || null;
   const isMasterPool = Boolean(opts.isMasterPool), canLock = Boolean(opts.canLock), sameLock = Boolean(opts.sameLock);
@@ -236,19 +244,20 @@ export function renderCellDetailBodyHtml(row, cell, opts = {}, ctx = APP) {
   const mFn = formatHorseName(row.mare, { owned: !isMasterPool }, ctx);
   const sDisp = sFn.secondary ? `${sFn.primary} (${sFn.secondary})` : sFn.primary;
   const mDisp = mFn.secondary ? `${mFn.primary} (${mFn.secondary})` : mFn.primary;
-  const futTxt = (row.futFoals || []).slice(0, 4).map((f) => {
+  const futTxt = (row.futFoals || []).filter((f) => Number(f.subOutput || 0) >= 6).slice(0, 4).map((f) => {
     const ff = formatHorseName(f, { owned: false }, ctx);
-    return `${f.birthYear} ${escHtml(ff.primary)}${ff.secondary ? `(${escHtml(ff.secondary)})` : ''}`;
+    const kdTag = Number(f.subOutput || 0) > 0 ? `(仔${f.subOutput})` : '';
+    return `${f.birthYear} ${escHtml(ff.primary)}${ff.secondary ? `(${escHtml(ff.secondary)})` : ''}${kdTag}`;
   }).join('、');
 
   return `<div class="card-hd"><div class="card-title">🔬 配種明細：${escHtml(sDisp)} × ${escHtml(mDisp)}</div><button type="button" class="btn sm" id="mxDetClose">✕</button></div>
 <div class="prog-box" style="font-size:12px">
 <div class="ctl-row" style="justify-content:space-between;margin:0 0 5px">
-<div><strong>爆發力：<span style="font-size:18px;color:${res.forbidden ? 'var(--red)' : (res.explosion >= 29 ? 'var(--green)' : 'var(--accent)')}">${res.forbidden ? '⛔種付不可' : res.explosion}</span></strong>｜綜 ${res.compositeScore}｜近親 ${res.inbredPct}%/危${res.inbredDanger}</div>
+<div><strong>爆發力：<span style="font-size:18px;color:${res.forbidden ? 'var(--red)' : (res.explosion >= 29 ? 'var(--green)' : 'var(--accent)')}">${res.forbidden ? '⛔種付不可' : res.explosion}</span></strong>｜均SP:<strong style="color:#67e8f9">${res.estSpAvg || 0}</strong>｜近親 ${res.inbredPct}%/危${res.inbredDanger}</div>
 <div style="display:flex;gap:4px;flex-wrap:wrap"><span class="badge b-purple">${escHtml(row.sourceBadge)}</span> <span class="badge b-ok">仔:${row.kodashi}</span> <span class="badge b-sp">${escHtml(row.sysLabel)}</span>${sp ? `<span class="badge b-ace">⭐${escHtml(sp.specialLabel)}</span>` : ''}${mi && mi.total > 0 ? `<span class="badge b-ace" title="${escHtml(mi.title)}">${escHtml(mi.badgeText)}</span>` : ''}${bInfo ? `<span class="badge ${bInfo.count === 0 ? 'b-ok' : (bInfo.count >= 4 ? 'b-danger' : 'b-muted')}">${escHtml(bInfo.parentName)}:${escHtml(bInfo.badgeText)}</span>` : ''}</div>
 </div>
 ${simPack && simPack.deltaExplosion > 0 ? `<div class="sim-delta-line">🔮 模擬確立：現 <b>${simPack.baseExplosion}</b> ➜ 確立後 <b>${simPack.simExplosion}</b> (+${simPack.deltaExplosion}) ${escHtml(simPack.deltaItems.join(' '))}</div>` : ''}
-<div style="margin-top:5px"><strong>配合理論明細：</strong>${(res.breakdown || []).map((b) => `<span class="badge b-muted" style="margin:2px">${escHtml(b)}</span>`).join('') || '基礎配對'}</div>
+<div style="margin-top:5px"><strong>配合理論明細：</strong><div class="bd-list" style="margin-top:4px">${(res.breakdown || []).map((b) => { const m = classifyBreakdownItem(b); return `<span class="bd-pill ${m.badgeCls}">${m.tier === 'high' ? '🔥 ' : (m.tier === 'mid' ? '⭐ ' : '')}${escHtml(b)}</span>`; }).join('') || '<span class="muted">基礎配對</span>'}</div></div>
 ${res.strippedShippuHit ? `<div style="margin-top:4px;color:var(--gold)">⚡ 已自動扣除疾風/稲妻假水分：${escHtml(res.strippedShippuHit.label)}</div>` : ''}
 ${(res.warnings || []).map((w) => `<div style="color:var(--red);margin-top:3px">⚠️ ${escHtml(w)}</div>`).join('')}
 ${futTxt ? `<div style="margin-top:4px;color:var(--gold)">🛡️ 未來史實駒：${futTxt}</div>` : ''}
@@ -295,8 +304,8 @@ ${(matrix.sireMeta || []).map((sm, si) => {
     const bTip = bi ? `牧場同親系統(${bi.parentName})已持有母馬數${bi.wishRefCount ? `（另待買${bi.wishRefCount}匹不扣分）` : ''}；勾選列會即時+1` : '';
     return `<tr>
 <td style="${S_CTR}"><input type="checkbox" class="mx-row-chk w-auto" data-rk="${escHtml(r.rowKey)}" ${checkedRows.has(r.rowKey) ? 'checked' : ''}></td>
-<td><strong style="color:var(--text)">${nameHtml}</strong> <span class="badge ${srcCls}" style="${S_BDG}">${escHtml(r.sourceBadge)}</span>${r.intakeBadge ? ` <span class="badge ${escHtml(r.intakeClass || 'b-muted')}" style="${S_BDG}" title="${escHtml(r.intakeTitle || '')}">${escHtml(r.intakeBadge)}</span>` : ''}${asg ? ` <span class="badge b-ok" style="${S_BDG}" title="已鎖定配對：${escHtml(asg.sireName)}">🔒已配:${escHtml(asgShort)}</span>` : ''}${sp ? ` <span class="badge b-ace" style="${S_BDG}">⭐${escHtml(sp.specialLabel)}</span>` : ''}${mi && mi.total > 0 ? ` <span class="badge b-ace" style="${S_BDG}" title="${escHtml(mi.title)}">${escHtml(mi.badgeText)}</span>` : ''}${mi && mi.needsDaughter ? ` <span class="badge b-warn" style="${S_BDG}" title="尚無留用直女，建議留1-2匹直女延續名牝系">🌱缺直女延系</span>` : ''}${bi ? ` <span class="badge ${bCls} mx-bld-bdg" data-psys="${escHtml(bi.parentKey)}" data-base="${bi.count}" style="${S_BDG}" title="${escHtml(bTip)}">${escHtml(bi.badgeText)}</span>` : ''}${r.inRanchStatus && isMasterPool ? ` <span class="badge ${r.inRanchStatus === '待買清單' ? 'b-warn' : 'b-ok'}" style="${S_BDG}">${r.inRanchStatus === '待買清單' ? '已待買' : '已在籍'}</span>` : ''}${sentMap[r.rowKey] ? ` <span class="badge b-ok" style="${S_BDG}">✅AI</span>` : ''}<div class="muted" style="font-size:10px">${r.mare.birthYear || '?'}・${r.region}｜${cdTxt}｜仔${r.kodashi}｜${escHtml(r.sysLabel)}｜計${r.fit3}｜${escHtml(r.stateStr)}</div></td>
-<td style="${S_CTR};font-weight:800;color:${r.maxExp >= 29 ? 'var(--green)' : (r.maxExp >= 26 ? 'var(--accent)' : 'var(--text)')}">${r.maxExp || '-'}<div class="muted" style="font-size:9.5px">≥26:${r.cnt26}</div></td>
+<td><div class="wb-name-line"><strong style="color:var(--text)">${nameHtml}</strong>${kdPillMv_(r.kodashi)}<span class="badge ${srcCls}" style="${S_BDG}">${escHtml(r.sourceBadge)}</span>${r.intakeBadge ? ` <span class="badge ${escHtml(r.intakeClass || 'b-muted')}" style="${S_BDG}" title="${escHtml(r.intakeTitle || '')}">${escHtml(r.intakeBadge)}</span>` : ''}${asg ? ` <span class="badge b-ok" style="${S_BDG}" title="已鎖定配對：${escHtml(asg.sireName)}">🔒已配:${escHtml(asgShort)}</span>` : ''}${sp ? ` <span class="badge b-ace" style="${S_BDG}">⭐${escHtml(sp.specialLabel)}</span>` : ''}${mi && mi.total > 0 ? ` <span class="badge b-ace" style="${S_BDG}" title="${escHtml(mi.title)}">${escHtml(mi.badgeText)}</span>` : ''}${mi && mi.needsDaughter ? ` <span class="badge b-warn" style="${S_BDG}" title="尚無留用直女，建議留1-2匹直女延續名牝系">🌱缺直女延系</span>` : ''}${bi ? ` <span class="badge ${bCls} mx-bld-bdg" data-psys="${escHtml(bi.parentKey)}" data-base="${bi.count}" style="${S_BDG}" title="${escHtml(bTip)}">${escHtml(bi.badgeText)}</span>` : ''}${r.inRanchStatus && isMasterPool ? ` <span class="badge ${r.inRanchStatus === '待買清單' ? 'b-warn' : 'b-ok'}" style="${S_BDG}">${r.inRanchStatus === '待買清單' ? '已待買' : '已在籍'}</span>` : ''}${sentMap[r.rowKey] ? ` <span class="badge b-ok" style="${S_BDG}">✅AI</span>` : ''}</div><div class="muted" style="font-size:10px">${r.mare.birthYear || '?'}・${r.region}｜${cdTxt}｜${escHtml(r.sysLabel)}｜計${r.fit3}｜${escHtml(r.stateStr)}</div></td>
+<td style="${S_CTR};font-weight:800;color:${r.maxExp >= 29 ? 'var(--green)' : (r.maxExp >= 26 ? 'var(--accent)' : 'var(--text)')}">${r.maxExp || '-'}<div style="font-size:9.5px;color:#67e8f9">均${r.maxEstSp || '-'}</div></td>
 <td style="${S_CTR};font-weight:700;color:${r.avgExp >= 27 ? 'var(--gold)' : 'var(--text)'}">${r.avgExp || '-'}</td>
 ${r.cells.map((c, ci) => {
       if (c.res.forbidden) return `<td class="mx-cell-det" data-ri="${ri}" data-ci="${ci}" style="${S_CTR};color:var(--muted);cursor:pointer">-</td>`;

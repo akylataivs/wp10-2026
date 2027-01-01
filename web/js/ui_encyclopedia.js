@@ -20,9 +20,10 @@ import {
   loadSavedSortSpec, createMultiComparator, extractSortFieldValue, loadLocalMarks,
   calcHorseRareMetrics, calcRigidGeneScore, classifyPurchaseWindow, resolveBoughtRanchStatus, formatAgeBadgeText,
   buildMasterOffspringIndex, getHorseMark, setMarkTagInNote, isFutureStallionCandidate,
-  getCoreSaturatedParentLines, isHorseInSaturatedLines, findOwnedDamSelfBreed
+  getCoreSaturatedParentLines, isHorseInSaturatedLines, findOwnedDamSelfBreed, findFutureHistoricalOffspring, formatFutureOffspringBadgeText
 } from './engine_filter_sort.js';
 import { renderHorseCapabilityBlockHtml } from './ui_specs.js';
+import { renderKodashiPillHtml } from './ui_my_ranch_workbench.js';
 import { stageRanchUpsert, stageParamChange } from './engine_stage.js';
 import {
   createDefaultPs5Filter, resetPs5Filter, countActivePs5Filters, matchHorsePs5Filter,
@@ -33,7 +34,7 @@ import {
 const E = {
   q: '', region: 'ALL', yMin: 1940, yMax: 2035, yearInit: false, lastYr: 0, exactYear: 'ALL',
   flags: new Set(), hideOwnedOrWish: false, showBanned: true, sortBy: 'rigid',
-  sortLevels: loadSavedSortSpec('encyc', [{ key: 'rigid', dir: 'desc' }, { key: 'kodashi', dir: 'desc' }, { key: 'fit3', dir: 'desc' }]),
+  sortLevels: loadSavedSortSpec('encyc_v607', [{ key: 'kodashi', dir: 'desc' }, { key: 'estSpAvg', dir: 'desc' }, { key: 'fit3', dir: 'desc' }]),
   ps5: createDefaultPs5Filter(), advOpen: false, displayLimit: 80, expKey: '', gen4Map: {}
 };
 
@@ -168,8 +169,8 @@ function renderEncycBody(pane) {
   }));
 
   const sortBox = pane.querySelector('#enSortBar');
-  sortBox.innerHTML = renderSort3BarHtml('encyc', E.sortLevels, false);
-  bindSort3Bar(sortBox, 'encyc', E.sortLevels, () => { E.displayLimit = 80; renderEncycBody(pane); });
+  sortBox.innerHTML = renderSort3BarHtml('encyc_v607', E.sortLevels, false);
+  bindSort3Bar(sortBox, 'encyc_v607', E.sortLevels, () => { E.displayLimit = 80; renderEncycBody(pane); });
 
   const advCnt = countActivePs5Filters(E.ps5, false);
   const tog = pane.querySelector('#enToggleAdv');
@@ -250,7 +251,7 @@ function renderEncycBody(pane) {
     ? `<div class="card danger-banner" style="padding:7px 10px;font-size:12px">⛔ <strong>封殺防線啟用中（已連鎖屏蔽 ${banDesc.count} 匹後代）：</strong>${banRoots.map((r) => `<span class="badge b-danger" style="margin:2px">${escHtml(formatHorseName(r.name, { owned: false }, APP).primary)}${r.birthYear ? `(${r.birthYear})` : ''}</span>`).join('')}</div>` : '';
 
   const box = pane.querySelector('#enListBox');
-  box.innerHTML = `<div class="horse-card-list">${shown.map((h, i) => {
+  box.innerHTML = `<div class="horse-card-list cards-grid-2">${shown.map((h, i) => {
     const effH = mergeHorseWithMaster(h, null), sys = graph.getSysOfHorse(h), sw = graph.getShiftWarn(h);
     const pw = classifyPurchaseWindow(h, gy, APP.editWindow), rare = calcHorseRareMetrics(h, graph, E.ps5.popRegion), rigid = calcRigidGeneScore(effH, graph, APP);
     const stFlag = h.sex === '牡' ? isFutureStallionCandidate(h, offIdx, gy, APP.editWindow) : null;
@@ -259,11 +260,15 @@ function renderEncycBody(pane) {
     const k = `${h.nameJp}_${h.birthYear}_${i}`, exp = E.expKey === k, willMaxBuy = Boolean(APP.editFlowMode) && pw.canEdit && !pw.src.isBroodmareOnly;
     const isBoss = bossSet.has(normKey(h.nameJp)) || bossSet.has(normKey(h.nameEn)), inPk = isHorseInCompare(h);
 
-    return `<div class="horse-card ${isRootBan || isDescBan ? 'banned-card' : ''}">
+    const futNotable = h.sex === '牝' ? findFutureHistoricalOffspring(h, offIdx, gy, 6) : [];
+    return `<div class="horse-card ${isRootBan || isDescBan ? 'banned-card' : ''} ${exp ? 'is-expanded' : ''}">
       <div class="hc-top">
         <div style="min-width:0;flex:1">
-          <strong style="color:var(--accent);font-size:14px">${formatHorseNameHtml(h, { owned: Boolean(isOwned), withTts: true }, APP)}</strong>
-          <span class="badge ${pw.canEdit ? 'b-ok' : 'b-muted'}" style="margin-left:3px">${h.birthYear || '?'}・${escHtml(formatAgeBadgeText(h.birthYear, gy, APP.editWindow) || '?')} ${h.sex}</span>
+          <div class="wb-name-line">
+            <strong style="color:var(--accent);font-size:14px">${formatHorseNameHtml(h, { owned: Boolean(isOwned), withTts: true }, APP)}</strong>
+            ${renderKodashiPillHtml(h.subOutput)}
+            <span class="badge ${pw.canEdit ? 'b-ok' : 'b-muted'}">${h.birthYear || '?'}・${escHtml(formatAgeBadgeText(h.birthYear, gy, APP.editWindow) || '?')} ${h.sex}</span>
+          </div>
           ${isOwned ? '<span class="badge b-ok">🏠已在籍</span>' : (isWish ? '<span class="badge b-warn">🛒已待買</span>' : '')}
           ${stFlag && stFlag.isHistoricalStud ? `<span class="badge b-purple">🐎入種馬庫${stFlag.offspringCount ? `・直仔${stFlag.offspringCount}匹` : ''}</span>` : (stFlag && stFlag.offspringCount ? `<span class="badge b-muted">直仔${stFlag.offspringCount}匹</span>` : '')}${(() => { const sb = findOwnedDamSelfBreed(h, APP.ranch, gy); return sb ? `<span class="badge b-ace">${escHtml(sb.label)}</span>` : ''; })()}
           ${isBoss ? '<span class="badge b-danger">🔥魔王</span>' : ''} ${renderUmaBadgeHtml(h)}
@@ -273,8 +278,7 @@ function renderEncycBody(pane) {
         <div class="hc-score" style="flex-wrap:wrap;justify-content:flex-end">
           ${renderMarkBarHtml(h, localMarks, i)}
           <span class="badge b-sp">${pw.src.region}</span>
-          <span class="badge b-ok">仔:${h.subOutput || 0}</span>
-          <span class="badge b-ace" title="Edit流剛性基因分">剛:${rigid}</span>
+          ${futNotable.length ? `<span class="badge b-danger" title="${escHtml(futNotable.map((f) => `${f.birthYear} ${f.nameJp}(仔${f.subOutput || 0})`).join('、'))}">${escHtml(formatFutureOffspringBadgeText(futNotable, { minKodashi: 6, maxShow: 1 }))}</span>` : ''}
         </div>
       </div>
 
@@ -299,7 +303,7 @@ function renderEncycBody(pane) {
       </div>
       ${exp ? renderPedigreeTreeHtml(h, APP, { showGen4: Boolean(E.gen4Map[k]), treeId: k }) : ''}
     </div>`;
-  }).join('') || '<div class="card muted">查無符合條件馬匹（目前預設對齊今年／明年，可點上方「全年代」或「↺ 重設篩選」）。</div>'}</div>
+  }).join('') || '<div class="card muted">查無符合條件馬匹（可點上方「↺ 重設篩選」恢復全年代不限制）。</div>'}</div>
   ${wrapped.length > shown.length ? `<div style="text-align:center;margin:10px 0"><button class="btn primary" id="enLoadMore">⬇️ 載入更多 (+80｜尚有 ${wrapped.length - shown.length} 匹)</button></div>` : ''}`;
 
   box.querySelector('#enLoadMore')?.addEventListener('click', () => { E.displayLimit += 80; renderEncycBody(pane); });

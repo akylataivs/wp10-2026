@@ -1,10 +1,10 @@
 /**
- * WP10 2026 V5.4.1 — Pure Zero-DOM Engine：engine_kana.js
+ * WP10 2026 V6.0.7-P1 — Pure Zero-DOM Engine：engine_kana.js
  * 職責：
  * 1. 日文馬名發音尾碼年份清洗 stripFoalYearForTts（支援 母馬72 與 母馬-72，不誤傷純英文名數字）
  * 2. 音拍切分 tokenizeKanaMoras（拗音合 1 拍、促音/長音獨立計拍，精準寫入 data-ci 對齊 onboundary）
  * 3. 片/平假名繁體中文諧音轉譯 kanaToZhPhonetic / toZhPhonetic（支援清音/濁音/半濁音/拗音/外來語擴展音）
- * 4. 合法 HTML5 Phrasing Elements 富馬名渲染 renderRichHorseNameHtml（絕不在 <strong> 內塞 <div>）
+ * 4. 合法 HTML5 Phrasing Elements 富馬名渲染 renderRichHorseNameHtml（買入外國馬英文副名自動掛 .name-sub-en-owned 亮黃放大）
  * 5. 五十音互動練習表結構化資料 GOJUON_SECTIONS
  */
 
@@ -114,7 +114,9 @@ export function renderRichHorseNameHtml(primary, secondary = '', meta = {}, opts
   const sec = String(secondary || '').trim();
   const rawSay = (meta && meta.jp) ? meta.jp : pri;
   const cleanSay = stripFoalYearForTts(rawSay);
-  const subHtml = sec ? `<span class="name-sub">${escHtml(sec)}</span>` : '';
+  const isOwnedForeignEn = Boolean(sec && !KANA_RE.test(sec) && /[A-Za-z]/.test(sec));
+  const subCls = isOwnedForeignEn ? 'name-sub name-sub-en-owned' : 'name-sub';
+  const subHtml = sec ? `<span class="${subCls}">${escHtml(sec)}</span>` : '';
 
   if (!opts.withTts) {
     return `${escHtml(pri)}${subHtml}`;

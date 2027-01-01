@@ -49,7 +49,7 @@ const MX = {
   onlyAceMare: false, ranchMark: 'ALL', ranchRole: 'ALL', fictTier: 'ALL',
   yearMin: 1972, yearMax: 1973, exactYear: 'ALL', yearInit: false, lastYr: 0,
   sim3C: false, estKijun: false, advOpen: false, ps5: createDefaultPs5Filter(),
-  sortBy: 'max', sortDir: 'desc', displayLimit: 40, buyScope: 'TOP30',
+  sortBy: 'estSp', sortDir: 'desc', displayLimit: 40, buyScope: 'TOP30',
   checkedRows: new Set(), showHistory: false
 };
 const _compatRefs_ = [MATRIX_PRESETS, buildSireBadgeLabel, getYearBuySubLabel, renderSireChipsHtml];
@@ -60,12 +60,27 @@ function syncMxYear_(force = false) {
   MX.yearInit = true; MX.lastYr = gy; MX.yearMin = gy; MX.yearMax = gy + 1; MX.exactYear = 'ALL';
 }
 
+export function pickDefaultMatrixSireKeys(allSires = [], localMarks = null, ctx = APP) {
+  const keys = new Set();
+  const ownedActive = (allSires || []).filter((s) => s && !s._isOutcross && s.ranchStatus === '在籍中');
+  if (ownedActive.length) {
+    ownedActive.slice(0, MAX_MATRIX_SIRES).forEach((s) => keys.add(makeMatrixHorseKey(s)));
+    return keys;
+  }
+  const ownAny = (allSires || []).filter((s) => s && !s._isOutcross);
+  if (ownAny.length) {
+    ownAny.slice(0, MAX_MATRIX_SIRES).forEach((s) => keys.add(makeMatrixHorseKey(s)));
+    return keys;
+  }
+  const aceTry = selectSiresByPreset(allSires || [], 'ACE', { maxSires: MAX_MATRIX_SIRES, localMarks }, ctx);
+  if (aceTry.selectedCount > 0) aceTry.keys.forEach((k) => keys.add(k));
+  return keys;
+}
+
 function initDefaultSires_(allSires, localMarks) {
   if (MX.initialized || !allSires.length) return;
-  MX.initialized = true; MX.sireKeys.clear();
-  const aceTry = selectSiresByPreset(allSires, 'ACE', { maxSires: MAX_MATRIX_SIRES, localMarks }, APP);
-  if (aceTry.selectedCount > 0) aceTry.keys.forEach((k) => MX.sireKeys.add(k));
-  else allSires.slice(0, 10).forEach((s) => MX.sireKeys.add(makeMatrixHorseKey(s)));
+  MX.initialized = true;
+  MX.sireKeys = pickDefaultMatrixSireKeys(allSires, localMarks, APP);
 }
 
 function stagePresetsList_(nextList, labelText) {
