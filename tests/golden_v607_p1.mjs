@@ -122,12 +122,12 @@ export function runV607P1Tests(test) {
   test('V607P1-05 メールライン活性配合 (+3/+6/+10)：父同區流行 × 母系底線3代零細', () => {
     const ctx = mkCtx607(), g = buildGraphIndex(ctx, true);
     const sPop = {
-      nameJp: '流行父', birthYear: 1960, sex: '牡', sireRaw: 'ネアルコ', damRaw: 'M',
-      ped2: ['ネアルコ', 'ネアルコ', 'ブランドフォード', 'ブランドフォード'], region: 'JP', editLocation: '史實無改'
+      nameJp: '流行父', birthYear: 1960, sex: '牡', sireRaw: 'ネアルコ', damRaw: '流行父母',
+      ped2: ['ブランドフォード', 'セントサイモン', 'ハンプトン', 'ブランドフォード'], region: 'JP', editLocation: '史實無改'
     };
     const dRare = {
       nameJp: '底線零細母', birthYear: 1961, sex: '牝', sireRaw: 'ザテトラーク', damRaw: '零細母1',
-      ped2: ['ザテトラーク', 'クレイロン', 'ザテトラーク', 'クレイロン'], region: 'JP', editLocation: '史實無改'
+      ped2: ['クレイロン', 'ダンテ', 'ザテトラーク', '零細母2'], region: 'JP', editLocation: '史實無改'
     };
     const r = calcBreedingV51(sPop, dRare, { graph: g, facilityMode: 'CURRENT' }, ctx);
     assert.ok(r.breakdown.some((b) => b === 'メールライン活性Lv3 (+10)'), 'Popular sire (g3 all popular) + rare dam 3-gen must earn メールライン活性Lv3 (+10)');
@@ -146,16 +146,16 @@ export function runV607P1Tests(test) {
 
   test('V607P1-07 ST昇華、無系昇華與 SP・ST 融合配合 (+5)', () => {
     const ctx = mkCtx607(), g = buildGraphIndex(ctx, true);
-    const sSt = { nameJp: 'ST父', birthYear: 1960, sex: '牡', sireRaw: 'ブランドフォード', ped2: ['ブランドフォード', 'ハンプトン', 'フェアウェイ', 'ハンプトン'], editLocation: '史實無改' };
-    const dSt = { nameJp: 'ST母', birthYear: 1960, sex: '牝', sireRaw: 'ハンプトン', ped2: ['ハンプトン', 'フェアウェイ', 'ブランドフォード', 'フェアウェイ'], editLocation: '史實無改' };
+    const sSt = { nameJp: 'ST父', birthYear: 1960, sex: '牡', sireRaw: 'ブランドフォード', damRaw: 'ST父母', ped2: ['ハンプトン', 'M1', 'フェアウェイ', 'M2'], editLocation: '史實無改' };
+    const dSt = { nameJp: 'ST母', birthYear: 1960, sex: '牝', sireRaw: 'ハンプトン', damRaw: 'ST母母', ped2: ['フェアウェイ', 'M3', 'ブランドフォード', 'M4'], editLocation: '史實無改' };
     assert.ok(calcBreedingV51(sSt, dSt, { graph: g, facilityMode: 'CURRENT' }, ctx).breakdown.some((b) => b === 'ST昇華Lv2 (+3)'));
 
-    const sNone = { nameJp: '無系父', birthYear: 1960, sex: '牡', sireRaw: 'ヒンドスタン', ped2: ['ヒンドスタン', 'ネアルコ', 'ハイペリオン', 'トウルビヨン'], editLocation: '史實無改' };
-    const dNone = { nameJp: '無系母', birthYear: 1960, sex: '牝', sireRaw: 'クレイロン', ped2: ['クレイロン', 'セントサイモン', 'ハイペリオン', 'ネアルコ'], editLocation: '史實無改' };
+    const sNone = { nameJp: '無系父', birthYear: 1960, sex: '牡', sireRaw: 'ヒンドスタン', damRaw: '無父母', ped2: ['ネアルコ', 'NM1', 'ハイペリオン', 'NM2'], editLocation: '史實無改' };
+    const dNone = { nameJp: '無系母', birthYear: 1960, sex: '牝', sireRaw: 'クレイロン', damRaw: '無母母', ped2: ['セントサイモン', 'NM3', 'トウルビヨン', 'NM4'], editLocation: '史實無改' };
     assert.ok(calcBreedingV51(sNone, dNone, { graph: g, facilityMode: 'CURRENT' }, ctx).breakdown.some((b) => b === '無系昇華Lv2 (+2)'));
 
-    const sSpFuse = { nameJp: 'SP融合父', birthYear: 1960, sex: '牡', sireRaw: 'ナスルーラ', ped2: ['ナスルーラ', 'M1', 'テディ', 'M2'], editLocation: '史實無改' };
-    const dStFuse = { nameJp: 'ST融合母', birthYear: 1960, sex: '牝', sireRaw: 'ブランドフォード', ped2: ['ブランドフォード', 'M3', 'ハンプトン', 'M4'], editLocation: '史實無改' };
+    const sSpFuse = { nameJp: 'SP融合父', birthYear: 1960, sex: '牡', sireRaw: 'ナスルーラ', damRaw: 'SP父母', ped2: ['ザテトラーク', 'M1', 'テディ', 'M2'], editLocation: '史實無改' };
+    const dStFuse = { nameJp: 'ST融合母', birthYear: 1960, sex: '牝', sireRaw: 'ブランドフォード', damRaw: 'ST母母', ped2: ['ハンプトン', 'M3', 'フェアウェイ', 'M4'], editLocation: '史實無改' };
     assert.ok(calcBreedingV51(sSpFuse, dStFuse, { graph: g, facilityMode: 'CURRENT' }, ctx).breakdown.some((b) => b === 'SP・ST融合配合 (+5)'));
   });
 
