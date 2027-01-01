@@ -291,7 +291,9 @@ export function renderAdmin() {
 
   const parseInp = (raw) => { const s = String(raw || '').trim(); if (s.toUpperCase() === 'TRUE') return true; if (s.toUpperCase() === 'FALSE') return false; return (s !== '' && !isNaN(Number(s))) ? Number(s) : s; };
 
-  if (A.sub === 'kana') {
+  if (A.sub === 'strategy') {
+  const sb = pane.querySelector('#adStratBox'); if (sb) bindStrategyBar(sb, () => renderAdmin());
+  } else if (A.sub === 'kana') {
   renderKanaAdminPanel(pane.querySelector('#adKanaHost'));
   } else if (A.sub === 'systems') {
   let comp = false, tmr = null;

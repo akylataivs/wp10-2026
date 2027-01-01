@@ -147,7 +147,7 @@ export function renderMaresWorkbench(ctx) {
   const { box, list, MR, g, offIdx, localMarks, regSelectHtml, buildRevBox, onRerender } = ctx;
   const gy = Number(APP.gameYear) || 1968;
   const anchors = resolveAbcdAnchors(g, APP);
-  const bloodInv = buildRanchBloodlineInventory(APP, { includeWish: false, graph: g });
+  const bloodInv = buildRanchBloodlineInventory(g, APP, { includeWish: false });
   const enriched = list.map(({ h, idx }) => {
     const mHit = g.lookupMasterExact(h), effH = mergeHorseWithMaster(h, mHit);
     const sys = g.getSysOfHorse(h), rare = calcHorseRareMetrics(h, g, 'AUTO');
