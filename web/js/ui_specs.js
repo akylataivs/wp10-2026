@@ -276,3 +276,13 @@ export function renderHorseCapabilityBlockHtml(effH, opts = {}) {
   if (!octHtml) return `<div class="hc-cap-block hc-cap-textonly"><div class="hc-spec-col">${maxBadge}${specHtml}</div></div>`;
   return `<div class="hc-cap-block"><div class="hc-oct-wrap">${octHtml}</div><div class="hc-spec-col">${maxBadge}${specHtml}</div></div>`;
 }
+export function renderHorseSplitParts(effH, opts = {}) {
+  if (!effH) return { octHtml: '', specsHtml: '', isMax79: false };
+  const isMax79 = isHistoricalMaxCapsule(effH, opts.masterHit || null);
+  const specsHtml = renderHorseSpecsBarHtml(effH, Object.assign({}, opts, { _isMax79: isMax79 }));
+  const octTarget = isMax79
+    ? Object.assign({}, effH, { spGrade: '79', shunpatsu: 'S+', konjo: 'S+', power: 'S+', junan: 'S+', seishin: 'S+', kashikosa: 'S+', kenko: 'S+' })
+    : effH;
+  const octHtml = renderHorseOctagonHtml(octTarget, { allowEmpty: opts.allowEmpty !== false });
+  return { octHtml, specsHtml, isMax79 };
+}

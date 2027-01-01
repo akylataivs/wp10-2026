@@ -24,7 +24,7 @@ loadStrategyProfile, buildMax79EditPatch, isOwnHomebredHorse, isHistoricalMaxCap
 } from './engine_strategy.js';
 import { renderRoleSelectHtml, saveStrategyProfileUpdate } from './ui_strategy_bar.js';
 import { renderMarkBarHtml } from './ui_filter_panel.js';
-import { renderHorseCapabilityBlockHtml } from './ui_specs.js';
+import { renderHorseCapabilityBlockHtml, renderHorseSplitParts } from './ui_specs.js';
 import { stageRanchUpsert } from './engine_stage.js';
 const BRANCH_KEYS = ['A', 'B', 'C', 'D'];
 const BRANCH_META = {
@@ -265,6 +265,7 @@ abcdLookup.set(k, { h, abcd });
 if (foalAlert.count) foalLookup.set(k, { h, foals: foalAlert.list });
 const ageBdg = retCd && retCd.age !== null ? `<span class="badge ${retCd.level === 'danger' ? 'b-danger' : retCd.level === 'warn' ? 'b-warn' : 'b-ok'}" title="${escHtml(retCd.label || '')}">${retCd.age}歲</span>` : `<span class="badge b-sp">${h.birthYear}</span>`;
 const max79Btn = canShowQuickMax79Btn_(h, effH, mHit, APP) ? `<button type="button" class="btn sm gold mr-max79-one" data-idx="${idx}" title="直寫79/S+">⚡79</button>` : '';
+const sp = renderHorseSplitParts(effH, { masterHit: mHit, hideKodashi: true, compactMax79: true });
 return `<div class="horse-card mr-dual-card ${isAceHorse(h) ? 'ace-card' : ''}">
 <div class="mr-card-hd">
 <div class="mr-card-left">
@@ -274,15 +275,14 @@ return `<div class="horse-card mr-dual-card ${isAceHorse(h) ? 'ace-card' : ''}">
 ${renderKodashiPillHtml(effH.subOutput)}${ageBdg}${renderOffspringTriHtml(foalAlert, k)}
 </div>
 <div class="parent-sub">父:${escHtml(formatParentName(h, true, {}, APP).primary)} × 母:${escHtml(formatParentName(h, false, {}, APP).primary)}</div>
+<div class="mr-l-row">${renderMarkBarHtml(h, localMarks, idx)}${renderRoleSelectHtml(h, 'r_' + idx)}</div>
+<div class="mr-l-row">${regSelectHtml(h.nameJp, h.birthYear, h.region)}${max79Btn}<button type="button" class="btn sm mr-open-ped" data-idx="${idx}" title="血統樹">🧬</button><button type="button" class="btn sm mr-edit" data-idx="${idx}" title="編輯41欄">✏️</button><button type="button" class="btn sm danger mr-del-01" data-idx="${idx}" title="刪除">🗑️</button></div>
+<div class="mr-l-row">${sys ? `<span class="badge ${sys.sysType === 'ST' ? 'b-st' : 'b-sp'}">${escHtml(sys.jp)} ${sys.sysType}</span>` : ''}${rare.label ? `<span class="badge b-rare-sys">${escHtml(rare.label)}</span>` : ''}${inv && inv.count >= 4 ? `<span class="badge b-danger">${escHtml(inv.parentName.slice(0, 4))}:${inv.count}</span>` : ''}${renderCoatBadgesHtml(effH.coat, true, APP, effH)}${renderMiniNoteTagsHtml(h)}${h.vitality ? `<span class="badge b-ok">活${h.vitality}</span>` : ''}</div>
 ${renderAbcdPillsHtml(abcd, k)}
 </div>
-<div class="mr-card-right">
-<div class="mr-r-row">${renderMarkBarHtml(h, localMarks, idx)}${renderRoleSelectHtml(h, 'r_' + idx)}</div>
-<div class="mr-r-row">${regSelectHtml(h.nameJp, h.birthYear, h.region)}${max79Btn}<button type="button" class="btn sm mr-open-ped" data-idx="${idx}" title="血統樹">🧬</button><button type="button" class="btn sm mr-edit" data-idx="${idx}" title="編輯41欄">✏️</button><button type="button" class="btn sm danger mr-del-01" data-idx="${idx}" title="刪除">🗑️</button></div>
-<div class="mr-r-row">${sys ? `<span class="badge ${sys.sysType === 'ST' ? 'b-st' : 'b-sp'}">${escHtml(sys.jp)} ${sys.sysType}</span>` : ''}${rare.label ? `<span class="badge b-rare-sys">${escHtml(rare.label)}</span>` : ''}${inv && inv.count >= 4 ? `<span class="badge b-danger">${escHtml(inv.parentName.slice(0, 4))}:${inv.count}</span>` : ''}${renderCoatBadgesHtml(effH.coat, true, APP, effH)}${renderMiniNoteTagsHtml(h)}${h.vitality ? `<span class="badge b-ok">活${h.vitality}</span>` : ''}</div>
+${sp.octHtml ? `<div class="mr-card-right mr-card-oct">${sp.octHtml}</div>` : ''}
 </div>
-</div>
-${renderHorseCapabilityBlockHtml(effH, { masterHit: mHit, hideKodashi: true, compactMax79: true })}
+${sp.specsHtml ? `<div class="mr-spec-box">${sp.specsHtml}</div>` : ''}
 </div>`;
 }).join('');
 box.innerHTML = `${renderKpiBarHtml(kpis, curKpi)}${abcdSortBar}<div class="horse-card-list cards-grid-2">${cardsHtml || '<div class="card muted is-expanded">此篩選下無繁殖母馬。</div>'}</div>`;
@@ -328,6 +328,7 @@ const rows = enriched.filter((x) => curKpi === 'ANCHOR' ? x.isAnchor : (curKpi =
 const cardsHtml = rows.map(({ h, idx, mHit, effH, sys, rare, ageVal, topExp, topSp, avgExp, cnt }) => {
 const bKey = `${h.nameJp}__${h.birthYear}`;
 const max79Btn = canShowQuickMax79Btn_(h, effH, mHit, APP) ? `<button type="button" class="btn sm gold mr-max79-one" data-idx="${idx}" title="直寫79/S+">⚡79</button>` : '';
+const sp = renderHorseSplitParts(effH, { masterHit: mHit, hideKodashi: true, compactMax79: true });
 return `<div class="horse-card mr-dual-card ${isAceHorse(h) ? 'ace-card' : ''}">
 <div class="mr-card-hd">
 <div class="mr-card-left">
@@ -337,15 +338,14 @@ return `<div class="horse-card mr-dual-card ${isAceHorse(h) ? 'ace-card' : ''}">
 ${renderKodashiPillHtml(effH.subOutput)}<span class="badge b-sp">${ageVal !== null ? `${ageVal}歲` : h.birthYear}</span>
 </div>
 <div class="parent-sub">父:${escHtml(formatParentName(h, true, {}, APP).primary)} × 母:${escHtml(formatParentName(h, false, {}, APP).primary)}</div>
+<div class="mr-l-row">${renderStallionAbcdInlineHtml(h, prof)}${renderMarkBarHtml(h, localMarks, idx)}${renderRoleSelectHtml(h, 'r_' + idx)}</div>
+<div class="mr-l-row">${regSelectHtml(h.nameJp, h.birthYear, h.region)}${max79Btn}<button type="button" class="btn sm primary mr-go-breed" data-key="${escHtml(h.nameJp)}_${h.birthYear}">🧬選配</button><button type="button" class="btn sm mr-open-ped" data-idx="${idx}">🧬</button><button type="button" class="btn sm mr-edit" data-idx="${idx}">✏️</button><button type="button" class="btn sm danger mr-del-01" data-idx="${idx}">🗑️</button></div>
+<div class="mr-l-row">${sys ? `<span class="badge ${sys.sysType === 'ST' ? 'b-st' : 'b-sp'}">${escHtml(sys.jp)} ${sys.sysType}</span>` : ''}${rare.label ? `<span class="badge b-rare-sys">${escHtml(rare.label)}</span>` : ''}${renderTraitTransitionHtml(h, APP)}${renderCoatBadgesHtml(effH.coat, true, APP, effH)}${renderMiniNoteTagsHtml(h)}${h.facilityTop10 ? `<span class="badge b-purple">${escHtml(h.facilityTop10)}</span>` : ''}</div>
 <div style="font-size:11px;margin-top:2px">同區${cnt}母：最高爆 <b style="color:var(--gold)">${topExp || '-'}</b>｜均${avgExp}｜均SP <b style="color:#67e8f9">${topSp || '-'}</b></div>
 </div>
-<div class="mr-card-right">
-<div class="mr-r-row">${renderStallionAbcdInlineHtml(h, prof)}${renderMarkBarHtml(h, localMarks, idx)}${renderRoleSelectHtml(h, 'r_' + idx)}</div>
-<div class="mr-r-row">${regSelectHtml(h.nameJp, h.birthYear, h.region)}${max79Btn}<button type="button" class="btn sm primary mr-go-breed" data-key="${escHtml(h.nameJp)}_${h.birthYear}">🧬選配</button><button type="button" class="btn sm mr-open-ped" data-idx="${idx}">🧬血統</button><button type="button" class="btn sm mr-edit" data-idx="${idx}">✏️</button><button type="button" class="btn sm danger mr-del-01" data-idx="${idx}">🗑️</button></div>
-<div class="mr-r-row">${sys ? `<span class="badge ${sys.sysType === 'ST' ? 'b-st' : 'b-sp'}">${escHtml(sys.jp)} ${sys.sysType}</span>` : ''}${rare.label ? `<span class="badge b-rare-sys">${escHtml(rare.label)}</span>` : ''}${renderTraitTransitionHtml(h, APP)}${renderCoatBadgesHtml(effH.coat, true, APP, effH)}${renderMiniNoteTagsHtml(h)}${h.facilityTop10 ? `<span class="badge b-purple">${escHtml(h.facilityTop10)}</span>` : ''}</div>
+${sp.octHtml ? `<div class="mr-card-right mr-card-oct">${sp.octHtml}</div>` : ''}
 </div>
-</div>
-${renderHorseCapabilityBlockHtml(effH, { masterHit: mHit, hideKodashi: true, compactMax79: true })}
+${sp.specsHtml ? `<div class="mr-spec-box">${sp.specsHtml}</div>` : ''}
 </div>`;
 }).join('');
 box.innerHTML = `${renderKpiBarHtml(kpis, curKpi)}<div class="horse-card-list cards-grid-2">${cardsHtml || '<div class="card muted is-expanded">目前無在籍種馬。</div>'}</div>`;
@@ -377,6 +377,7 @@ const rows = enriched.filter((x) => curKpi === 'DUE' ? (x.age !== null && x.age 
 const cardsHtml = rows.map(({ h, idx, mHit, effF, age }) => {
 const ace = isAceHorse(h);
 const max79Btn = canShowQuickMax79Btn_(h, effF, mHit, APP) ? `<button type="button" class="btn sm gold mr-max79-one" data-idx="${idx}" title="直寫79/S+">⚡79</button>` : '';
+const sp = renderHorseSplitParts(effF, { masterHit: mHit, hideKodashi: true, compactMax79: true });
 return `<div class="horse-card mr-dual-card ${ace ? 'ace-card' : ''}">
 <div class="mr-card-hd">
 <div class="mr-card-left">
@@ -385,14 +386,13 @@ return `<div class="horse-card mr-dual-card ${ace ? 'ace-card' : ''}">
 ${renderKodashiPillHtml(effF.subOutput)}<span class="badge ${age !== null && age >= 2 ? 'b-danger' : 'b-sp'}">${escHtml(formatAgeBadgeText(h.birthYear, gy, APP.editWindow, effF))} ${h.sex}</span>
 </div>
 <div class="parent-sub">父:${escHtml(formatParentName(h, true, {}, APP).primary)} × 母:${escHtml(formatParentName(h, false, {}, APP).primary)}</div>
+<div class="mr-l-row">${renderMarkBarHtml(h, localMarks, idx)}${renderRoleSelectHtml(h, 'r_' + idx)}</div>
+<div class="mr-l-row">${regSelectHtml(h.nameJp, h.birthYear, h.region)}${max79Btn}<button type="button" class="btn sm ${ace ? 'gold' : ''} mr-ace-01" data-idx="${idx}">${ace ? '👑' : '☆主力'}</button><button type="button" class="btn sm gold mr-name-btn" data-idx="${idx}">🏷️入廄</button>${h.sex === '牡' ? `<button type="button" class="btn sm primary mr-prev-f01" data-idx="${idx}">🧬預演</button>` : ''}<button type="button" class="btn sm mr-edit" data-idx="${idx}">✏️</button><button type="button" class="btn sm danger mr-del-01" data-idx="${idx}">🗑️</button></div>
+<div class="mr-l-row">${h.sex === '牡' ? renderTraitTransitionHtml(h, APP) : ''}${renderAceAndGenBadgesHtml(h, APP)}${renderCoatBadgesHtml(effF.coat, true, APP, effF)}</div>
 </div>
-<div class="mr-card-right">
-<div class="mr-r-row">${renderMarkBarHtml(h, localMarks, idx)}${renderRoleSelectHtml(h, 'r_' + idx)}</div>
-<div class="mr-r-row">${regSelectHtml(h.nameJp, h.birthYear, h.region)}${max79Btn}<button type="button" class="btn sm ${ace ? 'gold' : ''} mr-ace-01" data-idx="${idx}">${ace ? '👑' : '☆主力'}</button><button type="button" class="btn sm gold mr-name-btn" data-idx="${idx}">🏷️入廄</button>${h.sex === '牡' ? `<button type="button" class="btn sm primary mr-prev-f01" data-idx="${idx}">🧬預演</button>` : ''}<button type="button" class="btn sm mr-edit" data-idx="${idx}">✏️</button><button type="button" class="btn sm danger mr-del-01" data-idx="${idx}">🗑️</button></div>
-<div class="mr-r-row">${h.sex === '牡' ? renderTraitTransitionHtml(h, APP) : ''}${renderAceAndGenBadgesHtml(h, APP)}${renderCoatBadgesHtml(effF.coat, true, APP, effF)}</div>
+${sp.octHtml ? `<div class="mr-card-right mr-card-oct">${sp.octHtml}</div>` : ''}
 </div>
-</div>
-${renderHorseCapabilityBlockHtml(effF, { masterHit: mHit, hideKodashi: true, compactMax79: true })}
+${sp.specsHtml ? `<div class="mr-spec-box">${sp.specsHtml}</div>` : ''}
 </div>`;
 }).join('');
 box.innerHTML = `${renderKpiBarHtml(kpis, curKpi)}<div class="horse-card-list cards-grid-2">${cardsHtml || '<div class="card muted is-expanded">目前 01 表無幼駒。</div>'}</div>`;
@@ -418,6 +418,7 @@ const rows = enriched.filter((x) => curKpi === 'HOF_GO' ? !x.hof.ready : (curKpi
 const cardsHtml = rows.map(({ h, idx, m01, st, hof, pedTarget, effAct }) => {
 const ace = isAceHorse(h) || isAceHorse(m01);
 const hasAceTag = String(h.note || '').includes('[👑主力]') || Boolean(m01 && String(m01.note || '').includes('[👑主力]'));
+const sp = renderHorseSplitParts(effAct, { hideKodashi: true, compactMax79: true });
 return `<div class="horse-card mr-dual-card ${ace ? 'ace-card' : ''}">
 <div class="mr-card-hd">
 <div class="mr-card-left">
@@ -426,14 +427,13 @@ return `<div class="horse-card mr-dual-card ${ace ? 'ace-card' : ''}">
 ${renderKodashiPillHtml(effAct.subOutput)}<span class="badge b-sp">${h.age}歲${h.sex}</span><span class="badge ${hof.ready ? 'b-ace' : 'b-warn'}">${hof.totalEffG1}/8勝</span>
 </div>
 <div class="parent-sub">父:${escHtml(formatParentName(pedTarget, true, {}, APP).primary)} × 母:${escHtml(formatParentName(pedTarget, false, {}, APP).primary)}｜${escHtml(h.role || '')}・${st.count}戰</div>
+<div class="mr-l-row">${renderMarkBarHtml(m01 || h, localMarks, idx)}${renderRoleSelectHtml(m01 || h, 'a_' + idx)}</div>
+<div class="mr-l-row">${regSelectHtml(h.nameJp, h.birthYear, h.origin)}<button type="button" class="btn sm ${hasAceTag ? 'gold' : ''} mr-ace-act" data-idx="${idx}">${hasAceTag ? '👑' : '☆主力'}</button><button type="button" class="btn sm primary mr-go-sched" data-nm="${escHtml(h.nameJp)}">🏆甘特</button><button type="button" class="btn sm mr-brick" data-idx="${idx}">🧱</button><button type="button" class="btn sm mr-edit-act" data-idx="${idx}">✏️</button><button type="button" class="btn sm warn mr-retire" data-idx="${idx}">🎓退</button><button type="button" class="btn sm danger mr-del-act" data-idx="${idx}">🗑️</button></div>
+<div class="mr-l-row">${effAct.coat ? renderCoatBadgesHtml(effAct.coat, true, APP, effAct) : ''}${h.sex === '牡' ? renderTraitTransitionHtml(pedTarget, APP) : ''}</div>
 </div>
-<div class="mr-card-right">
-<div class="mr-r-row">${renderMarkBarHtml(m01 || h, localMarks, idx)}${renderRoleSelectHtml(m01 || h, 'a_' + idx)}</div>
-<div class="mr-r-row">${regSelectHtml(h.nameJp, h.birthYear, h.origin)}<button type="button" class="btn sm ${hasAceTag ? 'gold' : ''} mr-ace-act" data-idx="${idx}">${hasAceTag ? '👑' : '☆主力'}</button><button type="button" class="btn sm primary mr-go-sched" data-nm="${escHtml(h.nameJp)}">🏆甘特</button><button type="button" class="btn sm mr-brick" data-idx="${idx}">🧱</button><button type="button" class="btn sm mr-edit-act" data-idx="${idx}">✏️</button><button type="button" class="btn sm warn mr-retire" data-idx="${idx}">🎓退</button><button type="button" class="btn sm danger mr-del-act" data-idx="${idx}">🗑️</button></div>
-<div class="mr-r-row">${effAct.coat ? renderCoatBadgesHtml(effAct.coat, true, APP, effAct) : ''}${h.sex === '牡' ? renderTraitTransitionHtml(pedTarget, APP) : ''}</div>
+${sp.octHtml ? `<div class="mr-card-right mr-card-oct">${sp.octHtml}</div>` : ''}
 </div>
-</div>
-${renderHorseCapabilityBlockHtml(effAct, { hideKodashi: true, compactMax79: true })}
+${sp.specsHtml ? `<div class="mr-spec-box">${sp.specsHtml}</div>` : ''}
 </div>`;
 }).join('');
 box.innerHTML = `${renderKpiBarHtml(kpis, curKpi)}<div class="horse-card-list cards-grid-2">${cardsHtml || '<div class="card muted is-expanded">目前無現役馬。</div>'}</div>`;

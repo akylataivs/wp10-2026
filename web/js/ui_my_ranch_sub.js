@@ -20,7 +20,7 @@ import {
   classifyPurchaseWindow, resolveBoughtRanchStatus, formatAgeBadgeText, calcHorseRareMetrics,
   calcRigidGeneScore, findFutureHistoricalOffspring, formatFutureOffspringBadgeText, findOwnedDamSelfBreed, calcRelativeAge
 } from './engine_filter_sort.js';
-import { renderHorseCapabilityBlockHtml } from './ui_specs.js';
+import { renderHorseCapabilityBlockHtml, renderHorseSplitParts } from './ui_specs.js';
 import { classifyFutureOffspringAlert, renderOffspringTriHtml } from './engine_breeding_extra.js';
 import { stageMarkChange, stageRanchUpsert } from './engine_stage.js';
 import { renderMarkBarHtml, applyHorseMarkChange } from './ui_filter_panel.js';
@@ -186,6 +186,7 @@ export function renderWishSubTab(ctx) {
     if (foalAlert.count) foalLookup.set(k, { h: effH, foals: foalAlert.list });
     const evalHtml = h.sex === '牝' ? renderAbcdPillsHtml(abcd, k) : (selfBreed ? `<div style="margin-top:2px"><span class="badge b-ace">🎁免費自產:${escHtml(selfBreed.damName)}(${selfBreed.breedYear}/5)</span></div>` : '');
     const actAdvice = pw.urgency === 'EDIT_NOW' ? '<span class="badge b-danger">✏️ 3月前Edit</span>' : (pw.urgency === 'BUY_NOW' ? '<span class="badge b-warn">🔴 今年直購</span>' : (pw.urgency === 'PAST' ? '<span class="badge b-muted">⚠️ 已過期</span>' : `<span class="badge b-sp">⏳ ${escHtml(pw.sourceLabel)}</span>`));
+    const sp = renderHorseSplitParts(effH, { masterHit: mHit, hideKodashi: true, compactMax79: true });
     return `<div class="horse-card mr-dual-card ${isAceHorse(h) ? 'ace-card' : ''}">
       <div class="mr-card-hd">
         <div class="mr-card-left">
@@ -197,15 +198,14 @@ export function renderWishSubTab(ctx) {
             ${renderOffspringTriHtml(foalAlert, k)}
           </div>
           <div class="parent-sub">父:${escHtml(formatParentName(h, true, {}, APP).primary)} × 母:${escHtml(formatParentName(h, false, {}, APP).primary)}</div>
+          <div class="mr-l-row">${renderMarkBarHtml(h, localMarks, idx)}${actAdvice}</div>
+          <div class="mr-l-row">${regSelectHtml(h.nameJp, h.birthYear, h.region)}<button class="btn sm success mr-buy-now" data-idx="${idx}" data-brood="${pw.src.isBroodmareOnly ? '1' : '0'}">✅買入${willMaxBuy ? '(79)' : ''}</button>${h.sex === '牡' ? `<button class="btn sm primary mr-prev-sire" data-idx="${idx}">⚡預演</button>` : ''}<button class="btn sm mr-wish-ped" data-idx="${idx}" title="血統樹">🧬</button><button class="btn sm mr-edit" data-idx="${idx}" title="編輯41欄">✏️</button><button class="btn sm danger mr-del-01" data-idx="${idx}">🗑️</button></div>
+          <div class="mr-l-row">${sys ? `<span class="badge ${sys.sysType === 'ST' ? 'b-st' : 'b-sp'}">${escHtml(sys.jp)} ${sys.sysType}</span>` : ''}${rare.label ? `<span class="badge b-rare-sys">${escHtml(rare.label)}</span>` : ''}${h.sex === '牡' ? renderTraitTransitionHtml(h, APP) : ''}${renderCoatBadgesHtml(effH.coat, true, APP, effH)}</div>
           ${evalHtml}
         </div>
-        <div class="mr-card-right">
-          <div class="mr-r-row">${renderMarkBarHtml(h, localMarks, idx)}${actAdvice}</div>
-          <div class="mr-r-row">${regSelectHtml(h.nameJp, h.birthYear, h.region)}<button class="btn sm success mr-buy-now" data-idx="${idx}" data-brood="${pw.src.isBroodmareOnly ? '1' : '0'}">✅買入${willMaxBuy ? '(79)' : ''}</button>${h.sex === '牡' ? `<button class="btn sm primary mr-prev-sire" data-idx="${idx}">⚡預演</button>` : ''}<button class="btn sm mr-wish-ped" data-idx="${idx}" title="血統樹">🧬</button><button class="btn sm mr-edit" data-idx="${idx}" title="編輯41欄">✏️</button><button class="btn sm danger mr-del-01" data-idx="${idx}">🗑️</button></div>
-          <div class="mr-r-row">${sys ? `<span class="badge ${sys.sysType === 'ST' ? 'b-st' : 'b-sp'}">${escHtml(sys.jp)} ${sys.sysType}</span>` : ''}${rare.label ? `<span class="badge b-rare-sys">${escHtml(rare.label)}</span>` : ''}${h.sex === '牡' ? renderTraitTransitionHtml(h, APP) : ''}${renderCoatBadgesHtml(effH.coat, true, APP, effH)}</div>
-        </div>
+        ${sp.octHtml ? `<div class="mr-card-right mr-card-oct">${sp.octHtml}</div>` : ''}
       </div>
-      ${renderHorseCapabilityBlockHtml(effH, { masterHit: mHit, hideKodashi: true, compactMax79: true })}
+      ${sp.specsHtml ? `<div class="mr-spec-box">${sp.specsHtml}</div>` : ''}
     </div>`;
   }).join('');
   box.innerHTML = `${subCatBar}${renderKpiBarHtml(kpis, wUrg)}<div class="horse-card-list cards-grid-2">${cardsHtml || '<div class="card muted is-expanded">目前待買清單查無符合條件之馬匹。</div>'}</div>`;
